@@ -18,6 +18,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from codegenx.ai_service.api.memory_router import memory_admin_router
 from codegenx.ai_service.api.eval_router import eval_router
+from codegenx.ai_service.api.semantic_admin_router import semantic_admin_router
 from codegenx.app_service.router import router as app_router
 from codegenx.resource_service.router import router as resource_router
 from codegenx.gateway.api.blacklist import router as blacklist_router
@@ -152,6 +153,7 @@ def create_app() -> FastAPI:
     app.include_router(monitor_router, prefix=settings.app_base_path)
     app.include_router(memory_admin_router, prefix=settings.app_base_path)
     app.include_router(eval_router, prefix=settings.app_base_path)
+    app.include_router(semantic_admin_router, prefix=settings.app_base_path)
     # Prometheus 指标无 /api 前缀
     app.include_router(metrics_router)
 

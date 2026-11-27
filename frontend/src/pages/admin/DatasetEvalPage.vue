@@ -1,37 +1,34 @@
 <template>
   <div id="datasetEvalPage" class="page-shell">
-    <div class="page-header">
-      <div class="subtle-text">标准题集回归评测：数据集概览与历史运行结果</div>
-      <a-button :loading="loading" @click="fetchAll">刷新</a-button>
-    </div>
-
     <a-card class="panel-card" title="评测题集">
-      <a-table
+      <BaseTable
         row-key="id"
         size="small"
         :loading="datasetLoading"
         :columns="datasetColumns"
         :data-source="datasets"
-        :pagination="false"
         :scroll="{ x: 900 }"
+        :pagination="false"
+        :fill-height="false"
       >
         <template #bodyCell="{ column, record }">
           <template v-if="column.dataIndex === 'created_at'">
             {{ formatDateTime(record.created_at) }}
           </template>
         </template>
-      </a-table>
+      </BaseTable>
     </a-card>
 
     <a-card class="panel-card" title="评测运行">
-      <a-table
+      <BaseTable
         row-key="id"
         size="small"
         :loading="runLoading"
         :columns="runColumns"
         :data-source="runs"
-        :pagination="false"
         :scroll="{ x: 1200 }"
+        :pagination="false"
+        :fill-height="false"
       >
         <template #bodyCell="{ column, record }">
           <template v-if="column.dataIndex === 'status'">
@@ -63,7 +60,7 @@
             {{ formatDateTime(record.created_at) }}
           </template>
         </template>
-      </a-table>
+      </BaseTable>
     </a-card>
   </div>
 </template>
@@ -73,9 +70,9 @@ import { computed, onMounted, ref } from 'vue'
 import { message } from 'ant-design-vue'
 import dayjs from 'dayjs'
 import { listEvalDatasets, listEvalRuns } from '@/api/evalController'
+import BaseTable from '@/components/BaseTable.vue'
 import type { EvalDataset, EvalRun } from '@/types/eval'
 
-const loading = ref(false)
 const datasetLoading = ref(false)
 const runLoading = ref(false)
 const datasets = ref<EvalDataset[]>([])
@@ -108,9 +105,7 @@ const datasetNames = computed<Record<number, string>>(() =>
 )
 
 const fetchAll = async () => {
-  loading.value = true
   await Promise.all([fetchDatasets(), fetchRuns()])
-  loading.value = false
 }
 
 const fetchDatasets = async () => {
@@ -183,21 +178,8 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.page-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 16px;
-}
-
 .panel-card {
   margin-bottom: 16px;
-}
-
-.subtle-text {
-  color: rgba(0, 0, 0, 0.45);
-  font-size: 12px;
 }
 
 .failed-text {

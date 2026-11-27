@@ -1,6 +1,6 @@
 <template>
   <div class="daily-stats-panel">
-    <a-card class="panel-card" title="执行统计">
+    <a-card class="panel-card">
       <a-form layout="inline" class="filter-form">
         <a-form-item label="日期">
           <a-select
@@ -31,13 +31,13 @@
       </a-form>
       <div class="filter-hint">仅展示近 7 天</div>
       <a-divider />
-      <a-table
+      <BaseTable
         row-key="rowKey"
         :loading="loading"
         :columns="columns"
         :data-source="tableRows"
-        :pagination="pagination"
         :scroll="{ x: 760 }"
+        :fill-height="false"
       />
     </a-card>
 
@@ -57,6 +57,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import * as echarts from 'echarts'
+import BaseTable from '@/components/BaseTable.vue'
 
 // 通用行：name 为工具名或模型名，由使用方归一化后传入
 interface DailyStatRow {
@@ -128,13 +129,6 @@ const columns = [
     sorter: (a: DailyStatRow, b: DailyStatRow) => a.failure - b.failure,
   },
 ]
-
-const pagination = {
-  pageSize: 10,
-  showSizeChanger: true,
-  pageSizeOptions: ['10', '20', '50'],
-  showTotal: (total: number) => `共 ${total} 条`,
-}
 
 // 表格行：先按日期/名称筛选，再补上稳定 rowKey（默认保持后端日期倒序）
 const tableRows = computed(() =>

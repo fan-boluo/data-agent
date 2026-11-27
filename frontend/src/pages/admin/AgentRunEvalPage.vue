@@ -1,19 +1,12 @@
 <template>
-  <div id="agentRunEvalPage" class="page-shell">
-    <div class="page-header">
-      <div class="subtle-text">
-        基于真实运行数据的 Agent 表现评估：轮次、耗时、工具调用与错误分布
-      </div>
-      <a-button :loading="loading" @click="fetchSessions">刷新</a-button>
-    </div>
-
+  <div id="agentRunEvalPage" class="page-shell page-shell--fixed">
     <a-card class="panel-card">
       <a-form layout="inline" :model="query" class="search-form">
         <a-form-item label="应用">
-          <a-input v-model:value="query.appId" placeholder="输入 appId" allow-clear />
+          <a-input v-model:value="query.appId" placeholder="输入 appId" allow-clear style="width: 140px" />
         </a-form-item>
         <a-form-item label="用户">
-          <a-input v-model:value="query.userId" placeholder="输入 userId" allow-clear />
+          <a-input v-model:value="query.userId" placeholder="输入 userId" allow-clear style="width: 140px" />
         </a-form-item>
         <a-form-item label="状态">
           <a-select v-model:value="query.status" allow-clear style="width: 140px" placeholder="全部状态">
@@ -32,7 +25,7 @@
       </a-form>
 
       <a-divider />
-      <a-table
+      <BaseTable
         row-key="sessionId"
         :loading="loading"
         :columns="columns"
@@ -55,7 +48,7 @@
             {{ formatDateTime(record.startedAt) }}
           </template>
         </template>
-      </a-table>
+      </BaseTable>
     </a-card>
   </div>
 </template>
@@ -65,6 +58,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { message } from 'ant-design-vue'
 import dayjs from 'dayjs'
 import { listMonitorSessions } from '@/api/monitorController'
+import BaseTable from '@/components/BaseTable.vue'
 import type { MonitorPageData, MonitorSessionSummary } from '@/types/monitor'
 
 const loading = ref(false)
@@ -169,24 +163,11 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.page-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 16px;
-}
-
 .panel-card {
   margin-bottom: 16px;
 }
 
 .search-form {
   row-gap: 8px;
-}
-
-.subtle-text {
-  color: rgba(0, 0, 0, 0.45);
-  font-size: 12px;
 }
 </style>

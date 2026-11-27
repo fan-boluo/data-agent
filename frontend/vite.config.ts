@@ -2,14 +2,12 @@ import { fileURLToPath, URL } from 'node:url'
 
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import vueDevTools from 'vite-plugin-vue-devtools'
 
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
-    // 只保留这两个，monaco 插件全部删除
+    // 只保留 vue 插件；Vue DevTools 浮层会遮住页面底部，已移除
     vue(),
-    vueDevTools(),
   ],
   optimizeDeps: {
     // 强制将 ant-design-vue 与 icons 锁进同一份预构建产物，

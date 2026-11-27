@@ -9,7 +9,7 @@
     </div>
 
     <a-row :gutter="16" class="summary-row">
-      <a-col v-for="item in summaryCards" :key="item.label" :xs="24" :sm="12" :xl="6">
+      <a-col v-for="item in summaryCards" :key="item.label" :span="6">
         <a-card>
           <a-statistic :title="item.label" :value="item.value" :suffix="item.suffix" />
         </a-card>
@@ -43,13 +43,14 @@
         </a-form-item>
       </a-form>
       <a-divider />
-      <a-table
+      <BaseTable
         row-key="sessionId"
         :loading="sessionLoading"
         :columns="sessionColumns"
         :data-source="sessionPage.records"
         :pagination="sessionPagination"
         :scroll="{ x: 1000 }"
+        :fill-height="false"
         @change="onSessionTableChange"
       >
         <template #bodyCell="{ column, record }">
@@ -66,7 +67,7 @@
             <a-button type="link" size="small" @click="openSessionDetail(record)">查看详情</a-button>
           </template>
         </template>
-      </a-table>
+      </BaseTable>
     </a-card>
 
     <a-drawer v-model:open="sessionDrawerOpen" title="Session 详情" width="760" destroy-on-close>
@@ -87,14 +88,15 @@
 
         <a-divider>Turn 链路</a-divider>
         <a-spin :spinning="turnLoading">
-          <a-table
+          <BaseTable
             v-if="sessionTurns.length"
             row-key="turnId"
             size="small"
             :columns="turnColumns"
             :data-source="sessionTurns"
-            :pagination="false"
             :scroll="{ x: 1180 }"
+            :pagination="false"
+            :fill-height="false"
           >
             <template #bodyCell="{ column, record }">
               <template v-if="column.dataIndex === 'status'">
@@ -111,7 +113,7 @@
                 <a-button type="link" size="small" @click="openTurnSpans(record)">查看链路</a-button>
               </template>
             </template>
-          </a-table>
+          </BaseTable>
           <a-empty v-else description="该会话暂无 Turn 记录（可能尚未产生可观测数据）" />
         </a-spin>
       </template>
@@ -180,6 +182,7 @@ import {
   getSessionPool,
   listAllSessions,
 } from '@/api/monitorController'
+import BaseTable from '@/components/BaseTable.vue'
 import type {
   MergedSessionRow,
   MonitorPageData,

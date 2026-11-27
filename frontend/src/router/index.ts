@@ -59,6 +59,11 @@ const router = createRouter({
       component: () => import('@/pages/admin/PlatformConfigPage.vue'),
     },
     {
+      path: '/admin/semantic',
+      name: '语义配置',
+      component: () => import('@/pages/admin/SemanticConfigPage.vue'),
+    },
+    {
       // App owner 视角：先选项目，再在 Tool/Skill 两个 Tab 里开关授权
       path: '/app/grant',
       name: '项目授权',

@@ -4,9 +4,12 @@ import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import {
   ArrowRightOutlined,
+  ClockCircleOutlined,
+  DatabaseOutlined,
   MessageOutlined,
   PlusOutlined,
   RocketOutlined,
+  SyncOutlined,
 } from '@ant-design/icons-vue'
 import { addApp, listMyAppVoByPage } from '@/api/appController'
 import { useLoginUserStore } from '@/stores/loginUser'
@@ -206,27 +209,35 @@ watch(
           v-for="(app, idx) in apps"
           :key="app.id"
           class="app-card"
+          :class="`app-theme-${idx % 5}`"
           :bordered="false"
           :style="{ animationDelay: `${idx * 60}ms` }"
         >
           <div class="app-body">
             <div class="app-heading">
               <h3 class="app-name">{{ app.appName || '未命名项目' }}</h3>
+              <span class="app-db">
+                <DatabaseOutlined />
+                {{ app.dbName || '未绑定' }}
+              </span>
             </div>
 
-            <p class="app-prompt">
-              项目库：{{ app.dbName || '未绑定' }}
-            </p>
-
             <div class="app-meta">
-              <span>创建时间：{{ formatTime(app.createTime, 'YYYY-MM-DD') || '未知' }}</span>
-              <span>更新时间：{{ formatRelativeTime(app.updateTime) || '刚刚' }}</span>
+              <span class="meta-item">
+                <ClockCircleOutlined />
+                创建 {{ formatTime(app.createTime, 'YYYY-MM-DD') || '未知' }}
+              </span>
+              <span class="meta-item">
+                <SyncOutlined />
+                更新 {{ formatRelativeTime(app.updateTime) || '刚刚' }}
+              </span>
             </div>
 
             <div class="app-actions">
-              <a-button type="primary" size="small" @click="goToChat(app.id)">
+              <a-button size="small" class="enter-btn" @click="goToChat(app.id)">
                 <template #icon><MessageOutlined /></template>
                 继续生成
+                <ArrowRightOutlined class="enter-arrow" />
               </a-button>
             </div>
           </div>
@@ -234,10 +245,10 @@ watch(
 
         <a-card class="app-card add-app-card" :bordered="false" @click="openCreateChat()">
           <div class="add-app-content">
+            <h3 class="add-app-title">添加项目</h3>
             <div class="add-app-icon">
               <PlusOutlined />
             </div>
-            <h3 class="add-app-title">添加项目</h3>
           </div>
         </a-card>
       </div>
@@ -416,53 +427,84 @@ watch(
 /* App Grid */
 .app-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
   gap: 20px;
 }
 
-/* App Card */
+/* App Card：配色取自登录页背景图的柔和蓝/青/靛/薄荷/暖沙 */
 .app-card {
+  --card-accent: #3b82f6;
+  --card-accent-soft: #f1f7ff;
+  --card-accent-border: #d8e7fc;
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
-  border-radius: var(--radius-card);
-  border: 1px solid var(--border-light);
-  /* 分层基础阴影：下层模糊大阴影制造浮空基底 */
-  box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.06),
-    0 2px 4px rgba(0, 0, 0, 0.04),
-    0 8px 16px rgba(22, 119, 255, 0.05);
-  transition: all 0.25s ease;
+  border-radius: 14px;
+  border: 1px solid var(--card-accent);
+  background: linear-gradient(158deg, #ffffff 0%, #ffffff 52%, var(--card-accent-soft) 100%);
+  box-shadow: 0 1px 2px rgba(30, 41, 59, 0.04), 0 10px 24px -16px rgba(37, 78, 132, 0.28);
+  transition:
+    transform 0.25s var(--ease-out),
+    box-shadow 0.25s var(--ease-out);
   animation: fade-in-up 0.4s var(--ease-out) both;
-  background: #ffffff;
 }
 
 .app-card:hover {
   transform: translateY(-4px);
-  box-shadow: var(--shadow-hover);
-  border-color: var(--accent-primary);
+  box-shadow: 0 16px 32px -18px rgba(37, 78, 132, 0.4);
+}
+
+/* 五种卡片主题轮换 */
+.app-theme-1 {
+  --card-accent: #1ba8bd;
+  --card-accent-soft: #eefbfd;
+  --card-accent-border: #cdeef4;
+}
+.app-theme-2 {
+  --card-accent: #6b6ef2;
+  --card-accent-soft: #f2f2ff;
+  --card-accent-border: #e0e1fc;
+}
+.app-theme-3 {
+  --card-accent: #2aa99a;
+  --card-accent-soft: #effbf8;
+  --card-accent-border: #d2f0ea;
+}
+.app-theme-4 {
+  --card-accent: #d9973f;
+  --card-accent-soft: #fdf7ec;
+  --card-accent-border: #f4e5cb;
 }
 
 /* Override Ant Design card padding */
 .app-card :deep(.ant-card-body) {
-  padding: 12px;
+  flex: 1;
+  display: flex;
+  padding: 18px;
   background: transparent;
 }
 
 /* Add App Card */
-.add-app-card {
+.app-card.add-app-card {
   cursor: pointer;
   min-height: 200px;
+  /* 基础为 2px 虚线，悬停换成更细的 1px 实线 */
   border: 2px dashed var(--border-deep);
   background: var(--bg-page);
   transition: all 0.25s ease;
 }
-.add-app-card:hover {
+
+.app-card.add-app-card:hover {
   transform: translateY(-4px);
   box-shadow: var(--shadow-hover);
-  border-color: var(--accent-primary);
+  border: 1px solid var(--accent-primary);
   background: var(--accent-primary-light);
 }
 
 .add-app-content {
+  /* 占满卡片内容区，才能在卡片内整体居中 */
+  flex: 1;
+  width: 100%;
   height: 100%;
   min-height: 200px;
   display: flex;
@@ -499,51 +541,109 @@ watch(
 
 /* App Body */
 .app-body {
+  flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 4px;
+  gap: 16px;
 }
 
 .app-heading {
   display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  align-items: flex-start;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
 }
 
+/* 项目名：加重字重与字距，与说明文字拉开层次 */
 .app-name {
   margin: 0;
-  font-size: 16px;
-  font-weight: 600;
+  overflow: hidden;
+  font-size: 17px;
+  font-weight: 650;
   line-height: 1.35;
-  color: var(--text-primary);
+  letter-spacing: 0.01em;
+  color: #1b2c46;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
-.app-prompt {
-  min-height: 44px;
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--text-secondary);
-  display: -webkit-box;
+/* 库名胶囊标签 */
+.app-db {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 2px 9px;
   overflow: hidden;
-  line-clamp: 2;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+  font-family: ui-monospace, 'SFMono-Regular', 'Consolas', monospace;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--card-accent);
+  background: var(--card-accent-soft);
+  border: 1px solid var(--card-accent-border);
+  border-radius: 999px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .app-meta {
   display: grid;
-  gap: 4px;
+  gap: 6px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--border-light);
+  font-size: 12.5px;
+  color: #7c8ca3;
+}
+
+.meta-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.meta-item :deep(.anticon) {
+  color: var(--card-accent);
+  opacity: 0.7;
   font-size: 12px;
-  color: var(--text-muted);
 }
 
 .app-actions {
   display: flex;
   gap: 8px;
-  margin-top: 4px;
+  margin-top: auto;
+}
+
+/* 卡片内按钮跟随主题色：浅底实心，悬停反转 */
+.enter-btn {
+  height: 34px;
+  padding: 0 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--card-accent);
+  background: var(--card-accent-soft);
+  border: 1px solid var(--card-accent-border);
+  border-radius: 9px;
+  box-shadow: none;
+  transition: all 0.22s var(--ease-out);
+}
+
+.enter-btn:hover,
+.enter-btn:focus {
+  color: #ffffff;
+  background: var(--card-accent);
+  border-color: var(--card-accent);
+  box-shadow: 0 8px 18px -10px var(--card-accent);
+}
+
+.enter-arrow {
+  margin-left: 2px;
+  font-size: 11px;
+  transition: transform 0.22s var(--ease-out);
+}
+
+.enter-btn:hover .enter-arrow {
+  transform: translateX(3px);
 }
 
 /* Example Tags */
@@ -580,12 +680,6 @@ watch(
   color: var(--accent-primary);
   background: var(--accent-primary-light);
   border-color: var(--accent-primary);
-}
-
-/* Override Ant Design card padding */
-.app-card :deep(.ant-card-body) {
-  padding: 16px;
-  background: transparent;
 }
 
 @media (max-width: 960px) {

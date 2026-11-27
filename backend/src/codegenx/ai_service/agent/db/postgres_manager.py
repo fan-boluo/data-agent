@@ -16,14 +16,14 @@ import asyncpg
 
 from shared import log
 from shared.config.config import get_settings
-from db.postgres.postgres_client import postgres_business
+from db.postgres.postgres_client import PoolCache, postgres_business
 
 DEFAULT_QUERY_TIMEOUT = 30
 
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_$]*$")
 
-_pools: dict[str, asyncpg.Pool] = {}
-_lock = asyncio.Lock()
+# 业务库按库名分池（与元数据库/记忆域池相互独立）
+_pools = PoolCache(command_timeout=DEFAULT_QUERY_TIMEOUT)
 
 
 def _quote_ident(name: str) -> str:
@@ -49,22 +49,14 @@ def _json_safe(value: Any) -> Any:
 
 
 async def _get_pool(db_name: str) -> asyncpg.Pool:
-    pool = _pools.get(db_name)
-    if pool is not None:
-        return pool
-    async with _lock:
-        pool = _pools.get(db_name)
-        if pool is None:
-            s = get_settings()
-            pool = await asyncpg.create_pool(
-                dsn=postgres_business(db_name),
-                min_size=max(1, s.postgres_pool_min),
-                max_size=max(s.postgres_pool_min, s.postgres_pool_max),
-                command_timeout=DEFAULT_QUERY_TIMEOUT,
-            )
-            _pools[db_name] = pool
-            log.info("业务 PG 连接池已创建: {}/{}", s.postgres_host, db_name)
-    return pool
+    s = get_settings()
+    return await _pools.get(
+        db_name,
+        postgres_business(db_name),
+        min_size=s.postgres_pool_min,
+        max_size=s.postgres_pool_max,
+        label=f"业务 PG({db_name})",
+    )
 
 
 async def query(
@@ -72,19 +64,24 @@ async def query(
     sql: str,
     *,
     schema: str = "",
+    params: list[Any] | None = None,
     timeout_seconds: int = DEFAULT_QUERY_TIMEOUT,
 ) -> list[dict[str, Any]]:
-    """在业务库执行只读查询，schema 通过事务级 search_path 生效。"""
+    """在业务库执行只读查询，schema 通过事务级 search_path 生效。
+
+    params 用于契约层生成的参数化 SQL（$1..$n）；为空时与旧行为一致。
+    """
     from codegenx.ai_service.utils.dbutils import check_sql_safety
     check_sql_safety(sql)
     pool = await _get_pool(db_name)
+    args = list(params or [])
 
     async def _run() -> list[dict[str, Any]]:
         async with pool.acquire() as conn:
             async with conn.transaction(readonly=True):
                 if schema:
                     await conn.execute(f"SET LOCAL search_path TO {_quote_ident(schema)}")
-                records = await conn.fetch(sql)
+                records = await conn.fetch(sql, *args)
                 return [{k: _json_safe(v) for k, v in r.items()} for r in records]
 
     try:
@@ -122,6 +119,4 @@ async def get_table_rows_estimate(
 
 
 async def close_pools() -> None:
-    for db_name, pool in list(_pools.items()):
-        await pool.close()
-        _pools.pop(db_name, None)
+    await _pools.close()

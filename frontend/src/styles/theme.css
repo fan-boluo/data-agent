@@ -84,6 +84,18 @@ html, body {
   animation: page-enter 0.32s var(--ease-out);
 }
 
+/* 固定一屏的表格页：外层不滚动，只滚动表格正文 */
+.page-shell--fixed {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  animation: none;
+}
+
+.main-content:has(> .page-shell--fixed) {
+  overflow: hidden;
+}
+
 @keyframes page-enter {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
@@ -102,7 +114,7 @@ html, body {
 
 /* ==== Ant Design Overrides ==== */
 
-/* Buttons */
+/* Buttons：仅主按钮统一蓝底白字，其余保持 Ant Design 默认形态 */
 .ant-btn {
   font-family: var(--font-sans);
   font-weight: 500;
@@ -113,18 +125,15 @@ html, body {
 }
 
 .ant-btn-primary {
-  /* 主按钮用蓝→靛微渐变，平淡色底上的一点科技感 */
-  background: linear-gradient(135deg, var(--accent-primary), #6366F1);
-  border: none;
+  background: var(--accent-primary);
+  border: 1px solid var(--accent-primary);
   color: var(--text-inverse);
-  box-shadow: 0 1px 3px rgba(59, 130, 246, 0.28);
 }
-.ant-btn-primary:hover {
-  background: linear-gradient(135deg, var(--accent-primary-hover), #4F46E5) !important;
-  border: none !important;
+
+.ant-btn-primary:not(:disabled):hover {
+  background: var(--accent-primary-hover) !important;
+  border-color: var(--accent-primary-hover) !important;
   color: var(--text-inverse) !important;
-  box-shadow: 0 4px 14px rgba(59, 130, 246, 0.36);
-  transform: translateY(-1px);
 }
 
 .ant-btn-default {
@@ -132,6 +141,7 @@ html, body {
   border: 1px solid var(--border-light);
   color: var(--text-primary);
 }
+
 .ant-btn-default:hover {
   border-color: var(--accent-primary) !important;
   color: var(--accent-primary) !important;
@@ -143,26 +153,91 @@ html, body {
   border: 1px solid #FECACA;
   color: #DC2626;
 }
+
 .ant-btn-danger:hover {
   background: #FEF2F2 !important;
   border-color: #DC2626 !important;
   color: #DC2626 !important;
 }
 
+/* 表格操作列等链接型按钮：只做文字，不加底色和描边 */
 .ant-btn-link {
+  height: auto;
+  padding: 0;
   color: var(--accent-primary);
+  background: transparent;
+  border: none;
 }
+
 .ant-btn-link:hover {
   color: var(--accent-primary-hover) !important;
+  background: transparent !important;
 }
 
 .ant-btn-text {
   border-radius: var(--radius-btn);
+  background: transparent;
+  border: none;
+  color: var(--text-primary);
   transition: all 0.2s ease;
 }
+
 .ant-btn-text:hover {
   background: var(--accent-primary-light) !important;
   color: var(--accent-primary) !important;
+}
+
+.ant-btn-sm {
+  font-size: 12px;
+}
+
+.ant-btn-link.ant-btn-sm {
+  font-size: 13px;
+}
+
+/* Tabs：矩形页签 + 整行下划线，激活项用浅蓝底突出 */
+.ant-tabs-top > .ant-tabs-nav {
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.ant-tabs-top > .ant-tabs-nav::before {
+  display: none;
+}
+
+.ant-tabs-top .ant-tabs-nav-list {
+  gap: 6px;
+}
+
+.ant-tabs-top .ant-tabs-tab {
+  margin: 0 !important;
+  padding: 8px 18px !important;
+  background: transparent;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 8px 8px 0 0;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+
+.ant-tabs-top .ant-tabs-tab:hover {
+  background: var(--accent-primary-light);
+  color: var(--accent-primary);
+}
+
+.ant-tabs-top .ant-tabs-tab-active {
+  background: var(--accent-primary-subtle);
+  border-color: var(--accent-primary-light-border);
+}
+
+.ant-tabs-top .ant-tabs-tab-active .ant-tabs-tab-btn {
+  color: var(--accent-primary) !important;
+  font-weight: 600;
+  text-shadow: none;
+}
+
+.ant-tabs-top .ant-tabs-ink-bar {
+  height: 2px;
+  background: var(--accent-primary);
 }
 
 /* Cards */

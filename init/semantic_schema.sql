@@ -190,3 +190,80 @@ COMMENT ON TABLE semantic.meta_verified_query IS '已验证问答对：按问题
 
 CREATE INDEX IF NOT EXISTS idx_meta_vq_question_trgm
   ON semantic.meta_verified_query USING gin (question gin_trgm_ops);
+
+-- ------------------------------------------------------------
+-- 8. 契约层字段补齐（docs/问答设计.md §2.1、§5.2）
+-- ------------------------------------------------------------
+-- 指标默认时间字段：时间语义与自动补全的依据
+ALTER TABLE IF EXISTS semantic.meta_metric
+  ADD COLUMN IF NOT EXISTS default_time_field TEXT NOT NULL DEFAULT '';
+COMMENT ON COLUMN semantic.meta_metric.default_time_field IS
+  '指标默认时间字段（逻辑列名），用于时间过滤与缺失时间时的自动补全';
+
+-- 列角色与值域：门禁 G3/G5 的依据
+ALTER TABLE IF EXISTS semantic.meta_column
+  ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'unknown',
+  ADD COLUMN IF NOT EXISTS default_agg TEXT,
+  ADD COLUMN IF NOT EXISTS value_domain JSONB;
+COMMENT ON COLUMN semantic.meta_column.role IS
+  '列角色：dimension=分组维度 / measure=度量 / time=时间 / key=主键外键 / unknown=未标注';
+COMMENT ON COLUMN semantic.meta_column.default_agg IS
+  '度量列默认聚合（如 sum/avg/count），仅在指标表达式缺省时参考';
+COMMENT ON COLUMN semantic.meta_column.value_domain IS
+  '值域：["A","B"] 或 {"标准值":["同义词"]}，用于过滤值校验与归一';
+
+-- ------------------------------------------------------------
+-- 9. 查询契约（编译产物 + 门禁报告，§2.5）
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS semantic.query_contract (
+  id                 BIGSERIAL PRIMARY KEY,
+  user_id            TEXT        NOT NULL DEFAULT '',
+  app_id             TEXT        NOT NULL DEFAULT '',
+  session_id         TEXT        NOT NULL DEFAULT '',
+  turn_id            TEXT        NOT NULL DEFAULT '',
+  datasource_id      BIGINT,
+  datasource         TEXT        NOT NULL DEFAULT '',
+  intent_json        JSONB       NOT NULL DEFAULT '{}'::jsonb,
+  contract_json      JSONB       NOT NULL DEFAULT '{}'::jsonb,
+  resolved_sql       TEXT        NOT NULL DEFAULT '',
+  params             JSONB       NOT NULL DEFAULT '[]'::jsonb,
+  result_fingerprint TEXT        NOT NULL DEFAULT '',
+  status             TEXT        NOT NULL DEFAULT 'compiled'
+                     CHECK (status IN ('compiled', 'rejected', 'fallback')),
+  error_code         TEXT        NOT NULL DEFAULT '',
+  gate_report        JSONB       NOT NULL DEFAULT '[]'::jsonb,
+  created_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+COMMENT ON TABLE semantic.query_contract IS
+  '查询契约：intent/归一化结果/确定性 SQL/参数/指纹；rejected 行用于失败回放';
+COMMENT ON COLUMN semantic.query_contract.turn_id IS '轮次标识，当前以 request_id 填充';
+COMMENT ON COLUMN semantic.query_contract.result_fingerprint IS '执行后回写的结果指纹，供一致性回归';
+
+CREATE INDEX IF NOT EXISTS idx_query_contract_session
+  ON semantic.query_contract (session_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_query_contract_ds
+  ON semantic.query_contract (datasource, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_query_contract_status
+  ON semantic.query_contract (status, created_at DESC);
+
+-- ------------------------------------------------------------
+-- 10. 结果快照（执行事实，§7.1、§11.2）
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS semantic.query_snapshot (
+  id                 BIGSERIAL PRIMARY KEY,
+  turn_id            TEXT        NOT NULL DEFAULT '',
+  contract_id        BIGINT      NOT NULL
+                     REFERENCES semantic.query_contract(id) ON DELETE CASCADE,
+  row_count          INT         NOT NULL DEFAULT 0,
+  data_version       TEXT        NOT NULL DEFAULT '',
+  result_fingerprint TEXT        NOT NULL DEFAULT '',
+  result_ref         TEXT        NOT NULL DEFAULT '',
+  created_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+COMMENT ON TABLE semantic.query_snapshot IS
+  '执行快照：契约执行结果的行数/数据版本/指纹，支撑口径一致性与回归比对';
+
+CREATE INDEX IF NOT EXISTS idx_query_snapshot_contract
+  ON semantic.query_snapshot (contract_id);
+CREATE INDEX IF NOT EXISTS idx_query_snapshot_turn
+  ON semantic.query_snapshot (turn_id, created_at DESC);

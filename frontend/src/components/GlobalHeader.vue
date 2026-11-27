@@ -4,7 +4,7 @@
     <aside v-if="loginUserStore.loginUser.id" class="app-sider" :class="{ collapsed }">
       <a class="sider-logo" href="/" @click.prevent="$router.push('/')">
         <BarChartOutlined class="logo-mark" />
-        <span v-show="!collapsed" class="logo-text">数据分析平台</span>
+        <span v-show="!collapsed" class="logo-text">智能数据分析</span>
       </a>
       <a-menu
         v-if="menuItems?.length"
@@ -16,20 +16,31 @@
         class="sider-menu"
         @click="handleMenuClick"
       />
-      <a-button
-        type="text"
-        class="sider-collapse-btn"
-        :title="collapsed ? '展开菜单' : '收起菜单'"
-        @click="toggleCollapsed"
-      >
-        <MenuUnfoldOutlined v-if="collapsed" />
-        <MenuFoldOutlined v-else />
-        <span v-show="!collapsed" class="collapse-text">收起</span>
-      </a-button>
+      <!-- 侧栏底部用户区：头像 + 用户名，点击弹出退出登录 -->
+      <div v-if="loginUserStore.loginUser.id" class="sider-user">
+        <a-dropdown placement="topLeft">
+          <div class="sider-user-trigger">
+            <a-avatar :size="26">
+              {{ loginUserStore.loginUser.userName?.charAt(0) || 'U' }}
+            </a-avatar>
+            <span v-show="!collapsed" class="sider-user-name">
+              {{ loginUserStore.loginUser.userName }}
+            </span>
+          </div>
+          <template #overlay>
+            <a-menu @click="doLogout">
+              <a-menu-item key="logout">
+                <LogoutOutlined />
+                <span>退出登录</span>
+              </a-menu-item>
+            </a-menu>
+          </template>
+        </a-dropdown>
+      </div>
     </aside>
 
     <div class="app-main">
-      <!-- 顶部栏：打开的项目页签 + 用户区；未登录时仅展示 logo -->
+      <!-- 顶部栏：收起按钮 + 打开的项目页签；未登录时仅展示 logo -->
       <header class="app-topbar">
         <a
           v-if="!loginUserStore.loginUser.id"
@@ -37,29 +48,30 @@
           href="/"
           @click.prevent="$router.push('/')"
         >
-          <span class="logo-text">数据分析平台</span>
+          <span class="logo-text">智能数据分析平台</span>
         </a>
-        <ChatTabsBar />
-        <div v-if="loginUserStore.loginUser.id" class="header-right">
-          <div class="user-info">
-            <a-dropdown>
-              <div class="user-dropdown-trigger">
-                <a-avatar :size="28">
-                  {{ loginUserStore.loginUser.userName?.charAt(0) || 'U' }}
-                </a-avatar>
-                <span class="user-name">{{ loginUserStore.loginUser.userName }}</span>
-              </div>
-              <template #overlay>
-                <a-menu @click="doLogout">
-                  <a-menu-item key="logout">
-                    <LogoutOutlined />
-                    <span>退出登录</span>
-                  </a-menu-item>
-                </a-menu>
-              </template>
-            </a-dropdown>
-          </div>
-        </div>
+        <template v-else>
+          <!-- 侧栏完全收起后，品牌图标保留在顶栏 -->
+          <a
+            v-if="collapsed"
+            class="topbar-logo"
+            href="/"
+            title="智能数据分析平台"
+            @click.prevent="$router.push('/')"
+          >
+            <BarChartOutlined />
+          </a>
+          <a-button
+            type="text"
+            class="topbar-collapse-btn"
+            :title="collapsed ? '展开菜单' : '收起菜单'"
+            @click="toggleCollapsed"
+          >
+            <MenuUnfoldOutlined v-if="collapsed" />
+            <MenuFoldOutlined v-else />
+          </a-button>
+        </template>
+        <ChatTabsBar class="topbar-tabs" />
       </header>
 
       <!-- 页面内容由 BasicLayout 经 slot 注入 -->
@@ -158,6 +170,12 @@ const originItems: MenuProps['items'] = [
         key: '/admin/platformConfig',
         label: '平台配置',
         title: '平台配置',
+      },
+      {
+        // 语义层配置：指标卡 / 列角色 / 关系核验
+        key: '/admin/semantic',
+        label: '语义配置',
+        title: '语义配置',
       },
     ],
   },
@@ -288,6 +306,7 @@ const doLogout = async () => {
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
   background: rgba(255, 255, 255, 0.72);
   backdrop-filter: blur(12px) saturate(1.4);
   -webkit-backdrop-filter: blur(12px) saturate(1.4);
@@ -295,9 +314,10 @@ const doLogout = async () => {
   transition: width 0.2s var(--ease-out);
 }
 
-/* 折叠态：仅保留图标 */
+/* 收起态：侧栏宽度归零完全隐藏，品牌图标改由顶栏展示 */
 .app-sider.collapsed {
-  width: 64px;
+  width: 0;
+  border-right-color: transparent;
 }
 
 .sider-logo {
@@ -313,8 +333,7 @@ const doLogout = async () => {
 }
 
 .app-sider.collapsed .sider-logo {
-  padding: 0;
-  justify-content: center;
+  padding: 0 16px;
 }
 
 .logo-mark {
@@ -374,42 +393,43 @@ const doLogout = async () => {
   display: none;
 }
 
-/* 折叠态：图标居中，收回自定义内边距 */
 .app-sider.collapsed .sider-menu {
-  padding: 8px 4px;
+  padding: 8px;
 }
 
-.app-sider.collapsed .sider-menu.ant-menu-inline-collapsed
-  :deep(.ant-menu-item) {
-  padding-inline: calc(50% - 8px) !important;
-  text-align: center;
+/* 底部用户区（原收起按钮位置）：主流后台的头像+退出入口 */
+.sider-user {
+  flex-shrink: 0;
+  padding: 8px;
+  border-top: 1px solid var(--border-light);
 }
 
-/* 底部折叠/展开按钮 */
-.sider-collapse-btn {
+.sider-user-trigger {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 40px;
-  margin: 8px;
-  flex-shrink: 0;
-  color: var(--text-secondary);
-  border-top: 1px solid var(--border-light);
-  border-radius: 0;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-btn);
+  cursor: pointer;
+  transition: background 0.18s ease;
 }
 
-.sider-collapse-btn:hover {
-  color: var(--accent-primary);
+.sider-user-trigger:hover {
   background: var(--accent-primary-light);
 }
 
-.app-sider.collapsed .sider-collapse-btn {
-  margin: 8px 4px;
+.sider-user-trigger :deep(.ant-avatar) {
+  background: linear-gradient(135deg, var(--accent-primary), #6366f1);
+  flex-shrink: 0;
 }
 
-.collapse-text {
+.sider-user-name {
   font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ---- 右侧主区 ---- */
@@ -423,9 +443,9 @@ const doLogout = async () => {
 .app-topbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 8px;
   height: var(--header-height);
-  padding: 0 24px;
+  padding: 0 20px 0 12px;
   flex-shrink: 0;
   background: rgba(255, 255, 255, 0.72);
   backdrop-filter: blur(12px) saturate(1.4);
@@ -440,37 +460,35 @@ const doLogout = async () => {
   flex-direction: column;
 }
 
-.header-right {
+/* 收起后顶栏左侧的品牌图标 */
+.topbar-logo {
   display: flex;
   align-items: center;
+  font-size: 20px;
+  color: var(--accent-primary);
+  text-decoration: none;
   flex-shrink: 0;
-  /* 无项目页签时也要把用户区顶到最右侧 */
-  margin-left: auto;
 }
 
-.user-info {
+/* 顶栏最左侧的收起/展开图标按钮 */
+.topbar-collapse-btn {
   display: flex;
   align-items: center;
-  cursor: pointer;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  color: var(--text-secondary);
+  flex-shrink: 0;
 }
 
-.user-dropdown-trigger {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 10px;
-  border-radius: var(--radius-btn);
-  transition: background 0.18s ease;
-}
-
-.user-dropdown-trigger:hover {
+.topbar-collapse-btn:hover {
+  color: var(--accent-primary);
   background: var(--accent-primary-light);
 }
 
-.user-name {
-  margin-left: 4px;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-primary);
+/* 打开的项目页签：与收起按钮留出间距 */
+.topbar-tabs {
+  min-width: 0;
+  margin-left: 12px;
 }
 </style>

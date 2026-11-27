@@ -1,5 +1,5 @@
 <template>
-  <div id="userManagePage" class="page-shell">
+  <div id="userManagePage" class="page-shell page-shell--fixed">
     <a-form layout="inline" :model="searchParams" @finish="doSearch">
       <a-form-item label="账号">
         <a-input v-model:value="searchParams.userAccount" placeholder="输入账号" />
@@ -12,7 +12,7 @@
       </a-form-item>
     </a-form>
     <a-divider />
-    <a-table
+    <BaseTable
       :columns="columns"
       :data-source="data"
       :pagination="pagination"
@@ -39,12 +39,13 @@
           <a-button danger @click="doDelete(record.id)">删除</a-button>
         </template>
       </template>
-    </a-table>
+    </BaseTable>
   </div>
 </template>
 <script lang="ts" setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { deleteUser, listUserVoByPage } from '@/api/userController.ts'
+import BaseTable from '@/components/BaseTable.vue'
 import { message } from 'ant-design-vue'
 import dayjs from 'dayjs'
 

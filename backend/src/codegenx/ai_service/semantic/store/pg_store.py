@@ -510,18 +510,20 @@ async def upsert_metric(
     datasource_id: int, *, name: str, synonyms: list[str], definition: str,
     expression: str, default_filters: str = "", grain: str = "",
     dimensions: list[str] | None = None, owner: str = "", status: str = "draft",
+    default_time_field: str = "",
 ) -> int:
     row = await fetchrow(
         f"""
         INSERT INTO {SCHEMA}.meta_metric
           (datasource_id, name, synonyms, definition, expression, default_filters,
-           grain, dimensions, owner, status, updated_at)
-        VALUES ($1, $2, $3::text[], $4, $5, $6, $7, $8::text[], $9, $10, now())
+           default_time_field, grain, dimensions, owner, status, updated_at)
+        VALUES ($1, $2, $3::text[], $4, $5, $6, $7, $8, $9::text[], $10, $11, now())
         ON CONFLICT (datasource_id, name) DO UPDATE
           SET synonyms = EXCLUDED.synonyms,
               definition = EXCLUDED.definition,
               expression = EXCLUDED.expression,
               default_filters = EXCLUDED.default_filters,
+              default_time_field = EXCLUDED.default_time_field,
               grain = EXCLUDED.grain,
               dimensions = EXCLUDED.dimensions,
               owner = EXCLUDED.owner,
@@ -531,6 +533,6 @@ async def upsert_metric(
         RETURNING id
         """,
         datasource_id, name, synonyms, definition, expression, default_filters,
-        grain, dimensions or [], owner, status,
+        default_time_field, grain, dimensions or [], owner, status,
     )
     return int(row["id"])

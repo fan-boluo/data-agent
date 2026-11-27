@@ -1,26 +1,16 @@
 <template>
-  <div id="appGrantPage" class="page-shell">
+  <div id="appGrantPage" class="page-shell page-shell--fixed">
     <div class="page-header">
-      <div>
-        <p class="page-desc">
-          在平台已开放的资源范围内，为当前项目授权；平台已下线的资源不可启用。
-        </p>
-      </div>
-      <a-space>
-        <a-select
-          v-model:value="selectedAppId"
-          :options="appOptions"
-          show-search
-          :filter-option="filterAppOption"
-          placeholder="选择项目"
-          style="width: 240px"
-          :loading="appLoading"
-          @change="loadGrants"
-        />
-        <a-button :loading="loading" :disabled="!selectedAppId" @click="loadGrants">
-          刷新
-        </a-button>
-      </a-space>
+      <a-select
+        v-model:value="selectedAppId"
+        :options="appOptions"
+        show-search
+        :filter-option="filterAppOption"
+        placeholder="选择项目"
+        style="width: 240px"
+        :loading="appLoading"
+        @change="handleAppChange"
+      />
     </div>
 
     <a-empty v-if="!appLoading && !appOptions.length" description="暂无可管理的项目（仅项目 owner 或管理员可授权）" />
@@ -31,12 +21,11 @@
           Tool 授权
           <a-tag class="tab-count">{{ enabledToolCount }}/{{ grants.tools?.length || 0 }}</a-tag>
         </template>
-        <a-table
+        <BaseTable
           :columns="toolColumns"
           :data-source="grants.tools"
           row-key="toolCode"
           :loading="loading"
-          :pagination="false"
           :scroll="{ x: 1080 }"
         >
           <template #bodyCell="{ column, record }">
@@ -80,7 +69,7 @@
               {{ formatTime(record.updateTime) || '—' }}
             </template>
           </template>
-        </a-table>
+        </BaseTable>
       </a-tab-pane>
 
       <a-tab-pane key="skill">
@@ -88,12 +77,11 @@
           Skill 授权
           <a-tag class="tab-count">{{ enabledSkillCount }}/{{ grants.skills?.length || 0 }}</a-tag>
         </template>
-        <a-table
+        <BaseTable
           :columns="skillColumns"
           :data-source="grants.skills"
           row-key="skillCode"
           :loading="loading"
-          :pagination="false"
           :scroll="{ x: 1040 }"
         >
           <template #bodyCell="{ column, record }">
@@ -131,7 +119,7 @@
               {{ formatTime(record.updateTime) || '—' }}
             </template>
           </template>
-        </a-table>
+        </BaseTable>
       </a-tab-pane>
     </a-tabs>
 
@@ -196,6 +184,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { message } from 'ant-design-vue'
 import { listAppVoByPageByAdmin, listMyAppVoByPage } from '@/api/appController'
 import { listAppGrants, updateAppGrant } from '@/api/paramsController'
+import BaseTable from '@/components/BaseTable.vue'
 import { useLoginUserStore } from '@/stores/loginUser'
 import { formatTime } from '@/utils/time'
 
@@ -225,6 +214,11 @@ const filterAppOption = (input: string, option: any) => {
 
 const enabledToolCount = computed(() => grants.tools?.filter((item) => item.isEnabled).length ?? 0)
 const enabledSkillCount = computed(() => grants.skills?.filter((item) => item.isEnabled).length ?? 0)
+
+// 切换项目后重新加载授权
+const handleAppChange = () => {
+  loadGrants()
+}
 
 const toolColumns = [
   { title: 'Tool 编码', dataIndex: 'toolCode', width: 140 },

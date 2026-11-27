@@ -1,5 +1,5 @@
 <template>
-  <div id="appManagePage" class="page-shell">
+  <div id="appManagePage" class="page-shell page-shell--fixed">
     <a-form layout="inline" :model="searchParams" @finish="doSearch">
       <a-form-item label="项目名称">
         <a-input v-model:value="searchParams.appName" placeholder="输入项目名称" />
@@ -10,7 +10,7 @@
     </a-form>
     <a-divider />
 
-    <a-table
+    <BaseTable
       :columns="columns"
       :data-source="data"
       :pagination="pagination"
@@ -36,7 +36,7 @@
           </a-space>
         </template>
       </template>
-    </a-table>
+    </BaseTable>
     <!-- 编辑弹窗 -->
     <a-modal
       v-model:open="editModalOpen"
@@ -147,6 +147,7 @@ import {
   removeAppMember,
 } from '@/api/appController'
 import { listUserVoByPage } from '@/api/userController'
+import BaseTable from '@/components/BaseTable.vue'
 import { formatTime } from '@/utils/time'
 const router = useRouter()
 

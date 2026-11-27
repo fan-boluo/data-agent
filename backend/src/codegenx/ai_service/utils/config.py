@@ -567,6 +567,41 @@ class GuardrailConfig(Base):
     cross_schema_check: bool = True    # 答复含 SQL 且引用非白名单 schema → 追加警示
 
 
+class QaRouteConfig(Base):
+    """问数路由：模型输出契约 intent 的通道开关（契约链路未就绪时可关）。"""
+    enabled: bool = True
+
+
+class QaVerifyConfig(Base):
+    """结果校验：执行后与快照/期望做指纹比对。"""
+    enabled: bool = True
+    relative_tolerance: float = Field(
+        default=0.005,
+        validation_alias=AliasChoices("relativeTolerance", "relative_tolerance"),
+    )  # 数值比对相对误差
+
+
+class QaConfig(Base):
+    """Contract-first 问数层配置（docs/问答设计.md §11.1）。"""
+    enabled: bool = False                 # 总开关，默认关（契约链路需先完成语义层就绪）
+    default_limit: int = 100              # 未显式指定时的 LIMIT
+    max_limit: int = 1000                 # LIMIT 硬上限
+    max_clarify: int = 2                  # 单轮最多澄清次数
+    clarify_timeout_seconds: int = Field(
+        default=180,
+        validation_alias=AliasChoices("clarifyTimeoutSeconds", "clarify_timeout_seconds"),
+    )  # 澄清等待超时
+    timezone: str = "Asia/Shanghai"       # 时间语义默认时区
+    default_basis: str = "natural"        # 默认口径：natural / rolling
+    default_preset: str = "last_30d"      # 未给时间且有 default_time_field 时的补全预设
+    snapshot_keep_turns: int = Field(
+        default=3,
+        validation_alias=AliasChoices("snapshotKeepTurns", "snapshot_keep_turns"),
+    )  # 追问复用的最近契约轮数
+    route: QaRouteConfig = Field(default_factory=QaRouteConfig)
+    verify: QaVerifyConfig = Field(default_factory=QaVerifyConfig)
+
+
 class Config(BaseSettings):
     agents: List[AgentConfig] = Field(default_factory=list)
     providers: ProvidersConfig = Field(default_factory=ProvidersConfig)
@@ -578,6 +613,7 @@ class Config(BaseSettings):
     gateway: GatewayConfig = Field(default_factory=GatewayConfig)
     tools: ToolsConfig = Field(default_factory=ToolsConfig)
     semantic: SemanticConfig = Field(default_factory=SemanticConfig)
+    qa: QaConfig = Field(default_factory=QaConfig)
     memory: MemoryConfig = Field(default_factory=MemoryConfig)
     monitor:MonitorConfig = Field(default_factory=MonitorConfig)
     trace: TraceConfig = Field(default_factory=TraceConfig)

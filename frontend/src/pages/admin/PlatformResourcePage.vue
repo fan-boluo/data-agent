@@ -1,22 +1,12 @@
 <template>
-  <div id="platformResourcePage" class="page-shell">
-    <div class="page-header">
-      <div>
-        <p class="page-desc">
-          平台级总开关，关闭后全平台所有项目均不可用
-        </p>
-      </div>
-      <a-button :loading="loading" @click="loadAll">刷新</a-button>
-    </div>
-
+  <div id="platformResourcePage" class="page-shell page-shell--fixed">
     <a-tabs v-model:activeKey="activeTab">
       <a-tab-pane key="tool" tab="Tool 管理">
-        <a-table
+        <BaseTable
           :columns="toolColumns"
           :data-source="tools"
           row-key="toolCode"
           :loading="loading"
-          :pagination="false"
           :scroll="{ x: 1060 }"
         >
           <template #bodyCell="{ column, record }">
@@ -54,16 +44,15 @@
               {{ formatTime(record.updateTime) || '—' }}
             </template>
           </template>
-        </a-table>
+        </BaseTable>
       </a-tab-pane>
 
       <a-tab-pane key="skill" tab="Skill 管理">
-        <a-table
+        <BaseTable
           :columns="skillColumns"
           :data-source="skills"
           row-key="skillCode"
           :loading="loading"
-          :pagination="false"
           :scroll="{ x: 1050 }"
         >
           <template #bodyCell="{ column, record }">
@@ -99,7 +88,7 @@
               {{ formatTime(record.updateTime) || '—' }}
             </template>
           </template>
-        </a-table>
+        </BaseTable>
       </a-tab-pane>
 
       <a-tab-pane key="agent" tab="Agent 管理">
@@ -109,12 +98,11 @@
           class="agent-tip"
           message="可用性为实时检测：对应模型链全部熔断打开时智能体自动下线，冷却恢复后自动可用；不可用的智能体不能手动开启。"
         />
-        <a-table
+        <BaseTable
           :columns="agentColumns"
           :data-source="agents"
           row-key="agentCode"
           :loading="loading"
-          :pagination="false"
           :scroll="{ x: 1050 }"
         >
           <template #bodyCell="{ column, record }">
@@ -161,7 +149,7 @@
               {{ formatTime(record.updateTime) || '—' }}
             </template>
           </template>
-        </a-table>
+        </BaseTable>
       </a-tab-pane>
     </a-tabs>
 
@@ -212,6 +200,7 @@ import {
   updatePlatformTool,
 } from '@/api/paramsController'
 import { formatTime } from '@/utils/time'
+import BaseTable from '@/components/BaseTable.vue'
 
 const activeTab = ref('tool')
 const loading = ref(false)
@@ -362,27 +351,6 @@ onMounted(loadAll)
 </script>
 
 <style scoped>
-.page-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 12px;
-}
-
-.page-title {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.page-desc {
-  margin: 6px 0 0;
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
 .code-text {
   font-family: 'JetBrains Mono', Consolas, monospace;
   font-size: 13px;
