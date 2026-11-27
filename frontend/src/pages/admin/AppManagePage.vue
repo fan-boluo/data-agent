@@ -1,6 +1,7 @@
 <template>
   <div id="appManagePage" class="page-shell page-shell--fixed">
-    <a-form layout="inline" :model="searchParams" @finish="doSearch">
+    <a-card class="panel-card">
+      <a-form layout="inline" :model="searchParams" @finish="doSearch">
       <a-form-item label="项目名称">
         <a-input v-model:value="searchParams.appName" placeholder="输入项目名称" />
       </a-form-item>
@@ -37,6 +38,7 @@
         </template>
       </template>
     </BaseTable>
+    </a-card>
     <!-- 编辑弹窗 -->
     <a-modal
       v-model:open="editModalOpen"
@@ -395,6 +397,9 @@ const deleteApp = async (id: string | undefined) => {
 
 <style scoped>
 /* 页边距统一由全局 .page-shell 模板类提供（styles/theme.css） */
+.panel-card {
+  margin-bottom: 16px;
+}
 
 .text-muted {
   color: var(--text-muted);

@@ -16,6 +16,20 @@
   --accent-primary-subtle: #EFF6FF;
   --accent-primary-light-border: #DBEAFE;
 
+  /* 语义色：与主体蓝同饱和度，用于状态、指标与标签 */
+  --success: #2AA99A;
+  --success-soft: #EFFBF8;
+  --success-border: #D2F0EA;
+  --warning: #D9973F;
+  --warning-soft: #FDF7EC;
+  --warning-border: #F4E5CB;
+  --danger: #E5645C;
+  --danger-soft: #FEF3F2;
+  --danger-border: #F8DAD7;
+  --info: #1BA8BD;
+  --info-soft: #EEFBFD;
+  --info-border: #CDEEF4;
+
   /* 文字 */
   --text-primary: #1E293B;
   --text-secondary: #64748B;
@@ -32,6 +46,18 @@
   --radius-btn: 6px;
   --radius-card: 10px;
   --radius-container: 12px;
+  /* 统一圆角梯度：小控件 / 卡片 / 容器 / 弹层 */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+
+  /* 字号梯度 */
+  --font-xs: 12px;
+  --font-sm: 13px;
+  --font-base: 14px;
+  --font-lg: 16px;
+  --font-title: 26px;
 
   /* 阴影（冷色调，更贴合科技风浅色底） */
   --shadow-sm: 0 1px 2px rgba(30, 41, 59, 0.05);
@@ -373,6 +399,23 @@ html, body {
 
 .ant-divider {
   border-top-color: var(--border-light);
+}
+
+/* 列表页顶部搜索区：直接位于 page-shell 下的行内表单统一为浅色卡片条 */
+.page-shell > .ant-form-inline {
+  padding: 14px 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-container);
+  box-shadow: var(--shadow-sm);
+  row-gap: 10px;
+}
+.page-shell > .ant-form-inline .ant-form-item {
+  margin-bottom: 0;
+}
+/* 搜索区与表格之间的分隔线弱化，避免切断视觉 */
+.page-shell > .ant-divider {
+  margin: 14px 0;
 }
 
 /* Table */

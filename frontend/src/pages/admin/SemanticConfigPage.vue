@@ -12,7 +12,7 @@
             allow-clear
             @change="handleDatasourceChange"
           />
-          <a-button type="primary" :disabled="!datasourceId" @click="openMetricModal()">
+          <a-button type="primary" @click="openMetricModal()">
             新建指标
           </a-button>
         </div>
@@ -70,7 +70,7 @@
             allow-clear
             @press-enter="handleSearchTables"
           />
-          <a-button :loading="tableLoading" @click="handleSearchTables">查询</a-button>
+          <a-button type="primary" :loading="tableLoading" @click="handleSearchTables">查询</a-button>
         </div>
 
         <BaseTable
@@ -149,7 +149,7 @@
               allow-clear
               @change="handleDatasourceChange"
             />
-            <a-button type="primary" :loading="crawling" :disabled="!datasourceId" @click="handleCrawl">
+            <a-button type="primary" :loading="crawling" @click="handleCrawl">
               开始采集
             </a-button>
           </div>
@@ -552,6 +552,10 @@ const fetchTables = async () => {
 
 // 按关键词/schema 筛选表
 const handleSearchTables = () => {
+  if (!datasourceId.value) {
+    message.warning('请先选择仓库')
+    return
+  }
   fetchTables()
 }
 
@@ -593,6 +597,11 @@ const loadColumns = async (table: SemanticTable) => {
 // ═══════════════ 指标卡 ═══════════════
 
 const openMetricModal = (record?: SemanticMetric) => {
+  // 新建需要先选仓库，编辑已有指标不受限制
+  if (!record && !datasourceId.value) {
+    message.warning('请先选择仓库')
+    return
+  }
   metricForm.id = record?.id || 0
   metricForm.name = record?.name || ''
   metricForm.expression = record?.expression || ''
@@ -709,7 +718,10 @@ const toggleRelation = async (record: SemanticRelation, checked: unknown) => {
 }
 
 const handleCrawl = async () => {
-  if (!datasourceId.value) return
+  if (!datasourceId.value) {
+    message.warning('请先选择仓库')
+    return
+  }
   crawling.value = true
   try {
     const res = await crawlSemanticDatasource({ datasourceId: datasourceId.value })

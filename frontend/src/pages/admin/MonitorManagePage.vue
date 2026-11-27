@@ -1,23 +1,21 @@
 <template>
   <div id="monitorManagePage" class="page-shell">
-    <div class="page-header">
-      <div class="subtle-text">当前会话池概览与单会话 Trace 排障；运行态势与告警见 Grafana</div>
-      <a-space>
-        <a-button :loading="poolLoading || sessionLoading" @click="refreshAll">刷新</a-button>
-        <a-button @click="openGrafana">打开 Grafana 面板</a-button>
-      </a-space>
-    </div>
-
     <a-row :gutter="16" class="summary-row">
       <a-col v-for="item in summaryCards" :key="item.label" :span="6">
-        <a-card>
-          <a-statistic :title="item.label" :value="item.value" :suffix="item.suffix" />
-        </a-card>
+        <div class="summary-card" :class="`summary-card--${item.theme}`">
+          <div class="summary-label">{{ item.label }}</div>
+          <div class="summary-value">
+            {{ item.value }}<span v-if="item.suffix" class="summary-suffix">{{ item.suffix }}</span>
+          </div>
+        </div>
       </a-col>
     </a-row>
 
     <a-card class="panel-card">
       <template #title>会话检索</template>
+      <template #extra>
+        <a-button size="small" @click="openGrafana">打开 Grafana 面板</a-button>
+      </template>
       <a-form layout="inline" :model="sessionQuery" class="search-form">
         <a-form-item label="Session">
           <a-input v-model:value="sessionQuery.sessionId" placeholder="输入 sessionId" allow-clear />
@@ -264,12 +262,14 @@ const summaryCards = computed(() => [
     label: '当前会话',
     value: poolStats.value?.totalSessions ?? 0,
     suffix: ` / ${poolStats.value?.maxSessions ?? 0}`,
+    theme: 'blue',
   },
-  { label: '运行中', value: poolStats.value?.runningSessions ?? 0 },
-  { label: '空闲', value: poolStats.value?.idleSessions ?? 0 },
+  { label: '运行中', value: poolStats.value?.runningSessions ?? 0, theme: 'teal' },
+  { label: '空闲', value: poolStats.value?.idleSessions ?? 0, theme: 'sand' },
   {
     label: '待处理请求',
     value: poolSessions.value.reduce((sum, item) => sum + item.pendingRequests, 0),
+    theme: 'indigo',
   },
 ])
 
@@ -461,32 +461,65 @@ onMounted(() => {
 <style scoped>
 /* 页边距统一由全局 .page-shell 模板类提供（styles/theme.css） */
 
-.page-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 16px;
-}
-
-.page-title {
-  margin: 0 0 4px;
-  font-size: 20px;
-  font-weight: 600;
-}
-
 .summary-row,
 .panel-card {
   margin-bottom: 16px;
 }
 
-.search-form {
-  row-gap: 8px;
+/* 概览指标卡：四套浅色主题，与首页项目卡片同一套配色 */
+.summary-card {
+  --summary-accent: var(--accent-primary);
+  --summary-soft: #f1f7ff;
+  --summary-border: #d8e7fc;
+  height: 100%;
+  padding: 16px 18px;
+  background: linear-gradient(158deg, #ffffff 0%, #ffffff 55%, var(--summary-soft) 100%);
+  border: 1px solid var(--summary-border);
+  border-radius: var(--radius-lg);
 }
 
-.subtle-text {
-  color: rgba(0, 0, 0, 0.45);
-  font-size: 12px;
+.summary-card--teal {
+  --summary-accent: var(--success);
+  --summary-soft: var(--success-soft);
+  --summary-border: var(--success-border);
+}
+
+.summary-card--sand {
+  --summary-accent: var(--warning);
+  --summary-soft: var(--warning-soft);
+  --summary-border: var(--warning-border);
+}
+
+.summary-card--indigo {
+  --summary-accent: #6b6ef2;
+  --summary-soft: #f2f2ff;
+  --summary-border: #e0e0fb;
+}
+
+.summary-label {
+  color: var(--summary-accent);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.summary-value {
+  margin-top: 8px;
+  color: #1b2c46;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.summary-suffix {
+  margin-left: 4px;
+  color: #8494aa;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.search-form {
+  row-gap: 8px;
 }
 
 .mono-text {

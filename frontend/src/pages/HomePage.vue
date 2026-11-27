@@ -15,6 +15,7 @@ import { addApp, listMyAppVoByPage } from '@/api/appController'
 import { useLoginUserStore } from '@/stores/loginUser'
 import { useOpenedChatsStore } from '@/stores/openedChats'
 import { formatRelativeTime, formatTime } from '@/utils/time'
+import { projectThemeClass } from '@/utils/theme'
 
 const router = useRouter()
 const loginUserStore = useLoginUserStore()
@@ -209,7 +210,7 @@ watch(
           v-for="(app, idx) in apps"
           :key="app.id"
           class="app-card"
-          :class="`app-theme-${idx % 5}`"
+          :class="projectThemeClass(app.id)"
           :bordered="false"
           :style="{ animationDelay: `${idx * 60}ms` }"
         >

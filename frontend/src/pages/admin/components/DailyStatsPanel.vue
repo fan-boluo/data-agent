@@ -23,10 +23,7 @@
           />
         </a-form-item>
         <a-form-item>
-          <a-space>
-            <a-button @click="resetFilters">重置</a-button>
-            <a-button :loading="loading" @click="loadStats">刷新</a-button>
-          </a-space>
+          <a-button @click="resetFilters">重置</a-button>
         </a-form-item>
       </a-form>
       <div class="filter-hint">仅展示近 7 天</div>
@@ -231,9 +228,15 @@ onUnmounted(() => {
   row-gap: 8px;
 }
 
+/* 与筛选区拉开一点、与下方分隔线收紧 */
 .filter-hint {
+  margin-top: 10px;
   color: rgba(0, 0, 0, 0.45);
   font-size: 12px;
+}
+
+.filter-hint + :deep(.ant-divider) {
+  margin: 8px 0 14px;
 }
 
 .chart-container {

@@ -1,6 +1,7 @@
 <template>
   <div id="appGrantPage" class="page-shell page-shell--fixed">
-    <div class="page-header">
+    <div class="grant-toolbar">
+      <span class="toolbar-label">选择项目：</span>
       <a-select
         v-model:value="selectedAppId"
         :options="appOptions"
@@ -201,7 +202,8 @@ const grants = reactive<API.AppGrantListVO>({ tools: [], skills: [] })
 const appOptions = computed(() =>
   apps.value.map((app) => ({
     value: String(app.id),
-    label: app.appName ? `${app.appName}（${app.id}）` : String(app.id),
+    // 下拉只展示项目名称，编号仅用于搜索匹配
+    label: app.appName || String(app.id),
     keywords: `${app.appName ?? ''} ${app.id ?? ''}`.toLowerCase(),
   })),
 )
@@ -409,26 +411,18 @@ onMounted(loadApps)
 </script>
 
 <style scoped>
-.page-header {
+/* 项目选择工具条 */
+.grant-toolbar {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
+  align-items: center;
+  gap: 8px;
   margin-bottom: 12px;
-  flex-wrap: wrap;
 }
 
-.page-title {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.page-desc {
-  margin: 6px 0 0;
-  font-size: 13px;
+.toolbar-label {
   color: var(--text-secondary);
+  font-size: 13px;
+  white-space: nowrap;
 }
 
 .tab-count {

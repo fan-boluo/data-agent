@@ -1,9 +1,5 @@
 <template>
   <div id="appEditPage" class="page-shell">
-    <div class="page-header">
-      <h1>编辑项目信息</h1>
-    </div>
-
     <div class="edit-container">
       <a-card title="项目信息" :loading="loading" class="edit-card">
         <a-descriptions :column="2" bordered style="margin-bottom: 24px">
@@ -166,17 +162,6 @@ onMounted(() => {
 #appEditPage {
   max-width: 880px;
   margin: 0 auto;
-}
-
-.page-header {
-  margin-bottom: 24px;
-}
-
-.page-header h1 {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 700;
-  color: var(--text-primary);
 }
 
 .edit-card,

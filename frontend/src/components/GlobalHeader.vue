@@ -28,7 +28,11 @@
             </span>
           </div>
           <template #overlay>
-            <a-menu @click="doLogout">
+            <a-menu @click="handleUserMenuClick">
+              <a-menu-item key="profile">
+                <UserOutlined />
+                <span>个人信息</span>
+              </a-menu-item>
               <a-menu-item key="logout">
                 <LogoutOutlined />
                 <span>退出登录</span>
@@ -79,11 +83,23 @@
         <slot />
       </div>
     </div>
+
+    <!-- 个人信息弹窗：从侧栏头像菜单打开 -->
+    <a-modal
+      v-model:open="profileVisible"
+      title="个人信息"
+      :footer="null"
+      :width="920"
+      :destroy-on-close="true"
+      centered
+    >
+      <ProfilePage />
+    </a-modal>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, h, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, h, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { type MenuProps, message } from 'ant-design-vue'
 import { useLoginUserStore } from '@/stores/loginUser.ts'
@@ -108,6 +124,9 @@ import {
 const loginUserStore = useLoginUserStore()
 const router = useRouter()
 const route = useRoute()
+
+// 个人信息弹窗按需加载，避免 echarts 进入首屏包
+const ProfilePage = defineAsyncComponent(() => import('@/pages/user/ProfilePage.vue'))
 
 // 侧边栏折叠状态：本地持久化，刷新后保持
 const COLLAPSE_KEY = 'codegenx:sider-collapsed'
@@ -279,6 +298,16 @@ const performIdleLogout = () => {
 
 useIdleTimeout(performIdleLogout)
 
+// 头像下拉：个人信息弹窗 / 退出登录
+const profileVisible = ref(false)
+const handleUserMenuClick = (e: { key: string | number }) => {
+  if (e.key === 'profile') {
+    profileVisible.value = true
+    return
+  }
+  if (e.key === 'logout') doLogout()
+}
+
 const doLogout = async () => {
   const res = await userLogout()
   if (res.data.code === 0) {
@@ -421,6 +450,9 @@ const doLogout = async () => {
 .sider-user-trigger :deep(.ant-avatar) {
   background: linear-gradient(135deg, var(--accent-primary), #6366f1);
   flex-shrink: 0;
+  /* 首字母字号收小，避免在 26px 圆形里显得拥挤 */
+  font-size: 16px;
+  font-weight: 500;
 }
 
 .sider-user-name {

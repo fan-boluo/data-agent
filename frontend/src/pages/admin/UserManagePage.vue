@@ -1,6 +1,7 @@
 <template>
   <div id="userManagePage" class="page-shell page-shell--fixed">
-    <a-form layout="inline" :model="searchParams" @finish="doSearch">
+    <a-card class="panel-card">
+      <a-form layout="inline" :model="searchParams" @finish="doSearch">
       <a-form-item label="账号">
         <a-input v-model:value="searchParams.userAccount" placeholder="输入账号" />
       </a-form-item>
@@ -40,6 +41,7 @@
         </template>
       </template>
     </BaseTable>
+    </a-card>
   </div>
 </template>
 <script lang="ts" setup>
@@ -115,4 +117,7 @@ onMounted(() => {
 
 <style scoped>
 /* 页边距统一由全局 .page-shell 模板类提供（styles/theme.css） */
+.panel-card {
+  margin-bottom: 16px;
+}
 </style>

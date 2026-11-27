@@ -140,7 +140,7 @@ const loginUserStore = useLoginUserStore()
 
 .message-bubble {
   padding: 10px 16px;
-  border-radius: var(--radius-card);
+  border-radius: var(--radius-lg);
   line-height: 1.6;
   font-size: 14px;
   transition: all 0.2s ease;
@@ -148,11 +148,11 @@ const loginUserStore = useLoginUserStore()
 
 .user-bubble {
   max-width: 80%;
-  background: var(--accent-primary);
+  background: linear-gradient(135deg, #60a5fa 0%, #2563eb 100%);
   border: none;
   color: var(--text-inverse);
-  border-bottom-right-radius: 4px;
-  box-shadow: var(--shadow-sm);
+  border-bottom-right-radius: 6px;
+  box-shadow: 0 6px 16px -10px rgba(59, 130, 246, 0.6);
 }
 
 .message-avatar {
@@ -162,14 +162,18 @@ const loginUserStore = useLoginUserStore()
 /* 失败态消息：红色左边框 + 浅红底，醒目标识生成中断（保留已流式内容） */
 .ai-message-failed .ai-content {
   padding: 6px 10px;
-  border-left: 3px solid #ef4444;
-  background: #fff1f0;
-  border-radius: 0 var(--radius-card) var(--radius-card) 0;
+  border-left: 3px solid var(--danger);
+  background: var(--danger-soft);
+  border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
 }
 
 .message-avatar :deep(.ant-avatar) {
   border: 1px solid var(--border-light);
   border-radius: 50%;
+  /* 首字母头像字号收小，避免挤满圆形 */
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
 }
 
 .loading-indicator {
@@ -206,11 +210,11 @@ const loginUserStore = useLoginUserStore()
 }
 
 .ai-step.step-completed .step-icon {
-  color: #22c55e;
+  color: var(--success);
 }
 
 .ai-step.step-failed .step-icon {
-  color: #ef4444;
+  color: var(--danger);
 }
 
 .ai-step.step-running .step-desc {
@@ -249,11 +253,11 @@ const loginUserStore = useLoginUserStore()
 }
 
 .ai-step-inline.step-completed .step-icon {
-  color: #22c55e;
+  color: var(--success);
 }
 
 .ai-step-inline.step-failed .step-icon {
-  color: #ef4444;
+  color: var(--danger);
 }
 
 .ai-step-inline.step-running .step-desc {

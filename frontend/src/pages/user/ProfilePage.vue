@@ -1,77 +1,79 @@
 <template>
-  <div id="profilePage" class="page-shell">
-    <a-row :gutter="16">
-      <!-- 配额卡片 -->
+  <div id="profilePage" class="profile-panel">
+    <!-- 账号身份 -->
+    <div class="profile-identity">
+      <a-avatar :size="52" class="identity-avatar">
+        {{ loginUser.userName?.charAt(0) || 'U' }}
+      </a-avatar>
+      <div class="identity-text">
+        <div class="identity-name">
+          {{ loginUser.userName || '未命名用户' }}
+          <span class="role-tag" :class="{ 'role-tag--admin': loginUser.userRole === 'admin' }">
+            {{ loginUser.userRole === 'admin' ? '管理员' : '普通用户' }}
+          </span>
+        </div>
+        <div class="identity-account">账号：{{ loginUser.userAccount || '-' }}</div>
+      </div>
+    </div>
+
+    <a-row :gutter="12" class="stat-row">
+      <!-- 配额 -->
       <a-col :span="8">
-        <a-card title="配额信息" :loading="loading">
-          <a-statistic
-            title="Token配额"
-            :value="quotaInfo.tokenQuota === -1 ? '无限制' : quotaInfo.tokenQuota"
-            :value-style="{ color: '#3f8600' }"
-          />
-          <a-divider />
-          <a-statistic title="已使用" :value="quotaInfo.usedTokens || 0" suffix="Tokens" />
-          <a-divider />
-          <a-statistic
-            title="剩余配额"
-            :value="quotaInfo.remainingQuota === -1 ? '无限制' : quotaInfo.remainingQuota"
-            :value-style="{ color: '#cf1322' }"
-          />
+        <div class="stat-card stat-card--blue">
+          <div class="stat-head">
+            <ThunderboltOutlined />
+            <span>Token 配额</span>
+          </div>
+          <div class="stat-value">
+            {{ quotaInfo.tokenQuota === -1 ? '无限制' : quotaInfo.tokenQuota || 0 }}
+          </div>
           <a-progress
             v-if="quotaInfo.tokenQuota !== -1"
             :percent="usagePercent"
             :status="usagePercent > 90 ? 'exception' : 'normal'"
-            style="margin-top: 16px"
+            :show-info="false"
+            size="small"
+            class="stat-progress"
           />
-        </a-card>
+          <div class="stat-foot">已使用 {{ quotaInfo.usedTokens || 0 }} Tokens</div>
+        </div>
       </a-col>
 
-      <!-- Token统计卡片 -->
+      <!-- Token 消耗 -->
       <a-col :span="8">
-        <a-card title="Token消耗" :loading="loading">
-          <a-statistic
-            title="累计消耗"
-            :value="summaryStats.totalTokens || 0"
-            suffix="Tokens"
-            :value-style="{ color: '#1890ff' }"
-          />
-          <a-divider />
-          <a-statistic title="总请求数" :value="summaryStats.totalRequests || 0" />
-          <a-divider />
-          <a-statistic
-            title="成功请求数"
-            :value="summaryStats.successRequests || 0"
-            :value-style="{ color: '#52c41a' }"
-          />
-        </a-card>
+        <div class="stat-card stat-card--teal">
+          <div class="stat-head">
+            <LineChartOutlined />
+            <span>Token 消耗</span>
+          </div>
+          <div class="stat-value">{{ summaryStats.totalTokens || 0 }}</div>
+          <div class="stat-foot">
+            请求 {{ summaryStats.totalRequests || 0 }} 次 · 成功
+            {{ summaryStats.successRequests || 0 }} 次
+          </div>
+        </div>
       </a-col>
 
-      <!-- 费用卡片 -->
+      <!-- 费用 -->
       <a-col :span="8">
-        <a-card title="费用统计" :loading="loading">
-          <a-statistic
-            title="累计消费"
-            :value="summaryStats.totalCost || 0"
-            prefix="¥"
-            :precision="2"
-            :value-style="{ color: '#faad14' }"
-          />
-          <a-divider />
-          <a-statistic
-            title="今日消费"
-            :value="summaryStats.todayCost || 0"
-            prefix="¥"
-            :precision="2"
-          />
-        </a-card>
+        <div class="stat-card stat-card--sand">
+          <div class="stat-head">
+            <PayCircleOutlined />
+            <span>费用统计</span>
+          </div>
+          <div class="stat-value">
+            <small>¥</small>
+            {{ (summaryStats.totalCost || 0).toFixed(2) }}
+          </div>
+          <div class="stat-foot">今日消费 ¥{{ (summaryStats.todayCost || 0).toFixed(2) }}</div>
+        </div>
       </a-col>
     </a-row>
 
-    <!-- 每日消耗趋势图 -->
-    <a-card title="每日消耗趋势（最近7天）" style="margin-top: 16px" :loading="chartLoading">
-      <div ref="chartRef" style="width: 100%; height: 400px"></div>
+    <!-- 每日消耗趋势 -->
+    <a-card class="chart-card" title="每日消耗趋势（最近 7 天）" :loading="chartLoading">
+      <div ref="chartRef" class="chart-box"></div>
     </a-card>
-
   </div>
 </template>
 
@@ -81,8 +83,12 @@ import { getMySummaryStats, getMyDailyStats } from '@/api/statsController'
 import { message } from 'ant-design-vue'
 import * as echarts from 'echarts'
 import dayjs from 'dayjs'
+import { LineChartOutlined, PayCircleOutlined, ThunderboltOutlined } from '@ant-design/icons-vue'
+import { useLoginUserStore } from '@/stores/loginUser'
 
-const loading = ref(false)
+const loginUserStore = useLoginUserStore()
+const loginUser = computed(() => loginUserStore.loginUser)
+
 const chartLoading = ref(false)
 
 const quotaInfo = ref<any>({})
@@ -105,7 +111,6 @@ const usagePercent = computed(() => {
 
 // 加载综合统计数据
 const loadSummaryStats = async () => {
-  loading.value = true
   try {
     const res = await getMySummaryStats()
     if (res.data.code === 0 && res.data.data) {
@@ -120,8 +125,6 @@ const loadSummaryStats = async () => {
     }
   } catch (error) {
     message.error('获取统计数据失败')
-  } finally {
-    loading.value = false
   }
 }
 
@@ -169,6 +172,8 @@ const renderChart = async () => {
 
   // 初始化图表
   chartInstance = echarts.init(chartRef.value)
+  // 弹窗动画期间容器宽度可能为 0，下一帧修正尺寸
+  requestAnimationFrame(() => chartInstance?.resize())
 
   // 提取并转换数据为数字类型
   const dates = dailyStats.value.map((item) => item.date)
@@ -228,10 +233,10 @@ const renderChart = async () => {
         data: tokens,
         smooth: true,
         itemStyle: {
-          color: '#1890ff',
+          color: '#3B82F6',
         },
         lineStyle: {
-          color: '#1890ff',
+          color: '#3B82F6',
         },
       },
       {
@@ -241,10 +246,10 @@ const renderChart = async () => {
         data: costs,
         smooth: true,
         itemStyle: {
-          color: '#faad14',
+          color: '#D9973F',
         },
         lineStyle: {
-          color: '#faad14',
+          color: '#D9973F',
         },
       },
       {
@@ -253,10 +258,10 @@ const renderChart = async () => {
         data: requests,
         smooth: true,
         itemStyle: {
-          color: '#52c41a',
+          color: '#2AA99A',
         },
         lineStyle: {
-          color: '#52c41a',
+          color: '#2AA99A',
         },
       },
     ],
@@ -290,8 +295,136 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-/* 页边距统一由全局 .page-shell 模板类提供（styles/theme.css） */
+/* 个人信息面板：以弹窗形式展示，去掉页面级边距与高度 */
 #profilePage {
-  min-height: calc(100vh - 64px);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* 身份信息 */
+.profile-identity {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  background: linear-gradient(135deg, #f6f9ff 0%, #eef4ff 100%);
+  border: 1px solid #e2ecfa;
+  border-radius: var(--radius-md);
+}
+
+.identity-avatar {
+  background: linear-gradient(135deg, var(--accent-primary), #6366f1);
+  color: #ffffff;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.identity-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #1b2c46;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.role-tag {
+  padding: 1px 8px;
+  color: var(--accent-primary);
+  background: #ffffff;
+  border: 1px solid #d8e7fc;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.role-tag--admin {
+  color: #d9973f;
+  border-color: #f4e5cb;
+  background: #fdf7ec;
+}
+
+.identity-account {
+  margin-top: 4px;
+  color: #7c8ca3;
+  font-size: 12.5px;
+}
+
+/* 指标卡 */
+.stat-row {
+  row-gap: 12px;
+}
+
+.stat-card {
+  --stat-accent: var(--accent-primary);
+  --stat-soft: #f1f7ff;
+  --stat-border: #d8e7fc;
+  height: 100%;
+  padding: 16px;
+  background: linear-gradient(158deg, #ffffff 0%, #ffffff 55%, var(--stat-soft) 100%);
+  border: 1px solid var(--stat-border);
+  border-radius: var(--radius-lg);
+}
+
+.stat-card--teal {
+  --stat-accent: var(--success);
+  --stat-soft: var(--success-soft);
+  --stat-border: var(--success-border);
+}
+
+.stat-card--sand {
+  --stat-accent: var(--warning);
+  --stat-soft: var(--warning-soft);
+  --stat-border: var(--warning-border);
+}
+
+.stat-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--stat-accent);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.stat-value {
+  margin-top: 10px;
+  color: #1b2c46;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-value small {
+  margin-right: 2px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.stat-progress {
+  margin: 6px 0 0;
+}
+
+.stat-progress :deep(.ant-progress-bg) {
+  background: var(--stat-accent);
+}
+
+.stat-foot {
+  margin-top: 8px;
+  color: #8494aa;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* 趋势图 */
+.chart-card {
+  border-radius: var(--radius-lg);
+}
+
+.chart-box {
+  width: 100%;
+  height: 300px;
 }
 </style>

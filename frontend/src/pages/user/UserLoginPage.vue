@@ -87,11 +87,11 @@ const handleSubmit = async (values: any) => {
 .login-card {
   flex-shrink: 0;
   width: 100%;
-  max-width: 420px;
-  padding: 38px 38px 32px;
+  max-width: 360px;
+  padding: 28px 28px 24px;
   background: rgba(255, 255, 255, 0.88);
   border: 1px solid rgba(255, 255, 255, 0.92);
-  border-radius: 20px;
+  border-radius: 18px;
   box-shadow:
     0 24px 64px rgba(69, 106, 163, 0.16),
     0 4px 16px rgba(69, 106, 163, 0.06),
@@ -101,9 +101,9 @@ const handleSubmit = async (values: any) => {
 }
 
 .title {
-  margin: 0 0 30px;
+  margin: 0 0 22px;
   color: #243b5a;
-  font-size: 26px;
+  font-size: 21px;
   font-weight: 700;
   line-height: 1.35;
   letter-spacing: 0.04em;
@@ -111,7 +111,7 @@ const handleSubmit = async (values: any) => {
 }
 
 .login-card :deep(.ant-form-item) {
-  margin-bottom: 20px;
+  margin-bottom: 15px;
 }
 
 .login-card :deep(.ant-form-item:last-child) {
@@ -119,11 +119,11 @@ const handleSubmit = async (values: any) => {
 }
 
 .login-card :deep(.ant-input-affix-wrapper) {
-  min-height: 46px;
-  padding-inline: 14px;
+  min-height: 40px;
+  padding-inline: 12px;
   background: rgba(247, 250, 255, 0.9);
   border: 1px solid #e1eaf6;
-  border-radius: 12px;
+  border-radius: 10px;
   transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
 }
 
@@ -160,16 +160,16 @@ const handleSubmit = async (values: any) => {
 
 .input-icon {
   color: #8ca4c5;
-  font-size: 15px;
+  font-size: 14px;
 }
 
 .login-card :deep(.ant-btn-primary) {
-  height: 46px;
-  margin-top: 4px;
+  height: 40px;
+  margin-top: 2px;
   border: none;
-  border-radius: 12px;
+  border-radius: 10px;
   box-shadow: 0 10px 24px rgba(59, 130, 246, 0.22);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
   letter-spacing: 0.12em;
   transition: transform 0.2s ease, box-shadow 0.2s ease;
@@ -185,9 +185,9 @@ const handleSubmit = async (values: any) => {
 }
 
 .tips {
-  margin: -4px 0 18px;
+  margin: -2px 0 14px;
   color: #8b9bb0;
-  font-size: 13px;
+  font-size: 12px;
   text-align: right;
 }
 

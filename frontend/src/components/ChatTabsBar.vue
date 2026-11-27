@@ -5,7 +5,7 @@
         v-for="chat in openedChatsStore.chats"
         :key="chat.appId"
         class="chat-tab"
-        :class="{ active: chat.appId === openedChatsStore.activeAppId }"
+        :class="[{ active: chat.appId === openedChatsStore.activeAppId }, chatThemeClass(chat.appId)]"
         :title="chat.appName || chat.appId"
         @click="switchTo(chat.appId)"
       >
@@ -14,6 +14,8 @@
           class="gen-dot"
           title="生成中"
         />
+        <!-- 项目色点：与首页项目卡片的主题色呼应 -->
+        <span v-else class="tab-dot" />
         <span class="chat-tab-name">{{ chat.appName || '加载中…' }}</span>
         <span class="chat-tab-close" title="关闭页签" @click.stop="confirmClose(chat)">
           <CloseOutlined />
@@ -30,6 +32,7 @@ import { Modal } from 'ant-design-vue'
 import { CloseOutlined } from '@ant-design/icons-vue'
 import { useLoginUserStore } from '@/stores/loginUser'
 import { useOpenedChatsStore, type OpenedChat } from '@/stores/openedChats'
+import { chatThemeClass } from '@/utils/theme'
 
 const route = useRoute()
 const router = useRouter()
@@ -97,6 +100,7 @@ const confirmClose = (chat: OpenedChat) => {
 }
 
 .chat-tab {
+  --tab-accent: var(--accent-primary);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -113,15 +117,37 @@ const confirmClose = (chat: OpenedChat) => {
   white-space: nowrap;
 }
 
+/* 与首页项目卡片同一套项目主题色 */
+.chat-theme-0 { --tab-accent: #3b82f6; }
+.chat-theme-1 { --tab-accent: #1ba8bd; }
+.chat-theme-2 { --tab-accent: #6b6ef2; }
+.chat-theme-3 { --tab-accent: #2aa99a; }
+.chat-theme-4 { --tab-accent: #d9973f; }
+
+.tab-dot {
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--tab-accent);
+  opacity: 0.55;
+  transition: opacity 0.18s ease;
+}
+
+.chat-tab:hover .tab-dot,
+.chat-tab.active .tab-dot {
+  opacity: 1;
+}
+
 .chat-tab:hover {
-  border-color: var(--accent-primary);
-  color: var(--accent-primary);
+  border-color: var(--tab-accent);
+  color: var(--tab-accent);
 }
 
 .chat-tab.active {
-  background: var(--accent-primary-light);
-  border-color: var(--accent-primary);
-  color: var(--accent-primary);
+  background: #f7faff;
+  border-color: var(--tab-accent);
+  color: var(--tab-accent);
   font-weight: 500;
 }
 

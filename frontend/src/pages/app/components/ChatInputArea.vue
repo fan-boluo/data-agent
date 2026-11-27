@@ -99,7 +99,7 @@ const onCurrentDbChange = (value: string | undefined) => {
   border: 1px solid var(--border-light);
   color: var(--text-primary);
   font-size: 14px;
-  border-radius: var(--radius-card);
+  border-radius: var(--radius-lg);
   transition: all 0.2s ease;
   resize: none;
   width: 100%;
@@ -108,6 +108,7 @@ const onCurrentDbChange = (value: string | undefined) => {
   border-color: var(--border-deep);
 }
 .chat-input:focus {
+  background: var(--bg-surface);
   border-color: var(--accent-primary);
   box-shadow: 0 0 0 3px var(--accent-primary-light);
 }
@@ -154,5 +155,14 @@ const onCurrentDbChange = (value: string | undefined) => {
   display: flex;
   align-items: center;
   justify-content: center;
+  background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+  border: none;
+  box-shadow: 0 6px 14px -8px rgba(59, 130, 246, 0.8);
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.input-actions :deep(.ant-btn-primary:not(:disabled):hover) {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 18px -8px rgba(59, 130, 246, 0.9);
 }
 </style>
