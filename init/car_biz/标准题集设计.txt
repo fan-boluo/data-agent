@@ -1,0 +1,68 @@
+﻿# 参考 LiveSQLBench
+
+题集为jsonl格式
+
+{
+	{
+		"id":"car_biz_01",
+
+		# db.schema
+		"schema":"business.car_biz"
+
+		"question":"",
+
+		"sql":"",
+
+		# easy/medium/hard
+		"difficulty": "easy",  
+
+		# sql类型，结合conditions用于结果比对
+		"category":[],  
+       
+		# 知识库的id,先留空
+		"knowledge_id": [], 
+		
+		# 评估比对的条件
+		"conditions":{  
+			"row_order": true,  //行序是否敏感：排名/TOP-N/时间序列填true；普通聚合填false(按集合比，顺序无关)
+			"decimal": -1,        // 数值精度：保留几位小数再比，-1表示精确比对(整数/计数题)，2表示保留2位
+			"distinct": false,    // 是否忽略重复行：模型多写/少写DISTINCT导致行数不同时，true视为等价
+			"column_order": false      // 列名和列序是否敏感：false表示只比对值，不比对列名和列顺序
+		  },
+
+		# 业务域：销售/租赁/融资租赁/财务/保险理赔/员工/门店...
+		"domain": "" 
+	},
+}
+
+category 取值清单:
+------基础查询--------------
+single_table	单表查询
+filter	条件筛选（WHERE）
+aggregation	聚合统计（COUNT/SUM/AVG…）
+group_by	分组
+sort_limit	排序与截断（ORDER BY / LIMIT）
+distinct	去重
+------关联嵌套--------------
+join	多表关联
+self_join	自连接
+subquery	子查询
+cte	CTE（WITH）
+set_operation	UNION / UNION ALL
+------分析计算--------------
+window	窗口函数
+case_when	条件分支
+expression	计算表达式（占比、同比等）
+date_function	日期函数
+string_function	字符串函数
+-----PG 特有---------------
+jsonb	JSONB 操作
+array	数组操作
+generate_series	序列生成（补零时间序列）
+
+——————————————————————————————————————————————————————————
+category 决定 conditions 怎么设，这几组是强绑定：
+sort_limit / window → row_order: true（顺序是答案的一部分）
+aggregation / expression → decimal 按精度设（金额 2、比率 4、计数 -1）
+distinct → distinct: true
+join / subquery / cte → 这些本身不改变比对条件，但容易触发重复行问题，distinct 要特别检查

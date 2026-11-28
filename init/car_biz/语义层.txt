@@ -1,0 +1,35 @@
+﻿1. rent_order、sales_order、finance_contract、maintenance_order 四张表：租赁订单、销售订单、融资租赁合同、维修工单分别独立，不能混用。分析“租赁单量”只查 rent_order，分析“成交量”查 sales_order，分析“融资合同”查 finance_contract，分析“维修工单”查 maintenance_order。
+
+2. car_info 表：is_rentable / is_sellable 是资产资格（长期准入，如车主只租不卖、融资租赁期内、抵押查封等场景为 false），不是当前可租可售；实际能不能租、能不能卖还要结合 vehicle_stock.stock_status 和是否存在有效订单/合同判断。两者矛盾时以资格为准，上架必须服从资格。
+
+3. vehicle_stock 表：当前可租 = is_valid = true AND stock_status = '可用' AND is_rent_listed = true；当前可售 = is_valid = true AND stock_status IN ('可用','已租') AND is_sale_listed = true（在租车辆也可被预订销售）；只查 car_info.is_rentable / is_sellable 不能判断当前可租可售。
+
+4. rent_order 表：“在租车辆”不能只查 rent_end_time IS NULL，要同时看状态和时间（order_status = '在租' 或（rent_end_time IS NULL 且 order_status <> '已取消'））；租赁收入不从 rent_order 直接求和，应关联 settlement_bill 中 biz_type = '租赁租金' 的应收/实收。
+
+5. finance_contract 表：历史合同的首付、期限、利率、尾款比例一律以合同快照字段为准，不回查 finance_product，产品调价或停用不影响历史融资分析；判断在贷看 contract_status = '生效'，判断结清看 contract_status = '结清' 或 settle_date IS NOT NULL，判断所有权转移看 ownership_transfer_date IS NOT NULL，不要用 end_date 是否到期来判断结清（提前结清、逾期都会导致到期日与实际结清日不一致）。
+
+6. finance_repay_plan 表：本表是“应还计划”，每期一行，不等于实际收款；实际收款看 settlement_bill（biz_type = '融资还款'，biz_id = plan_id）和 payment_record；paid_amount、status 为冗余同步字段，合同级汇总应用 SUM(total_amount) 按 finance_contract_id 分组，不要用单期金额代替合同级。
+
+7. finance_repay_plan 表：逾期期数 = status = '逾期' 的行数；逾期金额 = SUM(total_amount - paid_amount) 且 status = '逾期'；不要只用 due_date < current_date 判断逾期，已还清的过期计划不应算逾期。
+
+8. finance_repay_plan 与 finance_contract 表：合同 contract_status = '结清' 时，理论上所有期次 status = '已还'；若出现合同已结清但仍有未还计划，属于数据质量问题，分析时以合同状态为准，并单独排查。
+
+9. sales_order 表：成交量口径按 order_status IN ('已交付','已过户') 统计，已取消不计；销售收入以 deal_price 为准，不从 settlement_bill 反推；渠道分析用 channel_name / channel_type，佣金成本用 commission_amount。
+
+10. vehicle_disposal 表：处置收入以 deal_price 为准，且只统计 status = '已完成' 的记录；appraisal_price 是评估参考价，不是收入，不能直接当成交额。
+
+11. vehicle_disposal 与 sales_order 表：处置方式为“零售”时通过 sales_order_id 关联销售订单，此时销售订单与处置单是同一笔业务的两个视角，做全公司销售收入汇总时注意去重，避免零售处置收入被重复统计。
+
+12. settlement_bill 表：一笔应收应付一张结算单；biz_id 是多态关联，没有数据库外键，必须按 biz_type 关联对应业务表，不能直接 join 单张表。映射关系：租赁租金/租赁押金/租赁押金退还/租赁违约金 → rent_order.order_id；销售车款 → sales_order.sales_order_id；融资首付 → finance_contract.finance_contract_id；融资还款 → finance_repay_plan.plan_id；维修费 → maintenance_order.maintenance_id；采购款 → purchase_record.purchase_id；渠道佣金 → sales_order.sales_order_id；保险保费/保险理赔 → insurance_record.record_id；处置款 → vehicle_disposal.disposal_id。
+
+13. settlement_bill 表：租赁租金、租赁押金、销售车款、融资首付、融资还款、维修费、采购款、渠道佣金、保险保费、保险理赔、处置款均先形成结算单，再由 payment_record 冲销；融资还款按每期一张结算单，biz_id 对应 finance_repay_plan.plan_id，由唯一索引 uq_settlement_bill_finance_repay 保证一期只对应一张单。
+
+14. settlement_bill 表：分析应收应付余额用 unpaid_amount，必须排除 status = '取消'，取消单保留原始 due_amount 作为业务留痕，不作清零处理，不能把取消单的 unpaid_amount 计入任何余额口径。；paid_amount 和 unpaid_amount 是结算单汇总结果，真实收付明细在 payment_record，两者口径不能混。
+
+15. payment_record 表：本表是真实资金流水，amount 恒为正，方向看 pay_direction，退款看 is_refund；不要用 amount 正负号表示收付方向，也不要用 pay_direction 判断退款方向。
+
+16. payment_record 表：退款不修改原流水，新增一条 is_refund = true 的记录冲回；分析净收款时按 CASE WHEN is_refund THEN -amount ELSE amount END 汇总，避免退款被重复计为收款。
+
+17. settlement_bill 与 payment_record 表：分析现金流用 payment_record.pay_time 和 amount（净额），分析应收应付余额用 settlement_bill.unpaid_amount，两者口径不能混。
+
+18. finance_repay_plan、settlement_bill、payment_record 三表联查：分析融资回款时，应还看 finance_repay_plan.total_amount，应收看 settlement_bill.due_amount，实收看 payment_record.amount 净额，三者应能逐期对上；如果对不上，优先查 settlement_bill.paid_amount 是否与流水汇总一致。
