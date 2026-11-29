@@ -1,0 +1,143 @@
+[
+  {
+    "id": "car_biz_001",
+    "answer_type": "sql",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "easy",
+    "question": "查询当前可租车辆的车辆ID、品牌和日租金，按车辆ID升序排列",
+    "category": ["join", "filter"],
+    "knowledge_id": [],
+    "business_tags": ["business_rule"],
+    "biz_intention": "考察当前可租车辆必须同时满足 car_info.is_rentable 和 vehicle_stock 的上架与可用状态，不能只查 car_info.is_rentable",
+    "tables_used": ["car_info", "vehicle_stock"],
+    "sql": {
+      "query": "SELECT c.car_id, c.brand, c.day_rent_price FROM car_info c JOIN vehicle_stock vs ON vs.car_id = c.car_id WHERE c.is_rentable = true AND vs.is_valid = true AND vs.stock_status = '可用' AND vs.is_rent_listed = true ORDER BY c.car_id",
+      "compare": {
+        "columns": {"match_by": "position", "allow_extra": false},
+        "rows": {"order_sensitive": true, "ignore_duplicates": false},
+        "values": {
+          "null_handling": "strict",
+          "decimal": {"mode": "round", "places": 2}
+        }
+      },
+      "expected_result": null
+    }
+  },
+  {
+    "id": "car_biz_002",
+    "answer_type": "sql",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "easy",
+    "question": "查询当前可售车辆的车辆ID、品牌和销售挂牌价，按车辆ID升序排列",
+    "category": ["join", "filter"],
+    "knowledge_id": [],
+    "business_tags": ["business_rule"],
+    "biz_intention": "考察当前可售车辆需同时满足 car_info.is_sellable、vehicle_stock 状态为可用或已租、且已上架销售池，不能只查 car_info.is_sellable",
+    "tables_used": ["car_info", "vehicle_stock"],
+    "sql": {
+      "query": "SELECT c.car_id, c.brand, vs.sale_list_price FROM car_info c JOIN vehicle_stock vs ON vs.car_id = c.car_id WHERE c.is_sellable = true AND vs.is_valid = true AND vs.stock_status IN ('可用','已租') AND vs.is_sale_listed = true ORDER BY c.car_id",
+      "compare": {
+        "columns": {"match_by": "position", "allow_extra": false},
+        "rows": {"order_sensitive": true, "ignore_duplicates": false},
+        "values": {
+          "null_handling": "strict",
+          "decimal": {"mode": "round", "places": 2}
+        }
+      },
+      "expected_result": null
+    }
+  },
+  {
+    "id": "car_biz_003",
+    "answer_type": "sql",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "medium",
+    "question": "按门店统计当前可租车辆数量，只统计门店类型为'租赁'或'综合'的门店，列出可租车辆数量最多的前5个门店，按可租车辆数量降序、门店ID升序排列",
+    "category": ["join", "filter", "group_by", "aggregation", "sort_limit"],
+    "knowledge_id": [],
+    "business_tags": ["business_rule"],
+    "biz_intention": "考察当前可租车辆口径需结合车辆库存状态和资产资格，并按门店分组统计，同时练习分组聚合与排序截断",
+    "tables_used": ["branch_info", "vehicle_stock", "car_info"],
+    "sql": {
+      "query": "SELECT b.branch_id, b.branch_type, COUNT(*) AS rentable_cnt FROM branch_info b JOIN vehicle_stock vs ON vs.branch_id = b.branch_id JOIN car_info c ON c.car_id = vs.car_id WHERE b.branch_type IN ('租赁','综合') AND vs.is_valid = true AND vs.stock_status = '可用' AND vs.is_rent_listed = true AND c.is_rentable = true GROUP BY b.branch_id, b.branch_type ORDER BY rentable_cnt DESC, b.branch_id ASC LIMIT 5",
+      "efficiency": true,
+      "compare": {
+        "columns": {"match_by": "position", "allow_extra": false},
+        "rows": {
+          "order_sensitive": true,
+          "ignore_duplicates": false,
+          "order_by": [
+            {"name": "rentable_cnt", "direction": "desc", "nulls": "last"},
+            {"name": "branch_id", "direction": "asc", "nulls": "last"}
+          ]
+        },
+        "values": {
+          "null_handling": "strict",
+          "decimal": {"mode": "exact"}
+        }
+      },
+      "expected_result": null
+    }
+  },
+  {
+    "id": "car_biz_004",
+    "answer_type": "sql",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "medium",
+    "question": "查询当前同时上架租赁和销售且库存状态为可用的车辆，列出车辆ID、品牌、车型、日租金和销售挂牌价，按车辆ID升序排列",
+    "category": ["join", "filter"],
+    "knowledge_id": [],
+    "business_tags": ["business_rule"],
+    "biz_intention": "考察一辆车可以同时可租可售，需要同时满足 is_rent_listed 和 is_sale_listed 为 true，且资产资格和库存状态均允许",
+    "tables_used": ["car_info", "vehicle_stock"],
+    "sql": {
+      "query": "SELECT c.car_id, c.brand, c.model, c.day_rent_price, vs.sale_list_price FROM car_info c JOIN vehicle_stock vs ON vs.car_id = c.car_id WHERE c.is_rentable = true AND c.is_sellable = true AND vs.is_valid = true AND vs.stock_status = '可用' AND vs.is_rent_listed = true AND vs.is_sale_listed = true ORDER BY c.car_id",
+      "compare": {
+        "columns": {"match_by": "position", "allow_extra": false},
+        "rows": {"order_sensitive": true, "ignore_duplicates": false},
+        "values": {
+          "null_handling": "strict",
+          "decimal": {"mode": "round", "places": 2}
+        }
+      },
+      "expected_result": null
+    }
+  },
+  {
+    "id": "car_biz_005",
+    "answer_type": "sql",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "hard",
+    "question": "按品牌统计车辆库存分布，包括总车辆数、当前可租数量、当前可售数量、维修中数量和已售数量，按总车辆数降序、品牌升序排列",
+    "category": ["join", "group_by", "aggregation", "case_when", "sort_limit"],
+    "knowledge_id": [],
+    "business_tags": ["business_rule"],
+    "biz_intention": "考察在同一分组中按不同业务口径做条件聚合，需要正确区分当前可租、当前可售、维修中和已售的统计条件",
+    "tables_used": ["car_info", "vehicle_stock"],
+    "sql": {
+      "query": "SELECT c.brand, COUNT(*) AS total_count, COUNT(*) FILTER (WHERE vs.is_valid = true AND vs.stock_status = '可用' AND vs.is_rent_listed = true AND c.is_rentable = true) AS rentable_count, COUNT(*) FILTER (WHERE vs.is_valid = true AND vs.stock_status IN ('可用','已租') AND vs.is_sale_listed = true AND c.is_sellable = true) AS sellable_count, COUNT(*) FILTER (WHERE vs.stock_status = '维修中') AS maintenance_count, COUNT(*) FILTER (WHERE vs.stock_status = '已售') AS sold_count FROM car_info c JOIN vehicle_stock vs ON vs.car_id = c.car_id WHERE vs.is_valid = true GROUP BY c.brand ORDER BY total_count DESC, c.brand ASC",
+      "efficiency": true,
+      "compare": {
+        "columns": {"match_by": "position", "allow_extra": false},
+        "rows": {
+          "order_sensitive": true,
+          "ignore_duplicates": false,
+          "order_by": [
+            {"name": "total_count", "direction": "desc", "nulls": "last"},
+            {"name": "brand", "direction": "asc", "nulls": "last"}
+          ]
+        },
+        "values": {
+          "null_handling": "strict",
+          "decimal": {"mode": "exact"}
+        }
+      },
+      "expected_result": null
+    }
+  }
+]
