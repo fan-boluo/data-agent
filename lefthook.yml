@@ -1,0 +1,19 @@
+# Git 钩子配置（lefthook）
+# 安装：先装 lefthook，再执行 just hooks
+# 当前只启用 pre-commit 的增量检查：存量代码尚未 lint-clean，
+# 全量门禁（ruff check / pytest / 密钥扫描）待清理后加入 pre-push
+min_version: 1.7.0
+
+pre-commit:
+  parallel: true
+  commands:
+    ruff-check:
+      root: "backend/"
+      glob: "**/*.py"
+      run: uv run ruff check --fix --force-exclude {staged_files}
+      stage_fixed: true
+    ruff-format:
+      root: "backend/"
+      glob: "**/*.py"
+      run: uv run ruff format --force-exclude {staged_files}
+      stage_fixed: true

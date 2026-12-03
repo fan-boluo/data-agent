@@ -1,0 +1,16 @@
+# 模块依赖边界（tach check 校验）
+# 方向：codegenx -> db -> shared，禁止反向依赖
+exclude = ["tests", "migrations", "scripts", "**/__pycache__"]
+source_roots = ["src"]
+
+[[modules]]
+path = "shared"
+depends_on = []
+
+[[modules]]
+path = "db"
+depends_on = ["shared"]
+
+[[modules]]
+path = "codegenx"
+depends_on = ["db", "shared"]

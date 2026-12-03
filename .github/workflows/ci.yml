@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: "ci-${{ github.ref }}"
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # 环境与锁文件一致性：必须先过，避免依赖漂移
+  lock-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv --directory backend lock --check
+
+  # 静态检查 + 类型检查
+  # 存量代码尚未 lint-clean（约 548 条），先只报告不阻塞；清零后移除 continue-on-error
+  quality:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv --directory backend sync --locked --group dev
+      - run: uv --directory backend run ruff check src tests
+      - run: uv --directory backend run ruff format --check src tests
+      - run: uv --directory backend run mypy
+      - run: uv --directory backend run tach check
+      - run: uv run --project backend yamllint -c .yamllint .github docker-compose.yml infra
+
+  # 单元测试（排除 live/slow 标记）
+  # 存量测试有 2 个收集错误，待修复后移除 continue-on-error
+  tests:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv --directory backend sync --locked --group dev
+      - run: uv --directory backend run pytest -q

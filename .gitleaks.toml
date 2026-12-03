@@ -1,0 +1,12 @@
+# 密钥扫描配置（gitleaks）。默认规则集 + 示例配置/静态资源白名单
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "示例配置与静态资源不含真实密钥"
+paths = [
+  '''(^|/)\.env\.example$''',
+  '''(^|/)config\.json\.example$''',
+  '''(^|/)node_modules/''',
+  '''(^|/)docs/.*\.(png|jpg|jpeg)$''',
+]

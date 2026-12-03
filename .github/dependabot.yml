@@ -1,0 +1,29 @@
+version: 2
+
+updates:
+  # GitHub Actions 版本
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "deps"
+      - "ci"
+
+  # 后端 Python 依赖（uv.lock 由 backend/pyproject.toml 管理）
+  - package-ecosystem: "pip"
+    directory: "/backend"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "deps"
+      - "backend"
+
+  # 前端依赖
+  - package-ecosystem: "npm"
+    directory: "/frontend"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "deps"
+      - "frontend"

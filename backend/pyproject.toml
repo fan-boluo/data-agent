@@ -16,6 +16,7 @@ dependencies = [
     "aiofiles>=24.1.0",
     # Database
     "sqlalchemy[asyncio]>=2.0.30",
+    "alembic>=1.13.0",
     "aiomysql>=0.2.0",
     "pymysql>=1.1.0",
     "greenlet>=3.0.0",
@@ -58,7 +59,72 @@ packages = ["src/codegenx", "src/shared", "src/infra"]
 dev = [
     "pytest>=8.0",
     "pytest-asyncio>=0.24",
+    "ruff>=0.9.0",
+    "mypy>=1.14.0",
+    "pytest-cov>=7.1.0",
+    "pytest-timeout>=2.4.0",
+    "pytest-xdist>=3.8.0",
+    "bandit>=1.9.4",
+    "codespell>=2.4.3",
+    "tach>=0.35.3",
+    "yamllint>=1.38.0",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# live=依赖外部服务，slow=耗时用例；默认排除，全量：pytest -m ""
+markers = ["live: 依赖外部服务", "slow: 耗时较长的用例"]
+strict_markers = true
+addopts = "-m 'not live and not slow'"
+# 挂起用例直接失败（LLM/评测用例较慢，阈值放宽）
+timeout = 600
+timeout_method = "thread"
+
+# ---------------- 静态检查：ruff（风格/导入/潜在缺陷） ----------------
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+src = ["src", "tests"]
+extend-exclude = ["src/**/__pycache__"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM"]
+ignore = [
+    "E501",  # 行长由 formatter 控制，不重复报错
+    "B008",  # FastAPI 依赖注入惯用写法（Depends(...) 作为默认值）
+]
+
+[tool.ruff.lint.isort]
+# 本项目第一方包（src 下的顶层目录）
+known-first-party = ["codegenx", "shared", "db", "infra"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "auto"
+
+# ---------------- 静态检查：mypy（类型） ----------------
+[tool.mypy]
+python_version = "3.12"
+mypy_path = "src"
+plugins = ["pydantic.mypy"]
+ignore_missing_imports = true
+check_untyped_defs = true
+no_implicit_optional = true
+warn_redundant_casts = true
+warn_unused_ignores = false
+files = ["src/codegenx/resource_service", "src/db/postgres"]
+
+# ---------------- 覆盖率（分支覆盖） ----------------
+[tool.coverage.run]
+branch = true
+source = ["src"]
+
+# ---------------- 拼写检查 ----------------
+[tool.codespell]
+skip = ".git,.venv,build,dist,node_modules,uv.lock,*.lock,*.svg,*.png,*.log,.ruff_cache,.pytest_cache,.mypy_cache,.data"
+
+# ---------------- 安全扫描（bandit） ----------------
+[tool.bandit]
+exclude_dirs = ["tests", ".venv", "build", "dist"]
+skips = []

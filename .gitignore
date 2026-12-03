@@ -1,14 +1,33 @@
 __pycache__/
 *.pyc
-.vscode/
+# VS Code：共享配置入库，本地覆盖不入库
+/.vscode/*
+!/.vscode/settings.json
+!/.vscode/extensions.json
 .idea/
-.github/
 .git/
 .env
 .venv
 config.json
 /.data/
-/.claude/
 /.vite/
 /logs/
 /.trae/
+
+# Agent 规则文件入库，本地设置与工作树不入库
+/.claude/*
+!/.claude/CLAUDE.md
+
+# 工具缓存与测试/构建产物
+.ruff_cache/
+.mypy_cache/
+.ty_cache/
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+livesqlbench-main
