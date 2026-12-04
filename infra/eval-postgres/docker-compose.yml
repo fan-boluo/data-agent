@@ -1,0 +1,35 @@
+# 评测执行环境 PG（借鉴 LiveSQLBench：业务库容器化 + init 脚本自动灌数）。
+#
+# 用法：
+#   cd infra/eval-postgres && docker compose up -d
+# 首次启动自动执行 init/eval_pg_init.sh：灌 meta schema（telemetry/eval/agent/semantic）
+# + 建 business 库并导入 car_biz 建表与种子数据（与本地 127.0.0.1:5432 环境同构）。
+#
+# 端口冲突：本机已跑 PG 时用 EVAL_PG_PORT=5433 docker compose up -d，并同步改 .env 的 POSTGRES_PORT。
+# 重建数据：docker compose down -v && docker compose up -d（评测数据源可随时复现/重置）。
+# 范围说明：MySQL（用户/应用表，init/schema.sql、seed.sql）等其余依赖不在本 compose 内。
+services:
+  postgres:
+    image: postgres:16
+    container_name: codegenx_eval_postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: boluo123
+      POSTGRES_DB: postgres   # meta 库（telemetry / eval / agent / semantic schema 所在）
+      TZ: Asia/Shanghai
+    volumes:
+      - eval_pg_data:/var/lib/postgresql/data
+      # init 脚本：entrypoint 只执行 /docker-entrypoint-initdb.d/ 下的 *.sh（.sql 会被字母序
+      # 自动执行且 eval_schema 依赖颠倒，故整目录不挂 .sql，由脚本按显式顺序灌库）
+      - ../../init/eval_pg_init.sh:/docker-entrypoint-initdb.d/eval_pg_init.sh:ro
+      - ../../init:/init-sql:ro   # 脚本读取的 SQL 素材
+    ports:
+      - "${EVAL_PG_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  eval_pg_data:
