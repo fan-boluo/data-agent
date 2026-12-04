@@ -5,18 +5,18 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Query
 from redis.asyncio import Redis
 
-from db.redis.redis_client import get_redis_client
-from codegenx.gateway.middleware.auth import require_role, JWTUser
+from codegenx.gateway.middleware.auth import JWTUser, require_role
 from codegenx.gateway.services.blacklist_service import BlacklistService
 from codegenx.user_service.user_enums import UserRole
-from shared.schema.common import BaseResponse
+from db.redis.redis_client import get_redis_client
+from shared.schema.common import BaseResponse, CamelBaseModel
 from shared.utils.result_utils import success
-from shared.schema.common import CamelBaseModel
 
 
 class BlacklistRequest(CamelBaseModel):
     ip: str
     reason: str | None = None
+
 
 router = APIRouter(prefix="/admin/blacklist", tags=["blacklist"])
 

@@ -1,4 +1,4 @@
-﻿"""工具调用许可判定（默认模式：规则链，命中 deny 即阻断）。
+"""工具调用许可判定（默认模式：规则链，命中 deny 即阻断）。
 
 设计约定：
 - 每条规则是纯同步判定（无 IO），返回 None 表示放行，返回 deny 决定则立即阻断；
@@ -9,9 +9,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Sequence
+from typing import TYPE_CHECKING, Any
 
 from codegenx.ai_service.agent.tools.tool_circuit import get_tool_breaker
 from codegenx.ai_service.system_app import get_app
@@ -33,7 +34,7 @@ class PermissionContext:
 
     tool_name: str
     tool_input: dict[str, Any] = field(default_factory=dict)
-    session: "RuntimeSessionState | None" = None
+    session: RuntimeSessionState | None = None
 
     @property
     def user_id(self) -> str:
@@ -66,7 +67,8 @@ def _deny(reason: str, error_class: str) -> PermissionDecision:
 
 # ── 规则实现 ──────────────────────────────────────────────
 
-def _agent_tool_names(session: "RuntimeSessionState | None") -> list[str]:
+
+def _agent_tool_names(session: RuntimeSessionState | None) -> list[str]:
     """当前智能体可用工具名：优先 agent.tools 白名单，空则回退全局注册表。"""
     try:
         agent = config.get_agent(getattr(session, "agent_name", "") or None)
@@ -110,7 +112,7 @@ def rule_call_quota(ctx: PermissionContext) -> PermissionDecision | None:
     )
 
 
-def _safe_paths(session: "RuntimeSessionState | None") -> list[Path]:
+def _safe_paths(session: RuntimeSessionState | None) -> list[Path]:
     context = getattr(session, "context", None) if session is not None else None
     if not context:
         return []
@@ -159,8 +161,7 @@ def rule_tool_available(ctx: PermissionContext) -> PermissionDecision | None:
     只读判断，不触发状态迁移；冷却结束后的半开探测名额仍由 ToolExecutor.acquire 控制。
     """
     if get_tool_breaker(ctx.tool_name).is_open():
-        return _deny(f"工具 {ctx.tool_name} 暂时不可用（熔断打开），请稍后重试或改用其他工具",
-                     "circuit_open")
+        return _deny(f"工具 {ctx.tool_name} 暂时不可用（熔断打开），请稍后重试或改用其他工具", "circuit_open")
     return None
 
 
@@ -184,4 +185,3 @@ class PermissionManager:
             if decision is not None:
                 return decision
         return PermissionDecision()
-

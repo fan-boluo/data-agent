@@ -11,6 +11,7 @@ from shared.schema.common import CamelBaseModel
 
 class CaseUpdateRequest(CamelBaseModel):
     """题目编辑请求：仅正文与判定配置；任何修改置回 draft。"""
+
     question: str | None = None
     difficulty: str | None = None
     tables_used: list[str] | None = Field(default=None, alias="tablesUsed")
@@ -20,6 +21,7 @@ class CaseUpdateRequest(CamelBaseModel):
 
 class CaseListRequest(CamelBaseModel):
     """题目分页查询入参（Query 绑定）：筛选条件 + 分页，别名按前端驼峰。"""
+
     status: str = ""
     answer_type: str = Field(default="", alias="answerType")
     difficulty: str = ""

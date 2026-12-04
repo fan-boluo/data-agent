@@ -44,21 +44,24 @@ class Tool(AgentBase):
     )
 
     id: Mapped[int] = mapped_column(sa.BigInteger, primary_key=True, comment="自增主键")
-    tool_code: Mapped[str] = mapped_column(
-        sa.String(64), nullable=False, comment="程序内部唯一编码，硬编码依赖这个")
+    tool_code: Mapped[str] = mapped_column(sa.String(64), nullable=False, comment="程序内部唯一编码，硬编码依赖这个")
     tool_name: Mapped[str] = mapped_column(sa.String(128), nullable=False, comment="后台展示名称，可修改")
     description: Mapped[str | None] = mapped_column(sa.Text, comment="面向使用者的功能介绍")
     # JSONB 列注解统一用 Any，避免运行期无关的类型争议
     default_config: Mapped[Any] = mapped_column(
-        JSONB, nullable=False, server_default=jsonb_default(), comment="默认参数配置")
+        JSONB, nullable=False, server_default=jsonb_default(), comment="默认参数配置"
+    )
     is_platform_enabled: Mapped[bool] = mapped_column(
-        sa.Boolean, nullable=False, server_default=sa.text("true"), comment="平台全局总开关")
+        sa.Boolean, nullable=False, server_default=sa.text("true"), comment="平台全局总开关"
+    )
     remark: Mapped[str | None] = mapped_column(sa.Text, comment="管理员内部备注、风险说明")
     operator_id: Mapped[str | None] = mapped_column(sa.String(32), comment="最后操作人 user id")
     created_at: Mapped[datetime] = mapped_column(
-        tstz_column(), nullable=False, server_default=now_default(), comment="创建时间")
+        tstz_column(), nullable=False, server_default=now_default(), comment="创建时间"
+    )
     updated_at: Mapped[datetime] = mapped_column(
-        tstz_column(), nullable=False, server_default=now_default(), comment="更新时间")
+        tstz_column(), nullable=False, server_default=now_default(), comment="更新时间"
+    )
 
 
 # ------------------------------------------------------------
@@ -76,17 +79,22 @@ class AppTool(AgentBase):
     id: Mapped[int] = mapped_column(sa.BigInteger, primary_key=True, comment="自增主键")
     app_id: Mapped[str] = mapped_column(sa.String(32), nullable=False, comment="关联 app 表主键")
     tool_code: Mapped[str] = mapped_column(
-        sa.String(64), sa.ForeignKey("agent.tool.tool_code"), nullable=False, comment="工具编码")
+        sa.String(64), sa.ForeignKey("agent.tool.tool_code"), nullable=False, comment="工具编码"
+    )
     is_enabled: Mapped[bool] = mapped_column(
-        sa.Boolean, nullable=False, server_default=sa.text("false"), comment="本 app 是否启用该工具")
+        sa.Boolean, nullable=False, server_default=sa.text("false"), comment="本 app 是否启用该工具"
+    )
     override_config: Mapped[Any] = mapped_column(
-        JSONB, nullable=False, server_default=jsonb_default(), comment="本 app 覆盖配置")
+        JSONB, nullable=False, server_default=jsonb_default(), comment="本 app 覆盖配置"
+    )
     remark: Mapped[str | None] = mapped_column(sa.Text, comment="备注")
     operator_id: Mapped[str | None] = mapped_column(sa.String(32), comment="最后操作人")
     created_at: Mapped[datetime] = mapped_column(
-        tstz_column(), nullable=False, server_default=now_default(), comment="创建时间")
+        tstz_column(), nullable=False, server_default=now_default(), comment="创建时间"
+    )
     updated_at: Mapped[datetime] = mapped_column(
-        tstz_column(), nullable=False, server_default=now_default(), comment="更新时间")
+        tstz_column(), nullable=False, server_default=now_default(), comment="更新时间"
+    )
 
 
 # ------------------------------------------------------------
@@ -106,13 +114,16 @@ class Skill(AgentBase):
     skill_name: Mapped[str] = mapped_column(sa.String(128), nullable=False, comment="后台展示名称")
     description: Mapped[str | None] = mapped_column(sa.Text, comment="面向使用者的功能介绍")
     is_platform_enabled: Mapped[bool] = mapped_column(
-        sa.Boolean, nullable=False, server_default=sa.text("true"), comment="平台全局总开关")
+        sa.Boolean, nullable=False, server_default=sa.text("true"), comment="平台全局总开关"
+    )
     remark: Mapped[str | None] = mapped_column(sa.Text, comment="管理员内部备注")
     operator_id: Mapped[str | None] = mapped_column(sa.String(32), comment="最后操作人")
     created_at: Mapped[datetime] = mapped_column(
-        tstz_column(), nullable=False, server_default=now_default(), comment="创建时间")
+        tstz_column(), nullable=False, server_default=now_default(), comment="创建时间"
+    )
     updated_at: Mapped[datetime] = mapped_column(
-        tstz_column(), nullable=False, server_default=now_default(), comment="更新时间")
+        tstz_column(), nullable=False, server_default=now_default(), comment="更新时间"
+    )
 
 
 # ------------------------------------------------------------
@@ -129,11 +140,14 @@ class SkillToolRel(AgentBase):
 
     id: Mapped[int] = mapped_column(sa.BigInteger, primary_key=True, comment="自增主键")
     skill_code: Mapped[str] = mapped_column(
-        sa.String(64), sa.ForeignKey("agent.skill.skill_code"), nullable=False, comment="技能编码")
+        sa.String(64), sa.ForeignKey("agent.skill.skill_code"), nullable=False, comment="技能编码"
+    )
     tool_code: Mapped[str] = mapped_column(
-        sa.String(64), sa.ForeignKey("agent.tool.tool_code"), nullable=False, comment="工具编码")
+        sa.String(64), sa.ForeignKey("agent.tool.tool_code"), nullable=False, comment="工具编码"
+    )
     created_at: Mapped[datetime] = mapped_column(
-        tstz_column(), nullable=False, server_default=now_default(), comment="创建时间")
+        tstz_column(), nullable=False, server_default=now_default(), comment="创建时间"
+    )
 
 
 # ------------------------------------------------------------
@@ -151,15 +165,19 @@ class AppSkill(AgentBase):
     id: Mapped[int] = mapped_column(sa.BigInteger, primary_key=True, comment="自增主键")
     app_id: Mapped[str] = mapped_column(sa.String(32), nullable=False, comment="关联 app 表主键")
     skill_code: Mapped[str] = mapped_column(
-        sa.String(64), sa.ForeignKey("agent.skill.skill_code"), nullable=False, comment="技能编码")
+        sa.String(64), sa.ForeignKey("agent.skill.skill_code"), nullable=False, comment="技能编码"
+    )
     is_enabled: Mapped[bool] = mapped_column(
-        sa.Boolean, nullable=False, server_default=sa.text("false"), comment="本 app 是否启用该技能")
+        sa.Boolean, nullable=False, server_default=sa.text("false"), comment="本 app 是否启用该技能"
+    )
     remark: Mapped[str | None] = mapped_column(sa.Text, comment="备注")
     operator_id: Mapped[str | None] = mapped_column(sa.String(32), comment="最后操作人")
     created_at: Mapped[datetime] = mapped_column(
-        tstz_column(), nullable=False, server_default=now_default(), comment="创建时间")
+        tstz_column(), nullable=False, server_default=now_default(), comment="创建时间"
+    )
     updated_at: Mapped[datetime] = mapped_column(
-        tstz_column(), nullable=False, server_default=now_default(), comment="更新时间")
+        tstz_column(), nullable=False, server_default=now_default(), comment="更新时间"
+    )
 
 
 # ------------------------------------------------------------
@@ -179,13 +197,16 @@ class Agent(AgentBase):
     agent_name: Mapped[str] = mapped_column(sa.String(128), nullable=False, comment="后台展示名称")
     description: Mapped[str | None] = mapped_column(sa.Text, comment="描述")
     is_enabled: Mapped[bool] = mapped_column(
-        sa.Boolean, nullable=False, server_default=sa.text("true"), comment="管理员手动总开关")
+        sa.Boolean, nullable=False, server_default=sa.text("true"), comment="管理员手动总开关"
+    )
     remark: Mapped[str | None] = mapped_column(sa.Text, comment="启停原因、维护说明")
     operator_id: Mapped[str | None] = mapped_column(sa.String(32), comment="最后操作人")
     created_at: Mapped[datetime] = mapped_column(
-        tstz_column(), nullable=False, server_default=now_default(), comment="创建时间")
+        tstz_column(), nullable=False, server_default=now_default(), comment="创建时间"
+    )
     updated_at: Mapped[datetime] = mapped_column(
-        tstz_column(), nullable=False, server_default=now_default(), comment="更新时间")
+        tstz_column(), nullable=False, server_default=now_default(), comment="更新时间"
+    )
 
 
 __all__ = ["Agent", "AgentBase", "AppSkill", "AppTool", "Skill", "SkillToolRel", "Tool", "metadata"]

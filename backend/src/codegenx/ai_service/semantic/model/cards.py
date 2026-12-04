@@ -5,6 +5,7 @@
   - 一屏可读，不铺全量字段；draft 明确标注，避免模型把未审核信息当事实；
   - 行数、置信度等“可信度信号”必须随卡片返回。
 """
+
 from __future__ import annotations
 
 from typing import Any

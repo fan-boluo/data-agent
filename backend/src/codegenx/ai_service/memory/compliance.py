@@ -16,19 +16,20 @@ Redis hot 缓存（P1-1）与对象存储归档接入后，须在此补 DEL / �
 
 审计：结构化日志（§10.2 硬要求——日志不含记忆正文，脱敏靠 memory_id 回查）。
 """
+
 from __future__ import annotations
 
 import json
 
-from shared import log
-from shared.constants import DATA_ROOT_DIR
-from codegenx.ai_service.memory.models import new_ulid
 from codegenx.ai_service.memory.memory_store import (
-    find_for_compliance_delete,
     compliance_hard_delete,
     compliance_soft_delete_redact,
     count_active,
+    find_for_compliance_delete,
 )
+from codegenx.ai_service.memory.models import new_ulid
+from shared import log
+from shared.constants import DATA_ROOT_DIR
 
 VALID_SCOPES = ("all", "memory_id", "subject", "source_msg_id")
 
@@ -55,11 +56,10 @@ async def run_compliance_delete(
 
     rows = await find_for_compliance_delete(app_id, user_id, scope, target)
     if not rows:
-        log.info("[compliance_delete] 无匹配记忆 app={} user={} scope={} target={}",
-                 app_id, user_id, scope, target)
+        log.info("[compliance_delete] 无匹配记忆 app={} user={} scope={} target={}", app_id, user_id, scope, target)
         return 0
     ids = [r[0] for r in rows]
-    memory_ids = [r[1] for r in rows]
+    [r[1] for r in rows]
 
     if hard:
         deleted = await compliance_hard_delete(app_id, user_id, ids)
@@ -72,14 +72,18 @@ async def run_compliance_delete(
     if scope == "all":
         remaining = await count_active(app_id, user_id)
         if remaining > 0:
-            log.error("[compliance_delete] 删除校验失败: app={} user={} 仍剩 {} 条 active",
-                      app_id, user_id, remaining)
+            log.error("[compliance_delete] 删除校验失败: app={} user={} 仍剩 {} 条 active", app_id, user_id, remaining)
 
     # 审计日志：谁/何时/删了什么范围/依据什么——不含任何记忆正文
     log.info(
         "[compliance_delete] {} app={} user={} scope={} target={} rows={} request_id={} archive_dir_hint={}",
         "HARD" if hard else "SOFT_REDACT",
-        app_id, user_id, scope, target, deleted, request_id,
+        app_id,
+        user_id,
+        scope,
+        target,
+        deleted,
+        request_id,
         str(DATA_ROOT_DIR / str(user_id) / str(app_id) / "memory" / "archive"),
     )
     return deleted
@@ -98,8 +102,8 @@ async def enqueue_compliance_delete(
     管理接口/客服工单触发时调用；同 request_id 重复提交返回 None。
     """
     from codegenx.ai_service.schedule.memory_task_store import (
-        get_memory_task_store,
         TASK_COMPLIANCE_DELETE,
+        get_memory_task_store,
     )
 
     if scope not in VALID_SCOPES:
@@ -113,8 +117,9 @@ async def enqueue_compliance_delete(
         idempotency_key=f"{app_id}:{user_id}:{request_id}",
     )
     if task_id is None:
-        log.warning("[compliance_delete] 幂等命中，任务已存在: app={} user={} request_id={}",
-                    app_id, user_id, request_id)
+        log.warning(
+            "[compliance_delete] 幂等命中，任务已存在: app={} user={} request_id={}", app_id, user_id, request_id
+        )
     return task_id
 
 

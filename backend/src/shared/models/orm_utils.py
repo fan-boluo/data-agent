@@ -12,6 +12,7 @@ import sqlalchemy as sa
 
 # ------------------------------------------------------------ SQLAlchemy 列类型辅助
 
+
 def tstz_column() -> sa.TIMESTAMP:
     """TIMESTAMPTZ 列类型（PG 方言无 TIMESTAMPTZ 类名，timezone=True 等价）。"""
     return sa.TIMESTAMP(timezone=True)
@@ -28,6 +29,7 @@ def jsonb_default(value: str = "{}") -> sa.TextClause:
 
 
 # ------------------------------------------------------------ ORM / Row 转换
+
 
 @overload
 def orm_to_dict(obj: None) -> None: ...

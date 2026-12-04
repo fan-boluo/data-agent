@@ -2,6 +2,7 @@
 Grep tool using ripgrep with JSON parsing for structured output and async streaming.
 Mirrors packages/coding-agent/src/core/tools/grep.ts
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -29,7 +30,6 @@ def _find_rg() -> str | None:
 
 
 class GrepTool(BaseTool):
-
     @property
     def name(self) -> str:
         return "grep"
@@ -107,7 +107,9 @@ class GrepTool(BaseTool):
             raise
         except Exception as exc:
             log.warning("grep 执行异常: {}", exc)
-            return ToolResult(success=False, message=f"搜索失败: {exc}", render=f"搜索失败: {params.get('pattern', '')}")
+            return ToolResult(
+                success=False, message=f"搜索失败: {exc}", render=f"搜索失败: {params.get('pattern', '')}"
+            )
 
     async def _do_execute(
         self,
@@ -127,9 +129,7 @@ class GrepTool(BaseTool):
 
         rg_path = _find_rg()
         if not rg_path:
-            raise RuntimeError(
-                "ripgrep (rg) is not available. Install it: https://github.com/BurntSushi/ripgrep"
-            )
+            raise RuntimeError("ripgrep (rg) is not available. Install it: https://github.com/BurntSushi/ripgrep")
 
         cwd = params.get("cwd", os.getcwd())
         search_path = search_dir if (search_dir and os.path.isabs(search_dir)) else os.path.join(cwd, search_dir or ".")
@@ -204,7 +204,8 @@ class GrepTool(BaseTool):
         matches: list[dict[str, Any]] = []
 
         proc = await asyncio.create_subprocess_exec(
-            rg_path, *args,
+            rg_path,
+            *args,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
@@ -267,16 +268,12 @@ class GrepTool(BaseTool):
 
         if match_limit_reached:
             notices.append(
-                f"{effective_limit} matches limit reached. "
-                f"Use limit={effective_limit * 2} for more, or refine pattern"
+                f"{effective_limit} matches limit reached. Use limit={effective_limit * 2} for more, or refine pattern"
             )
         if truncation.truncated:
             notices.append(f"{format_size(DEFAULT_MAX_BYTES)} limit reached")
         if lines_truncated:
-            notices.append(
-                f"Some lines truncated to {GREP_MAX_LINE_LENGTH} chars. "
-                "Use read tool to see full lines"
-            )
+            notices.append(f"Some lines truncated to {GREP_MAX_LINE_LENGTH} chars. Use read tool to see full lines")
 
         if notices:
             output += f"\n\n[{'. '.join(notices)}]"

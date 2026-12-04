@@ -10,9 +10,10 @@ think →（发起工具调用）→ 工具结果回填 → 继续 think → …
 简单任务一轮代码即可自总结答复，复杂任务多轮迭代；执行环境分支（本地/docker）
 由 run_python 工具内部处理，本 agent 不感知。
 """
+
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from codegenx.ai_service.agent.action import ActOutput
 from codegenx.ai_service.agent.agents.agent import AgentMessage
@@ -32,7 +33,7 @@ MAX_CSV_FILES_IN_PROMPT = 20
 
 
 class CsvExploreAgent(BaseReActAgent):
-    """ CSV 表格分析（工具化 agent：自主调用 list_csv_files / describe_csv / run_python） """
+    """CSV 表格分析（工具化 agent：自主调用 list_csv_files / describe_csv / run_python）"""
 
     name = "csv_explore"
 
@@ -65,15 +66,13 @@ class CsvExploreAgent(BaseReActAgent):
     def __init__(self, context: CommonContext | None = None):
         super().__init__(context=context)
 
-    async def _prepare_prompt_params(self,request) -> dict:
-        return {
-            "csv_info": await collect_csv_info(request.user_id,request.app_id,MAX_CSV_FILES_IN_PROMPT)}
+    async def _prepare_prompt_params(self, request) -> dict:
+        return {"csv_info": await collect_csv_info(request.user_id, request.app_id, MAX_CSV_FILES_IN_PROMPT)}
 
-    async def _prepare_agent(self, request:UserAIRequest):
-        """ 先收集 csv 元信息，再 build prompt（顺序与 data_explore 一致） """
+    async def _prepare_agent(self, request: UserAIRequest):
+        """先收集 csv 元信息，再 build prompt（顺序与 data_explore 一致）"""
 
         await super()._prepare_agent(request)
-
 
     async def observation(self, msg: AgentMessage, act_output: ActOutput, llm_response: dict[Any, Any]) -> AgentMessage:
         """观察最终答复：工具化循环结束后 LLM 的自由文本即结论，直接回传调用方。
@@ -97,7 +96,7 @@ class CsvExploreAgent(BaseReActAgent):
 
 if __name__ == "__main__":
     import asyncio
-    from codegenx.ai_service.context.sub_context import SubContext
+
     request = UserAIRequest(
         appId="test-app",
         userId="test-user",

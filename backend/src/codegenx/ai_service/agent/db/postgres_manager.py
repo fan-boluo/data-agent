@@ -1,9 +1,10 @@
-﻿"""PostgreSQL 业务库只读执行通道（asyncpg）。
+"""PostgreSQL 业务库只读执行通道（asyncpg）。
 
 与 MysqlManager 同契约：只读守卫 + 超时 + list[dict] 返回。
 目标库由调用方传入（公共库的 database 名，如 business），连接凭据复用
 shared.config 的 POSTGRES_*（同实例、按库名切换）。
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -74,25 +75,29 @@ async def query(
     params 用于契约层生成的参数化 SQL（$1..$n）；为空时与旧行为一致。
     """
     from codegenx.ai_service.utils.dbutils import check_sql_safety
+
     check_sql_safety(sql)
     pool = await get_pool(db_name)
     args = list(params or [])
 
     async def _run() -> list[dict[str, Any]]:
-        async with pool.acquire() as conn:
-            async with conn.transaction(readonly=True):
-                if schema:
-                    await conn.execute(f"SET LOCAL search_path TO {_quote_ident(schema)}")
-                records = await conn.fetch(sql, *args)
-                return [{k: _json_safe(v) for k, v in r.items()} for r in records]
+        async with pool.acquire() as conn, conn.transaction(readonly=True):
+            if schema:
+                await conn.execute(f"SET LOCAL search_path TO {_quote_ident(schema)}")
+            records = await conn.fetch(sql, *args)
+            return [{k: _json_safe(v) for k, v in r.items()} for r in records]
 
     try:
         return await asyncio.wait_for(_run(), timeout=timeout_seconds)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         log.warning("PG 查询超时 ({}s): {}", timeout_seconds, sql[:120])
         raise
+
+
 async def get_table_rows_estimate(
-    db_name: str, table_name: str, schema: str = "",
+    db_name: str,
+    table_name: str,
+    schema: str = "",
 ) -> int:
     """估算表行数（pg_class.reltuples，ANALYZE 后更准，否则是历史值）。
 
@@ -117,7 +122,6 @@ async def get_table_rows_estimate(
         if rows:
             return int(rows[0]["rows"] or 0)
         return 0
-
 
 
 async def close_pools() -> None:

@@ -3,7 +3,6 @@
 被 runner / service / 测试共同引用，不依赖任何子包。
 """
 
-
 # run 状态机：pending → queued → running → completed/failed；取消为协作式
 RUN_STATUS_PENDING = "pending"
 RUN_STATUS_QUEUED = "queued"

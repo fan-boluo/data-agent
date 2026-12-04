@@ -13,22 +13,23 @@ P0-11 关键修正：hot 层不做时间衰减——hot 是全量加载不走召
 归档介质：OSS 为后续项，P0 导出本地 zip（.data/{user}/{app}/memory/archive/，
 按月 jsonl 追加，与 v1 归档格式兼容）。
 """
+
 from __future__ import annotations
 
 import json
 import zipfile
 
+from codegenx.ai_service.memory.memory_store import (
+    decay_warm_soft_delete,
+    list_tenants,
+    mark_archived_exported,
+    merge_duplicate_warm,
+    scan_archivable,
+)
+from codegenx.ai_service.memory.models import MemoryEntry
+from codegenx.ai_service.utils.config import config
 from shared import log
 from shared.constants import get_memory_dir
-from codegenx.ai_service.utils.config import config
-from codegenx.ai_service.memory.models import MemoryEntry
-from codegenx.ai_service.memory.memory_store import (
-    list_tenants,
-    merge_duplicate_warm,
-    decay_warm_soft_delete,
-    scan_archivable,
-    mark_archived_exported,
-)
 
 
 def _decay_days() -> int:
@@ -116,5 +117,6 @@ def _export_archive_zip(app_id: str, user_id: str, items: list[MemoryEntry]) -> 
     for month, payload in by_month.items():
         zip_path = archive_dir / f"agent_memory_{month}.zip"
         with zipfile.ZipFile(zip_path, "a", zipfile.ZIP_DEFLATED) as zf:
-            zf.writestr(f"agent_memory_{month}.jsonl",
-                        "\n".join(json.dumps(r, ensure_ascii=False) for r in payload) + "\n")
+            zf.writestr(
+                f"agent_memory_{month}.jsonl", "\n".join(json.dumps(r, ensure_ascii=False) for r in payload) + "\n"
+            )

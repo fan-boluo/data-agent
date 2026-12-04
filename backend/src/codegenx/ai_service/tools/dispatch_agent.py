@@ -1,4 +1,4 @@
-﻿"""lead 派发工具（agent-as-tool 同步执行协议）。
+"""lead 派发工具（agent-as-tool 同步执行协议）。
 
 dispatch_agent 是一个普通工具：调用时同步执行目标子智能体的完整 run()，
 其最终结果作为 tool result 回填对话，lead 在同一 ReAct 工具循环内继续决策。
@@ -62,15 +62,17 @@ class DispatchAgentTool(BaseTool):
                 "task": {
                     "type": "string",
                     "description": "完全自包含的任务描述：执行智能体只看得到 task 文本，"
-                                   "执行所需的全部信息（文件名、数值、统计口径）必须直接写进 task；"
-                                   "派发 planner 时填用户原始请求",
+                    "执行所需的全部信息（文件名、数值、统计口径）必须直接写进 task；"
+                    "派发 planner 时填用户原始请求",
                 },
             },
             "required": ["agent", "task"],
         }
 
     async def execute(
-        self, params: dict, signal: asyncio.Event | None = None,
+        self,
+        params: dict,
+        signal: asyncio.Event | None = None,
         session_state: Any | None = None,
     ) -> ToolResult:
         """同步执行一次派发：实例化目标子智能体 run()，最终结果作为工具结果返回。
@@ -155,8 +157,7 @@ class DispatchAgentTool(BaseTool):
             session_id=str(getattr(session_state, "session_id", "") or ""),
             success=True,
         )
-        log.info("【lead DISPATCH】{} ──► {} | task_id={} | task={}",
-                 LEADER_AGENT_NAME, agent, task_id, task_text[:80])
+        log.info("【lead DISPATCH】{} ──► {} | task_id={} | task={}", LEADER_AGENT_NAME, agent, task_id, task_text[:80])
         # context 由 __init__ 绑定，run 不再传 context 参数
         child_msg = await spec.cls(context=sub_context).run(dispatch, session_state, is_stream=True)
         sub_info.finished_at = time.time()
@@ -174,12 +175,11 @@ class DispatchAgentTool(BaseTool):
         # 失败/空结果以失败说明回填（LLM 自纠：改口径重派或如实汇总）
         # 归因：非基础设施故障，不计工具熔断
         if child_msg is None:
-            return ToolResult(success=False, message="执行失败：子智能体未返回结果",
-                              error_class="subagent_failed")
+            return ToolResult(success=False, message="执行失败：子智能体未返回结果", error_class="subagent_failed")
         if success:
             return ToolResult(success=True, data=result_text or "执行完成，但子智能体未返回结果文本。")
         # 子智能体失败：失败原因原文回填（不重复归因）；error_class 仅用于指标口径，
         # 不计入 dispatch_agent 自身熔断（非基础设施故障）
-        return ToolResult(success=False, message=f"执行失败：{result_text or '（无失败说明）'}",
-                          error_class="subagent_failed")
-
+        return ToolResult(
+            success=False, message=f"执行失败：{result_text or '（无失败说明）'}", error_class="subagent_failed"
+        )

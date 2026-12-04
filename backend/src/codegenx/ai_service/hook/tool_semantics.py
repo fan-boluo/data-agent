@@ -37,7 +37,10 @@ def _generic_semantics(arguments: dict, result: Any) -> tuple[dict, dict]:
 
 
 def _extract_semantics(
-    name: str, arguments: dict, result: Any, session: Any = None,
+    name: str,
+    arguments: dict,
+    result: Any,
+    session: Any = None,
 ) -> tuple[dict, dict]:
     """按工具提取 (入参, 结果)：语义工具做结构化提取，其余工具走通用提取。"""
     extras = getattr(result, "extras", None) or {}
@@ -47,10 +50,7 @@ def _extract_semantics(
         if sql:
             tool_args["sql"] = sql
         # 工具入参不再注入 db_name，未显式传时取会话当前数据集
-        datasource = (
-            arguments.get("datasource") or arguments.get("db_name")
-            or getattr(session, "current_db", None)
-        )
+        datasource = arguments.get("datasource") or arguments.get("db_name") or getattr(session, "current_db", None)
         if datasource:
             tool_args["datasource"] = str(datasource)
         tool_result: dict[str, Any] = {}

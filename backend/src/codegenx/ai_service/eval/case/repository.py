@@ -22,8 +22,14 @@ from shared.models.orm_utils import utcnow
 
 
 async def list_cases_admin(
-    dataset_id: int, *, status: str = "", answer_type: str = "", difficulty: str = "",
-    keyword: str = "", page: int = 1, size: int = 20,
+    dataset_id: int,
+    *,
+    status: str = "",
+    answer_type: str = "",
+    difficulty: str = "",
+    keyword: str = "",
+    page: int = 1,
+    size: int = 20,
 ) -> tuple[list[m.EvalCase], int]:
     """管理端题目分页（按列表字段加载，不回传 expected_result 大字段）。"""
     conditions = [m.EvalCase.dataset_id == dataset_id]
@@ -34,8 +40,7 @@ async def list_cases_admin(
     if difficulty:
         conditions.append(m.EvalCase.difficulty == difficulty)
     if keyword:
-        conditions.append(sa.or_(m.EvalCase.question.ilike(f"%{keyword}%"),
-                                 m.EvalCase.case_code.ilike(f"%{keyword}%")))
+        conditions.append(sa.or_(m.EvalCase.question.ilike(f"%{keyword}%"), m.EvalCase.case_code.ilike(f"%{keyword}%")))
     stmt = (
         select(m.EvalCase)
         .options(load_only(*(getattr(m.EvalCase, field) for field in CASE_LIST_FIELDS)))
@@ -61,8 +66,12 @@ async def get_case(case_id: int, dataset_id: int | None = None) -> m.EvalCase | 
 
 
 async def update_case(
-    case_id: int, *, question: str | None = None, difficulty: str | None = None,
-    tables_used: list[str] | None = None, sql_query: str | None = None,
+    case_id: int,
+    *,
+    question: str | None = None,
+    difficulty: str | None = None,
+    tables_used: list[str] | None = None,
+    sql_query: str | None = None,
     text_config: dict[str, Any] | None = None,
 ) -> m.EvalCase | None:
     """按列更新题目：任何修改置回 draft，sql_query 变更则参考结果失效。
@@ -70,11 +79,15 @@ async def update_case(
     入参 None 表示不修改；无有效字段或题目不存在返回 None。
     """
     edits = {
-        field: value for field, value in (
-            ("question", question), ("difficulty", difficulty),
-            ("tables_used", tables_used), ("sql_query", sql_query),
+        field: value
+        for field, value in (
+            ("question", question),
+            ("difficulty", difficulty),
+            ("tables_used", tables_used),
+            ("sql_query", sql_query),
             ("text_config", text_config),
-        ) if value is not None
+        )
+        if value is not None
     }
     if not edits:
         return None
@@ -93,11 +106,7 @@ async def update_case(
 
 async def has_run_item_reference(case_id: int) -> bool:
     """题目是否已被逐题结果引用（历史结果需可溯源，禁止删除）。"""
-    stmt = (
-        select(func.count())
-        .select_from(m.EvalRunItem)
-        .where(m.EvalRunItem.case_id == case_id)
-    )
+    stmt = select(func.count()).select_from(m.EvalRunItem).where(m.EvalRunItem.case_id == case_id)
     async with session_scope() as session:
         referenced = await session.scalar(stmt)
     return bool(int(referenced or 0))
@@ -121,10 +130,8 @@ async def list_cases(dataset_id: int, limit: int = 0) -> list[m.EvalCase]:
             m.EvalCase.dataset_id == dataset_id,
             m.EvalCase.status == "verified",
             sa.or_(
-                sa.and_(m.EvalCase.answer_type == "sql",
-                        m.EvalCase.expected_result.is_not(None)),
-                sa.and_(m.EvalCase.answer_type == "text",
-                        m.EvalCase.text_config.is_not(None)),
+                sa.and_(m.EvalCase.answer_type == "sql", m.EvalCase.expected_result.is_not(None)),
+                sa.and_(m.EvalCase.answer_type == "text", m.EvalCase.text_config.is_not(None)),
             ),
         )
         .order_by(m.EvalCase.id)
@@ -154,10 +161,25 @@ async def upsert_dataset(name: str, description: str = "") -> int:
 
 
 async def upsert_case(
-    dataset_id: int, case_code: str, question: str, answer_type: str, db_name: str,
-    difficulty: str, domain: str, biz_intention: str, category: Any, knowledge_id: Any,
-    business_tags: Any, tables_used: Any, split: str, sql_query: str, sql_compare: Any,
-    efficiency: bool, expected_result: Any, text_config: Any, status: str,
+    dataset_id: int,
+    case_code: str,
+    question: str,
+    answer_type: str,
+    db_name: str,
+    difficulty: str,
+    domain: str,
+    biz_intention: str,
+    category: Any,
+    knowledge_id: Any,
+    business_tags: Any,
+    tables_used: Any,
+    split: str,
+    sql_query: str,
+    sql_compare: Any,
+    efficiency: bool,
+    expected_result: Any,
+    text_config: Any,
+    status: str,
 ) -> tuple[int, bool]:
     """按 (dataset_id, case_code) upsert 题目；返回 (id, 是否新建)。
 
@@ -166,12 +188,25 @@ async def upsert_case(
     stmt = (
         pg_insert(m.EvalCase)
         .values(
-            dataset_id=dataset_id, case_code=case_code, question=question,
-            answer_type=answer_type, db_name=db_name, difficulty=difficulty, domain=domain,
-            biz_intention=biz_intention, category=category, knowledge_id=knowledge_id,
-            business_tags=business_tags, tables_used=tables_used, split=split,
-            sql_query=sql_query, sql_compare=sql_compare, efficiency=efficiency,
-            expected_result=expected_result, text_config=text_config, status=status,
+            dataset_id=dataset_id,
+            case_code=case_code,
+            question=question,
+            answer_type=answer_type,
+            db_name=db_name,
+            difficulty=difficulty,
+            domain=domain,
+            biz_intention=biz_intention,
+            category=category,
+            knowledge_id=knowledge_id,
+            business_tags=business_tags,
+            tables_used=tables_used,
+            split=split,
+            sql_query=sql_query,
+            sql_compare=sql_compare,
+            efficiency=efficiency,
+            expected_result=expected_result,
+            text_config=text_config,
+            status=status,
         )
         .on_conflict_do_update(
             index_elements=[m.EvalCase.dataset_id, m.EvalCase.case_code],
@@ -209,11 +244,7 @@ async def upsert_case(
 
 async def count_dataset_cases(dataset_id: int) -> int:
     """题集题目数（导入结果回执）。"""
-    stmt = (
-        select(func.count())
-        .select_from(m.EvalCase)
-        .where(m.EvalCase.dataset_id == dataset_id)
-    )
+    stmt = select(func.count()).select_from(m.EvalCase).where(m.EvalCase.dataset_id == dataset_id)
     async with session_scope() as session:
         return int(await session.scalar(stmt) or 0)
 

@@ -7,6 +7,7 @@
 职责边界：本文件只做路由、鉴权、入参校验与统一响应包装；
 业务规则与 VO 组装在 tool / skill / agent 的 service 层，跨子包编排在 grant_service。
 """
+
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query
@@ -42,6 +43,7 @@ router = APIRouter(prefix="/params", tags=["params"])
 
 # ---------------------- 公共：app manager 守卫 ----------------------
 
+
 async def _require_app_manager(db: AsyncSession, app_id: str, login_user: JWTUser) -> None:
     """校验登录用户是该项目 owner/管理员（无返回值的守卫，供各授权端点前置调用）。"""
     ThrowUtils.throw_if(not app_id, ErrorCode.PARAMS_ERROR, "应用 ID 错误")
@@ -55,6 +57,7 @@ async def _require_app_manager(db: AsyncSession, app_id: str, login_user: JWTUse
 # ====================================================================
 # 平台工具（管理员）
 # ====================================================================
+
 
 @router.get("/tool/list", response_model=BaseResponse[list[PlatformToolVO]])
 async def list_platform_tools(
@@ -76,6 +79,7 @@ async def update_platform_tool(
 # 平台技能（管理员）
 # ====================================================================
 
+
 @router.get("/skill/list", response_model=BaseResponse[list[PlatformSkillVO]])
 async def list_platform_skills(
     current_user: JWTUser = Depends(require_role(UserRole.ADMIN)),
@@ -95,6 +99,7 @@ async def update_platform_skill(
 # ====================================================================
 # 平台智能体（管理员，全局层）
 # ====================================================================
+
 
 @router.get("/agent/list", response_model=BaseResponse[list[PlatformAgentVO]])
 async def list_platform_agents(
@@ -117,6 +122,7 @@ async def update_platform_agent(
 # ====================================================================
 # 项目授权（owner/admin）：tool + skill 聚合
 # ====================================================================
+
 
 @router.get("/app/grant/list", response_model=BaseResponse[AppGrantListVO])
 async def list_app_grants(

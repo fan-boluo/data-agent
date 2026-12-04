@@ -14,10 +14,13 @@ Key difference from full compaction:
   - Runs on EVERY query loop iteration, before autocompact check
   - Only clears individual results; does not trim message count
 """
+
 from __future__ import annotations
 
-from codegenx.ai_service.compact import should_auto_compact
+from codegenx.ai_service.compact.thresholds import AUTOCOMPACT_THRESHOLD, estimate_tokens
+from codegenx.ai_service.utils.config import config
 from shared import log
+
 # ── Configuration ─────────────────────────────────────────────────────────────
 
 # Marker written in place of cleared tool results.
@@ -26,30 +29,29 @@ CLEARED_MARKER = "[Old tool result content cleared]"
 
 # Tools whose results may be cleared (file content, shell output, search results).
 # Extend as you add more tools.
-COMPACTABLE_TOOLS = frozenset({
-    "read_file",
-    "bash",
-    "shell",
-    "grep",
-    "glob",
-    "edit_file",
-    "write_file",
-    "echo",
-})
+COMPACTABLE_TOOLS = frozenset(
+    {
+        "read_file",
+        "bash",
+        "shell",
+        "grep",
+        "glob",
+        "edit_file",
+        "write_file",
+        "echo",
+    }
+)
 
 # Tools whose inputs (arguments) may also be cleared when their results are cleared.
 # Typically large-output tools like write_file where the full content is in the
 # arguments and the result is a short "Successfully wrote..." message.
 # Clearing the arguments prevents context bloat from stale full-file payloads.
-CLEAR_TOOL_INPUTS = frozenset({
-    "write_file",
-})
+CLEAR_TOOL_INPUTS = frozenset(
+    {
+        "write_file",
+    }
+)
 
-
-
-
-from codegenx.ai_service.compact.thresholds import AUTOCOMPACT_THRESHOLD, estimate_tokens
-from codegenx.ai_service.utils.config import config
 compact_config = config.compact
 # 工具结果 token 阈值，超过则清除。
 max_result_tokens = compact_config.max_tool_result_tokens
@@ -57,12 +59,15 @@ max_result_tokens = compact_config.max_tool_result_tokens
 protect_last_n_results = compact_config.protect_last_n_results
 # 消息整体 token 低于此值时完全跳过压缩。默认取压缩触发阈值的 60%， 确保上下文空间充裕时不会丢失信息。
 min_total_tokens = int(AUTOCOMPACT_THRESHOLD * 0.6)
+
+
 # ── Token estimation ──────────────────────────────────────────────────────────
 def _rough_tokens(text: str) -> int:
     return estimate_tokens([{"content": text}])
 
 
 # ── Core micro-compaction ──────────────────────────────────────────────────────
+
 
 def microcompact_messages(messages: list[dict]) -> list[dict]:
     """
@@ -88,8 +93,9 @@ def microcompact_messages(messages: list[dict]) -> list[dict]:
     Returns a new list; the input is never mutated.
     """
 
-
-    log.debug("micro compact total messages threshold: {}, single result threshold: {}", min_total_tokens, max_result_tokens)
+    log.debug(
+        "micro compact total messages threshold: {}, single result threshold: {}", min_total_tokens, max_result_tokens
+    )
     # 上下文还很宽松，无需清理，保留所有信息
     if estimate_tokens(messages) < min_total_tokens:
         return messages
@@ -144,10 +150,10 @@ def microcompact_messages(messages: list[dict]) -> list[dict]:
 
     if not to_clear and not to_clear_inputs:
         return messages  # nothing to do; return original reference
-    log.debug("micro compact has tool result to clear:{},{}",to_clear,to_clear_inputs)
+    log.debug("micro compact has tool result to clear:{},{}", to_clear, to_clear_inputs)
     # Build new list, cloning only mutated messages
     new_messages: list[dict] = []
-    for msg_i, msg in enumerate(messages):
+    for msg in messages:
         if msg.get("role") == "tool":
             tc_id = msg.get("tool_call_id", "")
             if tc_id in to_clear:
@@ -168,18 +174,22 @@ def microcompact_messages(messages: list[dict]) -> list[dict]:
                     f = {**new_tc.get("function", {})}
                     # 用合法 JSON 替代原 arguments，保留 path 信息，省略实际写入内容
                     import json as _json
+
                     try:
                         orig_args = _json.loads(f.get("arguments", "{}"))
                     except Exception:
                         orig_args = {}
                     file_path = orig_args.get("path", orig_args.get("file_path", ""))
-                    f["arguments"] = _json.dumps({
-                        "path": file_path,
-                        "note": "Content successfully written, omitted for brevity",
-                    }, ensure_ascii=False)
+                    f["arguments"] = _json.dumps(
+                        {
+                            "path": file_path,
+                            "note": "Content successfully written, omitted for brevity",
+                        },
+                        ensure_ascii=False,
+                    )
                     new_tc["function"] = f
                     new_tcs.append(new_tc)
-                    log.debug("micro compact clear_inputs: {}",f["arguments"])
+                    log.debug("micro compact clear_inputs: {}", f["arguments"])
 
                 else:
                     new_tcs.append(tc)
@@ -190,13 +200,7 @@ def microcompact_messages(messages: list[dict]) -> list[dict]:
     return new_messages
 
 
-def microcompact_stats(
-    before: list[dict], after: list[dict]
-) -> dict:
+def microcompact_stats(before: list[dict], after: list[dict]) -> dict:
     """Return a summary dict for logging/debug."""
-    cleared = sum(
-        1
-        for msg in after
-        if msg.get("role") == "tool" and msg.get("content") == CLEARED_MARKER
-    )
+    cleared = sum(1 for msg in after if msg.get("role") == "tool" and msg.get("content") == CLEARED_MARKER)
     return {"cleared_results": cleared, "message_count": len(after)}

@@ -7,10 +7,11 @@
   - JOIN 路径在单个 datasource 内遍历，关系边按无向处理；
   - 本模块只做数据访问，不做 prompt 拼装（见 retrieval/hybrid.py）。
 """
+
 from __future__ import annotations
 
 import json
-from typing import Iterable
+from collections.abc import Iterable
 
 from db.postgres.postgres_client import execute, fetch, fetchrow
 from shared import log
@@ -39,17 +40,13 @@ async def resolve_datasource(name: str | None) -> tuple[int, str]:
     失败抛 LookupError（工具层转成可读提示），不做静默兜底。
     """
     if name:
-        row = await fetchrow(
-            f"SELECT id, name FROM {SCHEMA}.meta_datasource WHERE name = $1 AND enabled", name
-        )
+        row = await fetchrow(f"SELECT id, name FROM {SCHEMA}.meta_datasource WHERE name = $1 AND enabled", name)
         if not row:
             known = ", ".join(d["name"] for d in await list_datasources()) or "无"
             raise LookupError(f"未知数据源 '{name}'（已注册：{known}）")
         return int(row["id"]), str(row["name"])
 
-    rows = await fetch(
-        f"SELECT id, name FROM {SCHEMA}.meta_datasource WHERE enabled ORDER BY id LIMIT 2"
-    )
+    rows = await fetch(f"SELECT id, name FROM {SCHEMA}.meta_datasource WHERE enabled ORDER BY id LIMIT 2")
     if not rows:
         raise LookupError("语义层暂无已注册数据源，请先执行 catalog 采集")
     if len(rows) > 1:
@@ -108,8 +105,14 @@ async def search_tables(
 ) -> list[dict]:
     ds_id, _ = await resolve_datasource(datasource)
     rows = await fetch(
-        _TABLE_SEARCH_SQL, query, vector_text(embedding), ds_id, domain or None,
-        float(vector_weight), float(min_score), int(top_k),
+        _TABLE_SEARCH_SQL,
+        query,
+        vector_text(embedding),
+        ds_id,
+        domain or None,
+        float(vector_weight),
+        float(min_score),
+        int(top_k),
     )
     return [dict(r) for r in rows]
 
@@ -155,8 +158,13 @@ async def search_metrics(
 ) -> list[dict]:
     ds_id, _ = await resolve_datasource(datasource)
     rows = await fetch(
-        _METRIC_SEARCH_SQL, query, vector_text(embedding), ds_id,
-        float(vector_weight), float(min_score), int(top_k),
+        _METRIC_SEARCH_SQL,
+        query,
+        vector_text(embedding),
+        ds_id,
+        float(vector_weight),
+        float(min_score),
+        int(top_k),
     )
     return [dict(r) for r in rows]
 
@@ -197,8 +205,13 @@ async def search_verified_queries(
 ) -> list[dict]:
     ds_id, _ = await resolve_datasource(datasource)
     rows = await fetch(
-        _VERIFIED_QUERY_SEARCH_SQL, question, vector_text(embedding), ds_id,
-        float(vector_weight), float(min_score), int(top_k),
+        _VERIFIED_QUERY_SEARCH_SQL,
+        question,
+        vector_text(embedding),
+        ds_id,
+        float(vector_weight),
+        float(min_score),
+        int(top_k),
     )
     return [dict(r) for r in rows]
 
@@ -229,7 +242,9 @@ ORDER BY ordinal, name
 
 
 async def get_table_cards(
-    datasource: str | None, table: str, schema: str | None = None,
+    datasource: str | None,
+    table: str,
+    schema: str | None = None,
 ) -> list[dict]:
     ds_id, _ = await resolve_datasource(datasource)
     rows = await fetch(_TABLE_LOOKUP_SQL, ds_id, table, schema or None)
@@ -308,13 +323,23 @@ def _split_qualified(ref: str) -> tuple[str | None, str]:
 
 
 async def find_join_path(
-    datasource: str | None, from_table: str, to_table: str, *, max_hops: int = 3,
+    datasource: str | None,
+    from_table: str,
+    to_table: str,
+    *,
+    max_hops: int = 3,
 ) -> list[dict]:
     ds_id, _ = await resolve_datasource(datasource)
     from_schema, from_name = _split_qualified(from_table)
     to_schema, to_name = _split_qualified(to_table)
     rows = await fetch(
-        _JOIN_PATH_SQL, ds_id, from_name, from_schema, to_name, to_schema, int(max_hops),
+        _JOIN_PATH_SQL,
+        ds_id,
+        from_name,
+        from_schema,
+        to_name,
+        to_schema,
+        int(max_hops),
     )
     # asyncpg 默认把 jsonb 解码为 str，这里统一转成结构化 steps
     result = []
@@ -330,8 +355,13 @@ async def find_join_path(
 # 采集写入（供 catalog/pg_crawler.py 调用）
 # ═══════════════════════════════════════════════════════════
 
+
 async def upsert_datasource(
-    name: str, *, dialect: str = "postgres", dsn_secret_ref: str = "", description: str = "",
+    name: str,
+    *,
+    dialect: str = "postgres",
+    dsn_secret_ref: str = "",
+    description: str = "",
 ) -> int:
     row = await fetchrow(
         f"""
@@ -344,7 +374,10 @@ async def upsert_datasource(
               updated_at = now()
         RETURNING id
         """,
-        name, dialect, dsn_secret_ref, description,
+        name,
+        dialect,
+        dsn_secret_ref,
+        description,
     )
     return int(row["id"])
 
@@ -360,14 +393,22 @@ async def upsert_schema(datasource_id: int, name: str, domain: str = "") -> int:
               updated_at = now()
         RETURNING id
         """,
-        datasource_id, name, domain,
+        datasource_id,
+        name,
+        domain,
     )
     return int(row["id"])
 
 
 async def upsert_table(
-    schema_id: int, *, name: str, comment: str, primary_key: list[str],
-    row_estimate: int, status: str, source_hash: str,
+    schema_id: int,
+    *,
+    name: str,
+    comment: str,
+    primary_key: list[str],
+    row_estimate: int,
+    status: str,
+    source_hash: str,
 ) -> int:
     row = await fetchrow(
         f"""
@@ -390,13 +431,24 @@ async def upsert_table(
               updated_at = now()
         RETURNING id
         """,
-        schema_id, name, comment, primary_key, int(row_estimate), status, source_hash,
+        schema_id,
+        name,
+        comment,
+        primary_key,
+        int(row_estimate),
+        status,
+        source_hash,
     )
     return int(row["id"])
 
 
 async def upsert_column(
-    table_id: int, *, name: str, ordinal: int, data_type: str, nullable: bool,
+    table_id: int,
+    *,
+    name: str,
+    ordinal: int,
+    data_type: str,
+    nullable: bool,
     comment: str,
 ) -> None:
     await execute(
@@ -411,21 +463,28 @@ async def upsert_column(
               comment = EXCLUDED.comment,
               updated_at = now()
         """,
-        table_id, name, int(ordinal), data_type, bool(nullable), comment,
+        table_id,
+        name,
+        int(ordinal),
+        data_type,
+        bool(nullable),
+        comment,
     )
 
 
 async def prune_columns(table_id: int, keep_names: list[str]) -> None:
     await execute(
         f"DELETE FROM {SCHEMA}.meta_column WHERE table_id = $1 AND name <> ALL($2::text[])",
-        table_id, keep_names,
+        table_id,
+        keep_names,
     )
 
 
 async def prune_tables(schema_id: int, keep_names: list[str]) -> None:
     await execute(
         f"DELETE FROM {SCHEMA}.meta_table WHERE schema_id = $1 AND name <> ALL($2::text[])",
-        schema_id, keep_names,
+        schema_id,
+        keep_names,
     )
 
 
@@ -459,8 +518,11 @@ async def replace_fk_relations(datasource_id: int, edges: list[dict]) -> int:
                   verified = EXCLUDED.verified,
                   updated_at = now()
             """,
-            datasource_id, e["from_table_id"], e["to_table_id"],
-            e["from_columns"], e["to_columns"],
+            datasource_id,
+            e["from_table_id"],
+            e["to_table_id"],
+            e["from_columns"],
+            e["to_columns"],
         )
         count += 1
     return count
@@ -472,7 +534,8 @@ async def update_table_embedding(table_id: int, vec: list[float] | None) -> None
     try:
         await execute(
             f"UPDATE {SCHEMA}.meta_table SET embedding = $2::text::vector, updated_at = now() WHERE id = $1",
-            table_id, vector_text(vec),
+            table_id,
+            vector_text(vec),
         )
     except Exception as exc:  # 维度不一致/索引缺失不应中断采集
         log.warning("表 {} 向量写入失败（检查 embedding.dimensions 与 vector 维度）: {}", table_id, exc)
@@ -484,15 +547,21 @@ async def update_metric_embedding(metric_id: int, vec: list[float] | None) -> No
     try:
         await execute(
             f"UPDATE {SCHEMA}.meta_metric SET embedding = $2::text::vector, updated_at = now() WHERE id = $1",
-            metric_id, vector_text(vec),
+            metric_id,
+            vector_text(vec),
         )
     except Exception as exc:
         log.warning("指标 {} 向量写入失败: {}", metric_id, exc)
 
 
 async def insert_verified_query(
-    datasource_id: int, *, question: str, sql: str, result_summary: str = "",
-    verified_by: str = "", embedding: list[float] | None = None,
+    datasource_id: int,
+    *,
+    question: str,
+    sql: str,
+    result_summary: str = "",
+    verified_by: str = "",
+    embedding: list[float] | None = None,
 ) -> int:
     row = await fetchrow(
         f"""
@@ -501,15 +570,28 @@ async def insert_verified_query(
         VALUES ($1, $2, $3, $4, $5, NULLIF($6::text,'')::vector)
         RETURNING id
         """,
-        datasource_id, question, sql, result_summary, verified_by, vector_text(embedding),
+        datasource_id,
+        question,
+        sql,
+        result_summary,
+        verified_by,
+        vector_text(embedding),
     )
     return int(row["id"])
 
 
 async def upsert_metric(
-    datasource_id: int, *, name: str, synonyms: list[str], definition: str,
-    expression: str, default_filters: str = "", grain: str = "",
-    dimensions: list[str] | None = None, owner: str = "", status: str = "draft",
+    datasource_id: int,
+    *,
+    name: str,
+    synonyms: list[str],
+    definition: str,
+    expression: str,
+    default_filters: str = "",
+    grain: str = "",
+    dimensions: list[str] | None = None,
+    owner: str = "",
+    status: str = "draft",
     default_time_field: str = "",
 ) -> int:
     row = await fetchrow(
@@ -532,7 +614,16 @@ async def upsert_metric(
               updated_at = now()
         RETURNING id
         """,
-        datasource_id, name, synonyms, definition, expression, default_filters,
-        default_time_field, grain, dimensions or [], owner, status,
+        datasource_id,
+        name,
+        synonyms,
+        definition,
+        expression,
+        default_filters,
+        default_time_field,
+        grain,
+        dimensions or [],
+        owner,
+        status,
     )
     return int(row["id"])

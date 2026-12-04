@@ -13,9 +13,10 @@ from __future__ import annotations
 import asyncio
 import heapq
 import time
-from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
-from typing import Any, Callable
+from collections.abc import Callable
+from contextlib import asynccontextmanager, suppress
+from dataclasses import dataclass
+from typing import Any
 
 from shared import log
 
@@ -24,7 +25,6 @@ from .events import (
     EVENT_DEFINITIONS,
     DispatchMode,
     ErrorPolicy,
-    HookEvent,
     is_valid_event,
 )
 
@@ -38,10 +38,10 @@ class HookRegistration:
     name: str
     priority: int = 100
     depends_on: tuple[str, ...] = ()
-    mode: str | None = None            # None = 用事件默认模式
+    mode: str | None = None  # None = 用事件默认模式
     condition: Callable[[HookContext], bool] | None = None
     once: bool = False
-    seq: int = 0                       # 收集顺序，priority 相同时保持稳定
+    seq: int = 0  # 收集顺序，priority 相同时保持稳定
 
     @property
     def label(self) -> str:
@@ -123,9 +123,7 @@ class HookManager:
             for reg in regs:
                 missing = [d for d in reg.depends_on if d not in names]
                 if missing:
-                    raise ValueError(
-                        f"hook {reg.label} depends_on 不存在: {missing}（须为同事件内已注册 hook）"
-                    )
+                    raise ValueError(f"hook {reg.label} depends_on 不存在: {missing}（须为同事件内已注册 hook）")
             registry[event] = self._topo_sort(regs)
 
         self._registry = registry
@@ -147,11 +145,7 @@ class HookManager:
                 dependents.setdefault(dep, []).append(reg.name)
 
         # 小顶堆保证平级时 priority 小者先出，再按收集序稳定
-        heap = [
-            (r.priority, r.seq, r.name)
-            for r in regs
-            if indegree[r.name] == 0
-        ]
+        heap = [(r.priority, r.seq, r.name) for r in regs if indegree[r.name] == 0]
         heapq.heapify(heap)
 
         ordered: list[HookRegistration] = []
@@ -257,9 +251,12 @@ class HookManager:
                 continue  # swallow / skip：主流程继续
 
             decision = normalize_decision(result)
-            if decision is not None and decision.action != HookAction.CONTINUE:
-                if not self._apply_decision(ctx, decision, can_short, reg):
-                    break
+            if (
+                decision is not None
+                and decision.action != HookAction.CONTINUE
+                and not self._apply_decision(ctx, decision, can_short, reg)
+            ):
+                break
 
         self._remove_once(fired_once)
         return ctx
@@ -334,10 +331,13 @@ class HookManager:
                 log.error("hook {} 执行异常: {}", reg.label, exc)
                 continue
             decision = normalize_decision(result)
-            if decision is not None and decision.action != HookAction.CONTINUE:
-                if not self._apply_decision(ctx, decision, can_short, reg):
-                    self._remove_once(fired_once)
-                    return None  # 前置步骤短路：不执行洋葱
+            if (
+                decision is not None
+                and decision.action != HookAction.CONTINUE
+                and not self._apply_decision(ctx, decision, can_short, reg)
+            ):
+                self._remove_once(fired_once)
+                return None  # 前置步骤短路：不执行洋葱
 
         async def run_layer(i: int) -> Any:
             if i >= len(layers):
@@ -387,10 +387,8 @@ class HookManager:
         sp = Span(name=name, parent=ctx.current_span)
         ctx._span_stack.append(sp)
         if self._trace_sink is not None:
-            try:
+            with suppress(Exception):
                 self._trace_sink("span_start", ctx, sp)
-            except Exception:
-                pass
         t0 = time.perf_counter()
         try:
             yield sp
@@ -403,10 +401,8 @@ class HookManager:
             if ctx._span_stack and ctx._span_stack[-1] is sp:
                 ctx._span_stack.pop()
             if self._trace_sink is not None:
-                try:
+                with suppress(Exception):
                     self._trace_sink("span_end", ctx, sp)
-                except Exception:
-                    pass
 
     def set_trace_sink(self, sink: Callable[[str, HookContext, Span], None] | None) -> None:
         """注册/清除 span 追踪回调；传 None 关闭。"""
@@ -451,6 +447,7 @@ def on(
             condition=condition,
             once=once,
         )
+
     log.info(f"Hook 注册 event：{event} ,name:{name}")
     return decorator
 

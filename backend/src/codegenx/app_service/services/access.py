@@ -7,17 +7,18 @@
 参与类操作（查看/对话/文件读写/运行脚本）：owner/member/admin 均可；
 管理类操作（改名/成员管理/删除项目）：仅 owner/admin。
 """
+
 from __future__ import annotations
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from shared.exceptions.business_exception import BusinessException
-from shared.exceptions.error_code import ErrorCode
-from shared.exceptions.throw_utils import ThrowUtils
 from codegenx.app_service.orm.app import App
 from codegenx.app_service.orm.app_member import AppMember
 from codegenx.gateway.middleware.jwt_auth import JWTUser
+from shared.exceptions.business_exception import BusinessException
+from shared.exceptions.error_code import ErrorCode
+from shared.exceptions.throw_utils import ThrowUtils
 
 
 async def get_active_member(db: AsyncSession, app_id: str, user_id: str) -> AppMember | None:

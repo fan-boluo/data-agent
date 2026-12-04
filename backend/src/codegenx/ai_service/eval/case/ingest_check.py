@@ -24,7 +24,9 @@ _COUNT_RE = re.compile(r"(?is)\bcount\s*\(")
 _NULLS_RE = re.compile(r"(?is)\bnulls\s+(first|last)\b")
 _WINDOW_RANK_RE = re.compile(r"(?is)\b(row_number|rank|dense_rank)\s*\(")
 # 题面排序语义（正/反向一致性共用）：排列/升降序/前N/最值/Top
-_SORT_HINT_RE = re.compile(r"(排序|排名|排列|升序|降序|前\s*\d|前几|前N|top\s*\d*|最高|最低|最大|最小|最多|最少|最新|最早)", re.I)
+_SORT_HINT_RE = re.compile(
+    r"(排序|排名|排列|升序|降序|前\s*\d|前几|前N|top\s*\d*|最高|最低|最大|最小|最多|最少|最新|最早)", re.I
+)
 # 题面金额语义：金额列 round 属设计约定，题面出现金额词即视为有语义基础
 _MONEY_HINT_RE = re.compile(r"(金额|总额|合计|平均|租金|价格|单价|费用|售价|挂牌价|销量|营收)")
 
@@ -57,78 +59,91 @@ def check_binding(case: dict, expected: dict | None) -> list[dict]:
     has_rank = bool(_WINDOW_RANK_RE.search(sql))
     if ({"sort_limit", "window_rank"} & cats) or has_limit or has_rank:
         if order_sensitive is not True:
-            tag = ("sort_limit/window_rank" if ({"sort_limit", "window_rank"} & cats)
-                   else ("LIMIT" if has_limit else "窗口排名"))
-            issues.append({"level": "error",
-                           "msg": f"SQL 含 {tag}，必须 rows.order_sensitive=true"})
+            tag = (
+                "sort_limit/window_rank"
+                if ({"sort_limit", "window_rank"} & cats)
+                else ("LIMIT" if has_limit else "窗口排名")
+            )
+            issues.append({"level": "error", "msg": f"SQL 含 {tag}，必须 rows.order_sensitive=true"})
         # LIMIT 题排序唯一性：order_by 组合在参考结果中必须无并列（tie-breaker）
         if has_limit:
             if not order_by:
-                issues.append({"level": "warning",
-                               "msg": "SQL 含 LIMIT 但未配置 rows.order_by，无法校验并列排序唯一性"})
+                issues.append(
+                    {"level": "warning", "msg": "SQL 含 LIMIT 但未配置 rows.order_by，无法校验并列排序唯一性"}
+                )
             elif expected:
                 issues.extend(_check_order_unique(expected, order_by, sql))
 
     # ── 去重类：参考 SQL 含 DISTINCT（考察去重）⇒ ignore_duplicates 必须为 false
     if _DISTINCT_RE.search(sql) and ignore_dup is True:
-        issues.append({"level": "error",
-                       "msg": "参考 SQL 含 DISTINCT，必须 rows.ignore_duplicates=false（漏 DISTINCT 必须判错）"})
+        issues.append(
+            {"level": "error", "msg": "参考 SQL 含 DISTINCT，必须 rows.ignore_duplicates=false（漏 DISTINCT 必须判错）"}
+        )
     # ignore_duplicates=true 本身即声明"业务不关心重复"，反之参考结果有重复行时提示显式设置
     if ignore_dup is not True and expected and _has_duplicate_rows(expected):
-        issues.append({"level": "warning",
-                       "msg": "参考结果存在完全重复行但未设 ignore_duplicates=true；若业务不关心重复请显式设置"})
+        issues.append(
+            {
+                "level": "warning",
+                "msg": "参考结果存在完全重复行但未设 ignore_duplicates=true；若业务不关心重复请显式设置",
+            }
+        )
 
     # ── 计数类：COUNT ⇒ decimal exact（mode=exact 或 columns 中对计数列设 exact）
     if _COUNT_RE.search(sql):
         has_exact = dec_mode == "exact" or any(
-            str(v.get("mode") if isinstance(v, dict) else v).lower() == "exact"
-            for v in dec_cols.values())
+            str(v.get("mode") if isinstance(v, dict) else v).lower() == "exact" for v in dec_cols.values()
+        )
         if not has_exact:
-            issues.append({"level": "warning",
-                           "msg": "参考 SQL 含 COUNT，计数列应 decimal.mode=exact 或在 decimal.columns 中设 exact"})
+            issues.append(
+                {
+                    "level": "warning",
+                    "msg": "参考 SQL 含 COUNT，计数列应 decimal.mode=exact 或在 decimal.columns 中设 exact",
+                }
+            )
 
     # ── 比率类：SQL 含除法 ⇒ ratio_columns；ratio_columns 非空 ⇒ decimal.columns 必填且比率列 places=4
     has_division = "/" in sql
     if has_division and not ratio_cols:
-        issues.append({"level": "warning",
-                       "msg": "SQL 含除法表达式但未声明 values.ratio_columns（比率列需强制空值 strict）"})
+        issues.append(
+            {"level": "warning", "msg": "SQL 含除法表达式但未声明 values.ratio_columns（比率列需强制空值 strict）"}
+        )
     if ratio_cols:
         if not dec_cols:
-            issues.append({"level": "error",
-                           "msg": "ratio_columns 非空时必须在 values.decimal.columns 中配置比率列"})
+            issues.append({"level": "error", "msg": "ratio_columns 非空时必须在 values.decimal.columns 中配置比率列"})
         for rc in ratio_cols:
             cfg = dec_cols.get(str(rc))
             places = cfg.get("places") if isinstance(cfg, dict) else None
             if places is not None and int(places) != 4:
-                issues.append({"level": "warning",
-                               "msg": f"比率列 {rc} 建议 decimal.places=4（设计 §2.3.4）"})
+                issues.append({"level": "warning", "msg": f"比率列 {rc} 建议 decimal.places=4（设计 §2.3.4）"})
 
     # ── 聚合金额：aggregation 且题面涉及金额 ⇒ decimal round
-    if "aggregation" in cats and dec_mode != "round" \
-            and any(k in question for k in ("金额", "总额", "合计", "平均")):
-        issues.append({"level": "warning",
-                       "msg": "aggregation 且题面涉及金额，建议 values.decimal={mode: round, places: 2}"})
+    if "aggregation" in cats and dec_mode != "round" and any(k in question for k in ("金额", "总额", "合计", "平均")):
+        issues.append(
+            {"level": "warning", "msg": "aggregation 且题面涉及金额，建议 values.decimal={mode: round, places: 2}"}
+        )
 
     # ── JSONB / 数组：category 声明时结果列类型必须为 json/array，不得 string
     if {"jsonb", "array"} & cats and expected:
         col_types = {str(c.get("type", "")).lower() for c in (expected.get("columns") or [])}
         if not ({"json", "array"} & col_types):
-            issues.append({"level": "warning",
-                           "msg": "category 含 jsonb/array 但参考结果未检测到 json/array 类型列"
-                                  "（该列被推断为 string，键序差异会误判）"})
+            issues.append(
+                {
+                    "level": "warning",
+                    "msg": "category 含 jsonb/array 但参考结果未检测到 json/array 类型列"
+                    "（该列被推断为 string，键序差异会误判）",
+                }
+            )
 
     # ── 反向：compare 显式改变默认语义的配置应在题目文本中有对应语义（§2.3.4 落地段）。
     # ignore_duplicates=false 为默认值，显式写出不算语义声明，不做反向检查。
     if order_sensitive is True and not _SORT_HINT_RE.search(question):
-        issues.append({"level": "warning",
-                       "msg": "order_sensitive 显式设为 true，但题目文本无排序语义，请确认一致"})
+        issues.append({"level": "warning", "msg": "order_sensitive 显式设为 true，但题目文本无排序语义，请确认一致"})
     if ratio_cols and not any(k in question for k in ("比率", "占比", "同比", "环比", "比例")):
-        issues.append({"level": "warning",
-                       "msg": "ratio_columns 已配置，但题目文本无比率语义，请确认一致"})
-    if dec_mode == "round" and not (_MONEY_HINT_RE.search(question)
-                                    or any(k in question for k in ("小数", "保留", "四舍五入"))):
-        issues.append({"level": "warning",
-                       "msg": "decimal.mode=round，但题目文本无小数位/金额语义，请确认一致"})
+        issues.append({"level": "warning", "msg": "ratio_columns 已配置，但题目文本无比率语义，请确认一致"})
+    if dec_mode == "round" and not (
+        _MONEY_HINT_RE.search(question) or any(k in question for k in ("小数", "保留", "四舍五入"))
+    ):
+        issues.append({"level": "warning", "msg": "decimal.mode=round，但题目文本无小数位/金额语义，请确认一致"})
     return issues
 
 
@@ -163,14 +178,19 @@ def _check_order_unique(expected: dict, order_by: list, sql: str) -> list[dict]:
                 null_cols.append(c)
         key = tuple(combo)
         if key in seen:
-            issues.append({"level": "error",
-                           "msg": f"rows.order_by 组合 {cols} 在参考结果中存在并列值，"
-                                  f"ORDER BY 需追加唯一键兜底（tie-breaker）"})
+            issues.append(
+                {
+                    "level": "error",
+                    "msg": f"rows.order_by 组合 {cols} 在参考结果中存在并列值，"
+                    f"ORDER BY 需追加唯一键兜底（tie-breaker）",
+                }
+            )
             break
         seen.add(key)
     if null_cols and not _NULLS_RE.search(sql):
-        issues.append({"level": "warning",
-                       "msg": f"order_by 列 {null_cols} 含 NULL，参考 SQL 应显式写 NULLS FIRST/LAST"})
+        issues.append(
+            {"level": "warning", "msg": f"order_by 列 {null_cols} 含 NULL，参考 SQL 应显式写 NULLS FIRST/LAST"}
+        )
     return issues
 
 
@@ -203,12 +223,10 @@ def runtime_checks(case: dict, expected: dict | None, default_window: int) -> li
     referenced = parse_tables(sql.get("query") or "")
     missing = tables_used - referenced
     if missing:
-        issues.append({"level": "error",
-                       "msg": f"tables_used 声明的表未在参考 SQL 中引用：{sorted(missing)}"})
+        issues.append({"level": "error", "msg": f"tables_used 声明的表未在参考 SQL 中引用：{sorted(missing)}"})
     extra = referenced - tables_used
     if extra:
-        issues.append({"level": "warning",
-                       "msg": f"参考 SQL 引用了 tables_used 之外的表：{sorted(extra)}"})
+        issues.append({"level": "warning", "msg": f"参考 SQL 引用了 tables_used 之外的表：{sorted(extra)}"})
 
     # §2.3.4 强绑定关系：SQL 特征类 + 回填后校验（expected 可为 None，两项自动降级跳过）
     issues.extend(check_binding(case, expected))
@@ -221,30 +239,31 @@ def runtime_checks(case: dict, expected: dict | None, default_window: int) -> li
 
     # row_count > window ⇒ order_by 必填
     if row_count > window and not (rows_cfg.get("order_by") or []):
-        issues.append({"level": "error",
-                       "msg": f"参考结果 {row_count} 行超过 window={window}，但 rows.order_by 未填写"})
+        issues.append(
+            {"level": "error", "msg": f"参考结果 {row_count} 行超过 window={window}，但 rows.order_by 未填写"}
+        )
     # order_by 列名必须存在
-    for ob in (rows_cfg.get("order_by") or []):
+    for ob in rows_cfg.get("order_by") or []:
         name = str(ob.get("name", "")).lower()
         if name and name not in col_names:
             issues.append({"level": "error", "msg": f"order_by 列 {ob.get('name')} 不在参考结果列中"})
     # ratio_columns 列名必须存在
-    for rc in (values_cfg.get("ratio_columns") or []):
+    for rc in values_cfg.get("ratio_columns") or []:
         if str(rc).lower() not in col_names:
             issues.append({"level": "error", "msg": f"ratio_columns 列 {rc} 不在参考结果列中"})
     # decimal.columns 列名存在性
-    for dc in ((values_cfg.get("decimal") or {}).get("columns") or {}):
+    for dc in (values_cfg.get("decimal") or {}).get("columns") or {}:
         if str(dc).lower() not in col_names:
             issues.append({"level": "warning", "msg": f"decimal.columns 列 {dc} 不在参考结果列中"})
 
     # 题目文本 ↔ compare 一致性（轻量关键词告警）
     q = question.lower()
     if ("去重" in question or "distinct" in q) and rows_cfg.get("ignore_duplicates") is True:
-        issues.append({"level": "warning",
-                       "msg": "题目提到去重，但 ignore_duplicates=true（考察去重能力应为 false）"})
+        issues.append({"level": "warning", "msg": "题目提到去重，但 ignore_duplicates=true（考察去重能力应为 false）"})
     if _SORT_HINT_RE.search(question) and not rows_cfg.get("order_sensitive"):
         issues.append({"level": "warning", "msg": "题目涉及排序/Top-N，但 order_sensitive 未设为 true"})
-    if (("保留" in question and "小数" in question) or "几位小数" in question) \
-            and (values_cfg.get("decimal") or {}).get("mode") != "round":
+    if (("保留" in question and "小数" in question) or "几位小数" in question) and (
+        values_cfg.get("decimal") or {}
+    ).get("mode") != "round":
         issues.append({"level": "warning", "msg": "题目提到小数位数，但 decimal.mode 非 round"})
     return issues

@@ -1,4 +1,4 @@
-from shared.utils.log_util import log
 from shared.config.config import settings
+from shared.utils.log_util import log
 
-__all__ = ["log","settings"]
+__all__ = ["log", "settings"]

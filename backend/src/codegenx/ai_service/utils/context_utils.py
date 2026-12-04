@@ -50,7 +50,6 @@ def ensure_app_workdir(user_id: str | int, app_id: str | int) -> Path:
     return workdir
 
 
-
 def ensure_context_workdir(context: Any) -> Path:
     existing = str(getattr(context, "workdir", "") or "").strip()
     if existing:
@@ -58,5 +57,5 @@ def ensure_context_workdir(context: Any) -> Path:
         workdir.mkdir(parents=True, exist_ok=True)
     else:
         workdir = ensure_app_workdir(getattr(context, "user_id", "") or "main", getattr(context, "app_id", "main"))
-        setattr(context, "workdir", str(workdir))
+        context.workdir = str(workdir)
     return workdir

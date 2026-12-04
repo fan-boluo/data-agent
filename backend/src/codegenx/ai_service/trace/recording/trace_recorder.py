@@ -3,6 +3,7 @@
 进程生命周期跟随 SystemApp：async_before_stop 收口内存记录，并在 PG 连接池
 释放前关闭后台写入器。对外用例由 service.py 以模块函数暴露。
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -58,7 +59,9 @@ class TraceRecorder(BaseComponent):
         result = await self._writer.close(timeout=config.trace.shutdown_timeout_seconds)
         if not result.ok:
             log.warning(
-                "trace 关闭未完全落库: failed={} remaining={}", result.failed, result.remaining,
+                "trace 关闭未完全落库: failed={} remaining={}",
+                result.failed,
+                result.remaining,
             )
 
     # ── turn / session 生命周期 ────────────────────────────────────────────
@@ -74,24 +77,37 @@ class TraceRecorder(BaseComponent):
             started = float(getattr(turn, "started_at", 0) or time.time())
             record = TurnBuffer(
                 trace_row=TraceDTO(
-                    trace_id=trace_id, session_id=session.session_id, app_id=session.app_id,
-                    user_id=session.user_id, event="qa", started_at=_utc(started),
+                    trace_id=trace_id,
+                    session_id=session.session_id,
+                    app_id=session.app_id,
+                    user_id=session.user_id,
+                    event="qa",
+                    started_at=_utc(started),
                 ),
                 turn_span=SpanDTO(
-                    span_id=uuid.uuid4().hex, trace_id=trace_id, session_id=session.session_id,
-                    turn_id=session.request_id, op_type="turn", name="turn",
-                    agent=session.agent_name, started_at=_utc(started),
+                    span_id=uuid.uuid4().hex,
+                    trace_id=trace_id,
+                    session_id=session.session_id,
+                    turn_id=session.request_id,
+                    op_type="turn",
+                    name="turn",
+                    agent=session.agent_name,
+                    started_at=_utc(started),
                 ),
             )
             self._records.setdefault(session.session_id, {})[trace_id] = record
             # 先让运行中的根记录可查询，终态在 turn_end 以新快照 upsert。
             self._writer.enqueue_trace(record.trace_row)
             # 在线问答以 chat_messages 为输入真相源，llm span 不重复内联 messages。
-            record.binding_token = trace_context.set_turn_binding(trace_context.TurnBinding(
-                session_id=session.session_id, trace_id=trace_id,
-                turn_id=session.request_id, turn_span_id=record.turn_span.span_id,
-                inline_input=False,
-            ))
+            record.binding_token = trace_context.set_turn_binding(
+                trace_context.TurnBinding(
+                    session_id=session.session_id,
+                    trace_id=trace_id,
+                    turn_id=session.request_id,
+                    turn_span_id=record.turn_span.span_id,
+                    inline_input=False,
+                )
+            )
         except Exception as exc:  # noqa: BLE001 — 观测故障只降级
             log.error("trace turn_start 异常: {}", exc)
 
@@ -106,7 +122,8 @@ class TraceRecorder(BaseComponent):
             state = getattr(turn, "state", None)
             status = str(getattr(state, "value", state) or "completed").lower()
             duration = self._close_record(
-                record, status=status,
+                record,
+                status=status,
                 error=str(getattr(turn, "error_text", "") or ""),
                 finished_at=float(getattr(turn, "finished_at", 0) or time.time()),
             )
@@ -120,7 +137,8 @@ class TraceRecorder(BaseComponent):
                 return
             if session is not None:
                 trace_metrics.feed_error(
-                    app_id=str(getattr(session, "app_id", "") or "main"), scope="turn",
+                    app_id=str(getattr(session, "app_id", "") or "main"),
+                    scope="turn",
                 )
             record = self._record_for_session(session)
             if record is None:
@@ -153,7 +171,9 @@ class TraceRecorder(BaseComponent):
             if not result.ok:
                 log.warning(
                     "trace session flush 未完全落库: written={} failed={} remaining={}",
-                    result.written, result.failed, result.remaining,
+                    result.written,
+                    result.failed,
+                    result.remaining,
                 )
         except Exception as exc:  # noqa: BLE001 — 观测故障只降级
             log.error("trace session_end 异常: {}", exc)
@@ -162,8 +182,13 @@ class TraceRecorder(BaseComponent):
 
     @asynccontextmanager
     async def start_span(
-        self, op_type: str, name: str, *, root: bool = False,
-        attributes: dict[str, Any] | None = None, input_data: Any = None,
+        self,
+        op_type: str,
+        name: str,
+        *,
+        root: bool = False,
+        attributes: dict[str, Any] | None = None,
+        input_data: Any = None,
     ) -> AsyncIterator[SpanHandler]:
         """主动埋点入口；无 turn 绑定或停用时为 no-op。"""
         binding = trace_context.get_turn_binding()
@@ -172,8 +197,13 @@ class TraceRecorder(BaseComponent):
             yield NOOP_SPAN
             return
         handle = SpanHandler.start(
-            record, binding, op_type=op_type, name=name, root=root,
-            attributes=attributes, input_data=input_data,
+            record,
+            binding,
+            op_type=op_type,
+            name=name,
+            root=root,
+            attributes=attributes,
+            input_data=input_data,
         )
         try:
             yield handle
@@ -194,8 +224,14 @@ class TraceRecorder(BaseComponent):
 
     @asynccontextmanager
     async def background_trace(
-        self, trigger: str, *, session_id: str, app_id: str, user_id: str = "",
-        note: str = "", trigger_event: str = "turn_end",
+        self,
+        trigger: str,
+        *,
+        session_id: str,
+        app_id: str,
+        user_id: str = "",
+        note: str = "",
+        trigger_event: str = "turn_end",
     ) -> AsyncIterator[TurnBuffer | None]:
         """后台任务独立 root trace，业务异常透传且链路置为 failed。"""
         record: TurnBuffer | None = None
@@ -207,22 +243,35 @@ class TraceRecorder(BaseComponent):
             started = time.time()
             record = TurnBuffer(
                 trace_row=TraceDTO(
-                    trace_id=trace_id, session_id=session_id, app_id=app_id or "main",
-                    user_id=user_id, event=trigger, started_at=_utc(started),
+                    trace_id=trace_id,
+                    session_id=session_id,
+                    app_id=app_id or "main",
+                    user_id=user_id,
+                    event=trigger,
+                    started_at=_utc(started),
                     tags={"note": note} if note else {},
                 ),
                 turn_span=SpanDTO(
-                    span_id=uuid.uuid4().hex, trace_id=trace_id, session_id=session_id,
-                    op_type=trigger_event, name=trigger, agent="background",
+                    span_id=uuid.uuid4().hex,
+                    trace_id=trace_id,
+                    session_id=session_id,
+                    op_type=trigger_event,
+                    name=trigger,
+                    agent="background",
                     started_at=_utc(started),
                 ),
             )
             self._records.setdefault(session_id, {})[trace_id] = record
             self._writer.enqueue_trace(record.trace_row)
-            record.binding_token = trace_context.set_turn_binding(trace_context.TurnBinding(
-                session_id=session_id, trace_id=trace_id, turn_id="",
-                turn_span_id=record.turn_span.span_id, inline_input=True,
-            ))
+            record.binding_token = trace_context.set_turn_binding(
+                trace_context.TurnBinding(
+                    session_id=session_id,
+                    trace_id=trace_id,
+                    turn_id="",
+                    turn_span_id=record.turn_span.span_id,
+                    inline_input=True,
+                )
+            )
             yield record
         finally:
             if record is not None:
@@ -242,7 +291,9 @@ class TraceRecorder(BaseComponent):
             return
         record.track_context_usage(float(context_usage))
         trace_metrics.get_streak_tracker().track_context_breach(
-            session_id=record.session_id, token_usage=float(context_usage), is_compress=compressed,
+            session_id=record.session_id,
+            token_usage=float(context_usage),
+            is_compress=compressed,
         )
 
     def add_turn_tags(self, **tags: Any) -> None:
@@ -256,19 +307,33 @@ class TraceRecorder(BaseComponent):
         return "system" if record is None else str(record.app_id or "main")
 
     def record_tool_semantics(
-        self, *, tool_call_id: str, trace_id: str, span_id: str | None, tool_name: str,
-        success: bool, tool_args: dict[str, Any], tool_result: dict[str, Any],
+        self,
+        *,
+        tool_call_id: str,
+        trace_id: str,
+        span_id: str | None,
+        tool_name: str,
+        success: bool,
+        tool_args: dict[str, Any],
+        tool_result: dict[str, Any],
     ) -> None:
         """工具语义统一执行内容开关、截断标记与批量落库。"""
         try:
             if not config.trace.enabled or not trace_id:
                 return
             tool_args, tool_result = build_tool_payload(tool_args, tool_result)
-            self._writer.enqueue_tool_semantics(ToolSemanticDTO(
-                tool_call_id=tool_call_id, trace_id=trace_id, span_id=span_id,
-                tool_name=tool_name, success=success, tool_args=tool_args,
-                tool_result=tool_result, created_at=_utc(),
-            ))
+            self._writer.enqueue_tool_semantics(
+                ToolSemanticDTO(
+                    tool_call_id=tool_call_id,
+                    trace_id=trace_id,
+                    span_id=span_id,
+                    tool_name=tool_name,
+                    success=success,
+                    tool_args=tool_args,
+                    tool_result=tool_result,
+                    created_at=_utc(),
+                )
+            )
         except Exception as exc:  # noqa: BLE001 — 观测故障只降级
             log.warning("tool_semantics 记录失败: {}", exc)
 
@@ -278,7 +343,8 @@ class TraceRecorder(BaseComponent):
         if session is None:
             return None
         return self._record_for_trace(
-            session.session_id, session.trace_id or session.request_id,
+            session.session_id,
+            session.trace_id or session.request_id,
         )
 
     def _record_for_binding(self, binding: trace_context.TurnBinding | None) -> TurnBuffer | None:
@@ -309,7 +375,12 @@ class TraceRecorder(BaseComponent):
             self._writer.enqueue_span(span)
 
     def _close_record(
-        self, record: TurnBuffer, *, status: str, error: str = "", finished_at: float | None = None,
+        self,
+        record: TurnBuffer,
+        *,
+        status: str,
+        error: str = "",
+        finished_at: float | None = None,
     ) -> float:
         """生成终态快照并入队，返回耗时毫秒。"""
         duration = record.finish(status=status, error=error, finished_at=finished_at)

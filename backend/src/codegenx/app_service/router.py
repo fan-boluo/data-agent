@@ -6,21 +6,14 @@
 
 from __future__ import annotations
 
-from pathlib import Path as _Path
 import shutil
+from pathlib import Path as _Path
 
 from fastapi import APIRouter, Body, Depends, File, Query, Request, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
-from starlette.background import BackgroundTask
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.background import BackgroundTask
 
-from codegenx.app_service.services.app_service import AppService
-from codegenx.gateway.middleware.auth import JWTUser, require_login, require_role
-from db.mysql.session import get_db_session
-from shared import log
-from codegenx.user_service.user_enums import UserRole
-from shared.exceptions.business_exception import BusinessException
-from shared.exceptions.error_code import ErrorCode
 from codegenx.app_service.schema.app import (
     AppAddRequest,
     AppAdminUpdateRequest,
@@ -31,6 +24,13 @@ from codegenx.app_service.schema.app import (
     AppUpdateRequest,
     AppVO,
 )
+from codegenx.app_service.services.app_service import AppService
+from codegenx.gateway.middleware.auth import JWTUser, require_login, require_role
+from codegenx.user_service.user_enums import UserRole
+from db.mysql.session import get_db_session
+from shared import log
+from shared.exceptions.business_exception import BusinessException
+from shared.exceptions.error_code import ErrorCode
 from shared.schema.common import BaseResponse, DeleteRequest, PageData
 from shared.utils.result_utils import success
 
@@ -272,7 +272,9 @@ async def download_app_code(
     try:
         zip_path = await AppService(db).download_app_code(app_id, current_user)
         background = BackgroundTask(_cleanup_temp_archive, zip_path)
-        return FileResponse(path=str(zip_path), filename=f"{app_id}.zip", media_type="application/zip", background=background)
+        return FileResponse(
+            path=str(zip_path), filename=f"{app_id}.zip", media_type="application/zip", background=background
+        )
     except BusinessException:
         raise
     except Exception as exc:

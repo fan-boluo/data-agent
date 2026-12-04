@@ -23,13 +23,13 @@ import inspect
 import json
 import re
 import time
+from collections.abc import Callable
 from contextlib import suppress
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, Any
 
-from codegenx.ai_service.component import BaseComponent, ComponentType
-from codegenx.ai_service.tools.base import ToolResult
 from codegenx.ai_service.agent.agent_schema import AgentEventType, AgentState
 from codegenx.ai_service.agent.runtime_schema import RuntimeSessionState, TurnStoppedError
+
 # 工具执行前的确定性检查（存在性/配额/路径/熔断可用性/HITL 审批）均为
 # BEFORE_TOOL_CALL 监听器，import 即完成注册；执行器只做执行与记账
 from codegenx.ai_service.agent.tools import tool_guards  # noqa: F401
@@ -39,8 +39,10 @@ from codegenx.ai_service.agent.tools.tool_circuit import (
     record_outcome,
     release_slot,
 )
+from codegenx.ai_service.component import BaseComponent, ComponentType
 from codegenx.ai_service.hook import HookContext, HookEvent, hook_manager
 from codegenx.ai_service.system_app import get_app
+from codegenx.ai_service.tools.base import ToolResult
 from codegenx.ai_service.trace import start_span
 from codegenx.ai_service.trace.metrics import feed_tool_call
 from codegenx.ai_service.utils.config import config
@@ -56,7 +58,8 @@ if TYPE_CHECKING:
 
 
 def inject_tool_context(
-    tool_input: dict[str, Any], session_state: "RuntimeSessionState",
+    tool_input: dict[str, Any],
+    session_state: RuntimeSessionState,
 ) -> dict[str, Any]:
     """注入 session_id（LLM 显式传入时保留），其余上下文由工具自行按会话解析。"""
     tool_input.setdefault("session_id", session_state.session_id)
@@ -64,8 +67,10 @@ def inject_tool_context(
 
 
 def build_call_kwargs(
-    func: Callable, tool_input: dict[str, Any],
-    session_state: RuntimeSessionState, stop_signal: Any,
+    func: Callable,
+    tool_input: dict[str, Any],
+    session_state: RuntimeSessionState,
+    stop_signal: Any,
 ) -> dict[str, Any]:
     """按工具签名组装执行参数：声明了 signal/session_state 的工具才注入。
 
@@ -96,13 +101,13 @@ class ToolExecutor(BaseComponent):
     # 单个工具结果回填对话的最大字符数（防止撑爆上下文）
     MAX_TOOL_RESULT_CHARS = 8000
 
-    def __init__(self, system_app: "SystemApp | None" = None):
+    def __init__(self, system_app: SystemApp | None = None):
         super().__init__(system_app)
         # 进程级两级信号量：子 agent 不派发子 agent，嵌套深度 1 无环，不会死锁
         self._agent_slots: asyncio.Semaphore = asyncio.Semaphore(1)
         self._tool_slots: asyncio.Semaphore = asyncio.Semaphore(1)
 
-    def init_app(self, system_app: "SystemApp") -> None:
+    def init_app(self, system_app: SystemApp) -> None:
         self.system_app = system_app
         # 子agent并行数：3
         self._agent_slots = asyncio.Semaphore(max(1, int(config.multi_agents.max_parallel)))
@@ -120,7 +125,8 @@ class ToolExecutor(BaseComponent):
 
     # ------------------------------------------------------------------ 调度入口
     async def dispatch_tool_calls(
-        self, tool_calls: list[dict[str, Any]],
+        self,
+        tool_calls: list[dict[str, Any]],
         session_state: RuntimeSessionState,
     ) -> list[dict[str, Any]]:
         """按 config.tools.execution_mode 分流调度器（parallel=全部并行，sequential=全部串行）。"""
@@ -131,7 +137,8 @@ class ToolExecutor(BaseComponent):
 
     # ------------------------------------------------------------------ 两版调度器
     async def execute_parallel(
-        self, tool_calls: list[dict[str, Any]],
+        self,
+        tool_calls: list[dict[str, Any]],
         session_state: RuntimeSessionState,
     ) -> list[dict[str, Any]]:
         """并行版：全部工具 gather + future 去重 + tool_slots 限流。
@@ -169,7 +176,8 @@ class ToolExecutor(BaseComponent):
         return self._build_tool_messages(normalized, results_by_id)
 
     async def execute_sequence(
-        self, tool_calls: list[dict[str, Any]],
+        self,
+        tool_calls: list[dict[str, Any]],
         session_state: RuntimeSessionState,
     ) -> list[dict[str, Any]]:
         """顺序版：for 循环串行执行 + tool_slots 限流 + 去重（dict 缓存即可，无并发竞态）。"""
@@ -181,8 +189,7 @@ class ToolExecutor(BaseComponent):
                 results_by_id[tc_id] = cache[key]
                 continue
             async with self._tool_slots:
-                result = await self.execute(
-                    {"name": name, "arguments": arguments, "id": tc_id}, session_state)
+                result = await self.execute({"name": name, "arguments": arguments, "id": tc_id}, session_state)
             cache[key] = result
             results_by_id[tc_id] = result
         return self._build_tool_messages(normalized, results_by_id)
@@ -209,7 +216,8 @@ class ToolExecutor(BaseComponent):
         return normalized
 
     def _build_tool_messages(
-        self, normalized: list[tuple[str, dict, str, str]],
+        self,
+        normalized: list[tuple[str, dict, str, str]],
         results_by_id: dict[str, ToolResult],
     ) -> list[dict[str, Any]]:
         """按 normalized 顺序把 ToolResult 转换为 tool 消息（与 tool_calls 顺序对应）。"""
@@ -219,24 +227,27 @@ class ToolExecutor(BaseComponent):
             # 约定：仅按 success 字段判定执行状态；成功回传 data，失败优先回传原因
             content = result.data if result.success else (result.message or result.data or "工具执行失败")
             if len(content) > self.MAX_TOOL_RESULT_CHARS:
-                content = content[: self.MAX_TOOL_RESULT_CHARS] + (
-                    f"\n...(已截断，原长 {len(content)} 字符)"
-                )
+                content = content[: self.MAX_TOOL_RESULT_CHARS] + (f"\n...(已截断，原长 {len(content)} 字符)")
             log.info("工具执行完成: {} | success={} | content_len={}", name, result.success, len(content))
-            results.append({
-                "role": "tool",
-                "tool_call_id": tc_id,
-                "name": name,
-                "content": content,
-                # 内部记账字段：供调用方统计工具成败（回填对话前剔除，不进 LLM API）
-                "_success": result.success,
-            })
+            results.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": tc_id,
+                    "name": name,
+                    "content": content,
+                    # 内部记账字段：供调用方统计工具成败（回填对话前剔除，不进 LLM API）
+                    "_success": result.success,
+                }
+            )
         return results
 
     # ------------------------------------------------------------------ 停止感知等待
     async def _await_with_stop(
-        self, awaitable: Any, stop_signal: Any,
-        timeout: float | None, stop_reason: str = "",
+        self,
+        awaitable: Any,
+        stop_signal: Any,
+        timeout: float | None,
+        stop_reason: str = "",
     ) -> Any:
         """等待工具结果，同时监听停止信号：工具内不必各自轮询 signal。
 
@@ -251,7 +262,9 @@ class ToolExecutor(BaseComponent):
         waiters = [t for t in (tool_task, stop_task) if t is not None]
         try:
             done, _ = await asyncio.wait(
-                waiters, timeout=timeout, return_when=asyncio.FIRST_COMPLETED,
+                waiters,
+                timeout=timeout,
+                return_when=asyncio.FIRST_COMPLETED,
             )
         finally:
             # 工具先结束时回收未触发的等待任务
@@ -265,11 +278,10 @@ class ToolExecutor(BaseComponent):
         tool_task.add_done_callback(lambda t: t.cancelled() or t.exception())
         if stop_task is not None and stop_task in done:
             raise TurnStoppedError(stop_reason or "user-stop")
-        raise asyncio.TimeoutError()
+        raise TimeoutError()
 
     # ------------------------------------------------------------------ 单工具执行入口
-    async def execute(self, tool_call: dict[str, Any],
-                      session_state: RuntimeSessionState) -> ToolResult:
+    async def execute(self, tool_call: dict[str, Any], session_state: RuntimeSessionState) -> ToolResult:
         """单工具执行入口：注入上下文 → BEFORE 守卫 → 熔断准入 → 执行 → 记账 → AFTER 观测。
 
         - BEFORE：serial + 可短路（许可规则/HITL 审批等），blocked 时直接把消息回填为失败结果；
@@ -305,32 +317,59 @@ class ToolExecutor(BaseComponent):
         if before_ctx.action == "blocked":
             error_class = str(before_ctx.data.get("error_class") or "arg_invalid")
             log.info("工具 {} 被 BEFORE_TOOL_CALL 守卫阻断: {}", tool_name, before_ctx.message)
-            feed_tool_call(app_id=app_id, session_id=session_id, tool_name=tool_name,
-                           is_error=True, latency_ms=0.0, error_class=error_class)
-            r = ToolResult(success=False, error_class=error_class,
-                           message=before_ctx.message or "Tool blocked by hook")
-            await self._publish_tool_end(session_state, tool_name, tool_call_id, r, state=AgentState.FAILED, tool_input=tool_input)
+            feed_tool_call(
+                app_id=app_id,
+                session_id=session_id,
+                tool_name=tool_name,
+                is_error=True,
+                latency_ms=0.0,
+                error_class=error_class,
+            )
+            r = ToolResult(success=False, error_class=error_class, message=before_ctx.message or "Tool blocked by hook")
+            await self._publish_tool_end(
+                session_state, tool_name, tool_call_id, r, state=AgentState.FAILED, tool_input=tool_input
+            )
             return r
 
         # 2. 查找工具（存在性已由守卫校验，这里只做兜底）
         tool = next((t for t in get_app().tool_registry.tools if t.name == tool_name), None)
         if not tool:
             log.error("Unknown tool called after guard: {}", tool_name)
-            feed_tool_call(app_id=app_id, session_id=session_id, tool_name=tool_name or "unknown",
-                           is_error=True, latency_ms=0.0, error_class="arg_invalid")
+            feed_tool_call(
+                app_id=app_id,
+                session_id=session_id,
+                tool_name=tool_name or "unknown",
+                is_error=True,
+                latency_ms=0.0,
+                error_class="arg_invalid",
+            )
             r = ToolResult(success=False, message=f"工具「{tool_name}」不存在，本次调用未执行。")
-            await self._publish_tool_end(session_state, tool_name, tool_call_id, r, state=AgentState.FAILED, tool_input=tool_input)
+            await self._publish_tool_end(
+                session_state, tool_name, tool_call_id, r, state=AgentState.FAILED, tool_input=tool_input
+            )
             return r
 
         # 3. 熔断准入（守卫已对冷却期内的 open 态快速失败，这里只占半开探测名额）
         if not await acquire_slot(tool_name):
-            feed_tool_call(app_id=app_id, session_id=session_id, tool_name=tool_name,
-                           is_error=True, latency_ms=0.0, error_class="circuit_open")
-            log.warning("[tool_call] tool={} status=circuit_open app_id={} session_id={}",
-                        tool_name, app_id, session_id)
-            r = ToolResult(success=False, error_class="circuit_open",
-                           message=f"工具 {tool_name} 暂时不可用（熔断打开），请稍后重试或改用其他工具")
-            await self._publish_tool_end(session_state, tool_name, tool_call_id, r, state=AgentState.FAILED, tool_input=tool_input)
+            feed_tool_call(
+                app_id=app_id,
+                session_id=session_id,
+                tool_name=tool_name,
+                is_error=True,
+                latency_ms=0.0,
+                error_class="circuit_open",
+            )
+            log.warning(
+                "[tool_call] tool={} status=circuit_open app_id={} session_id={}", tool_name, app_id, session_id
+            )
+            r = ToolResult(
+                success=False,
+                error_class="circuit_open",
+                message=f"工具 {tool_name} 暂时不可用（熔断打开），请稍后重试或改用其他工具",
+            )
+            await self._publish_tool_end(
+                session_state, tool_name, tool_call_id, r, state=AgentState.FAILED, tool_input=tool_input
+            )
             return r
 
         # ── 找到工具，开始执行：先发 START ──
@@ -351,14 +390,15 @@ class ToolExecutor(BaseComponent):
         result: ToolResult
         span_id: str | None = None
         try:
-            async with start_span(str(tool.obs_category or "tool"), tool_name,
-                                  input_data=span_input) as span:
+            async with start_span(str(tool.obs_category or "tool"), tool_name, input_data=span_input) as span:
                 try:
                     result = func(**call_kwargs)
                     if inspect.isawaitable(result):
                         # 统一停止感知：停止信号优先于工具执行完成，长耗时工具可被中断
                         result = await self._await_with_stop(
-                            result, stop_signal, timeout,
+                            result,
+                            stop_signal,
+                            timeout,
                             stop_reason=str(getattr(session_state, "stop_reason", "") or ""),
                         )
                 except (TurnStoppedError, asyncio.CancelledError):
@@ -367,16 +407,25 @@ class ToolExecutor(BaseComponent):
                 except Exception as exc:
                     # 异常统一收口为失败结果：后续指标/日志/熔断记账不会被跳过
                     error_class = "timeout" if isinstance(exc, (asyncio.TimeoutError, TimeoutError)) else "execution"
-                    log.warning("[tool_call] tool={} status=error class={} app_id={} session_id={} err={}: {}",
-                                tool_name, error_class, app_id, session_id, type(exc).__name__, exc)
+                    log.warning(
+                        "[tool_call] tool={} status=error class={} app_id={} session_id={} err={}: {}",
+                        tool_name,
+                        error_class,
+                        app_id,
+                        session_id,
+                        type(exc).__name__,
+                        exc,
+                    )
                     result = ToolResult(success=False, message=f"{type(exc).__name__}: {exc}")
                 # 骨架收尾：输出概要 + 成败（语义字段由 AFTER 监听器单独落表）
                 message = str(getattr(result, "message", "") or "")
-                span.set_output({
-                    "success": bool(result.success),
-                    "message": message,
-                    "data": str(getattr(result, "data", "") or ""),
-                })
+                span.set_output(
+                    {
+                        "success": bool(result.success),
+                        "message": message,
+                        "data": str(getattr(result, "data", "") or ""),
+                    }
+                )
                 span.set_status(ok=bool(result.success), error=message or None)
                 span_id = span.span["span_id"] if span.span else None
         finally:
@@ -388,17 +437,30 @@ class ToolExecutor(BaseComponent):
         # 5. 熔断记账 + 失败分类归一（口径见 tool_circuit.record_outcome）
         error_class = error_class or str(getattr(result, "error_class", "") or "")
         error_class = await record_outcome(
-            tool_name, success=result.success, error_class=error_class,
+            tool_name,
+            success=result.success,
+            error_class=error_class,
             message=str(getattr(result, "message", "") or ""),
         )
 
         latency_ms = (time.monotonic() - t0) * 1000
-        feed_tool_call(app_id=app_id, session_id=session_id, tool_name=tool_name,
-                       is_error=not result.success, latency_ms=latency_ms,
-                       error_class=error_class if not result.success else "")
-        log.debug("[tool_call] tool={} status={} class={} latency_ms={:.1f} app_id={} session_id={}",
-                  tool_name, "ok" if result.success else "error", error_class or "-",
-                  latency_ms, app_id, session_id)
+        feed_tool_call(
+            app_id=app_id,
+            session_id=session_id,
+            tool_name=tool_name,
+            is_error=not result.success,
+            latency_ms=latency_ms,
+            error_class=error_class if not result.success else "",
+        )
+        log.debug(
+            "[tool_call] tool={} status={} class={} latency_ms={:.1f} app_id={} session_id={}",
+            tool_name,
+            "ok" if result.success else "error",
+            error_class or "-",
+            latency_ms,
+            app_id,
+            session_id,
+        )
 
         # 6. AFTER_TOOL_CALL 钩子（parallel 容错分发：语义落表/落盘/记忆信号等）
         after_ctx = HookContext(event=HookEvent.AFTER_TOOL_CALL, session=session_state, turn=turn)
@@ -417,7 +479,9 @@ class ToolExecutor(BaseComponent):
     @staticmethod
     async def _publish_tool_start(
         session_state: RuntimeSessionState,
-        tool_name: str, tool_call_id: str, tool_input: dict,
+        tool_name: str,
+        tool_call_id: str,
+        tool_input: dict,
     ) -> None:
         """工具开始执行事件（前端感知"正在执行什么工具"）。
 
@@ -425,6 +489,7 @@ class ToolExecutor(BaseComponent):
         """
         try:
             from codegenx.ai_service.system_app import get_app
+
             await get_app().message_bus.publish_runtime_event(
                 session_state.publish_context,
                 event_type=AgentEventType.TOOL_EXECUTION_START,
@@ -437,8 +502,10 @@ class ToolExecutor(BaseComponent):
     @staticmethod
     async def _publish_tool_end(
         session_state: RuntimeSessionState,
-        tool_name: str, tool_call_id: str,
-        result: ToolResult, state: AgentState,
+        tool_name: str,
+        tool_call_id: str,
+        result: ToolResult,
+        state: AgentState,
         tool_input: dict | None = None,
     ) -> None:
         """工具执行结束事件（前端感知"工具执行完毕，成功/失败"）。
@@ -446,8 +513,8 @@ class ToolExecutor(BaseComponent):
         SQL 类工具额外携带 sql/row_count/rows_preview，前端据此把工具节点渲染成 SQL 卡片。
         """
         try:
-            from codegenx.ai_service.system_app import get_app
             from codegenx.ai_service.agent.agent_schema import MessageType
+            from codegenx.ai_service.system_app import get_app
 
             extras = getattr(result, "extras", None) or {}
             images = list(extras.get("images") or [])

@@ -12,6 +12,7 @@ from shared.schema.common import CamelBaseModel
 
 class RunCreateResponse(CamelBaseModel):
     """新建任务回执（service 组装，驼峰 key 为既有协议）。"""
+
     run_id: int = Field(alias="runId")
     name: str
     dataset_id: int = Field(alias="datasetId")
@@ -20,12 +21,14 @@ class RunCreateResponse(CamelBaseModel):
 
 class CancelRunResponse(CamelBaseModel):
     """取消任务回执（runId 为字符串，与既有协议一致）。"""
+
     run_id: str = Field(alias="runId")
     status: str
 
 
 class RunInfo(CamelBaseModel):
     """评测运行全字段（eval_runs 行）。"""
+
     id: int
     dataset_id: int
     dataset_version_id: int | None = None
@@ -49,6 +52,7 @@ class RunInfo(CamelBaseModel):
 
 class RunItemInfo(CamelBaseModel):
     """逐题结果 + 题面（list_items 行；JSONB 列为对象）。"""
+
     id: int
     run_id: int
     case_id: int
@@ -81,12 +85,14 @@ class RunItemInfo(CamelBaseModel):
 
 class RunDetailResponse(CamelBaseModel):
     """run 详情：进度 + 指标 + 逐题结果。"""
+
     run: RunInfo
     items: list[RunItemInfo]
 
 
 class RunItemDetailResponse(RunItemInfo):
     """单题详情：逐题结果 + 判定配置 + trace 链路 + 人工标注。"""
+
     sql_query: str = ""
     sql_compare: dict[str, Any] | None = None
     tables_used: list[str] | None = None

@@ -25,6 +25,7 @@ DEFAULT_SQL_TIMEOUT = 30
 @dataclass
 class ExecResult:
     """容器内命令执行的统一结果。"""
+
     exit_code: int
     stdout: str
     stderr: str
@@ -73,7 +74,7 @@ async def docker_exec(
             proc.communicate(),
             timeout=timeout,
         )
-    except asyncio.TimeoutError:
+    except TimeoutError:
         log.error("docker_exec 超时 ({}s)：容器={}, args={}", timeout, container, args)
         return ExecResult(exit_code=-1, stdout="", stderr=f"docker exec 超时 ({timeout}s)")
     except FileNotFoundError:
@@ -135,15 +136,16 @@ async def execute_sql_in_docker(
         f"-P{mysql_port}",
         f"-u{mysql_user}",
         f"-p{mysql_password}",
-        "-N", "-B",            # tab 分隔、无表头
-        "-D", db_name,
-        "-e", sql,
+        "-N",
+        "-B",  # tab 分隔、无表头
+        "-D",
+        db_name,
+        "-e",
+        sql,
     ]
     result = await docker_exec(container, *args, timeout=timeout)
     if not result.success:
-        raise RuntimeError(
-            f"容器内 SQL 执行失败 (exit={result.exit_code}): {result.stderr or result.stdout}"
-        )
+        raise RuntimeError(f"容器内 SQL 执行失败 (exit={result.exit_code}): {result.stderr or result.stdout}")
     return _parse_mysql_table_output(result.stdout)
 
 

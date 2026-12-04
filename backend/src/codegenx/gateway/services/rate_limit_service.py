@@ -1,12 +1,13 @@
 import time
 
 from redis.asyncio import Redis
+
 from codegenx.gateway.core.constants import (
-    RATE_LIMIT_IP_PREFIX,
-    RATE_LIMIT_API_PREFIX,
-    CHAT_USER_RATE_LIMIT_PER_SECOND,
     API_RATE_LIMIT_MAX,
     API_RATE_LIMIT_WINDOW_SECONDS,
+    CHAT_USER_RATE_LIMIT_PER_SECOND,
+    RATE_LIMIT_API_PREFIX,
+    RATE_LIMIT_IP_PREFIX,
 )
 
 
@@ -36,7 +37,9 @@ class RateLimitService:
         key = f"{RATE_LIMIT_IP_PREFIX}{ip}"
         return await self.try_acquire(key, limit, window_seconds)
 
-    async def check_api_rate_limit(self, api_path: str, limit: int = API_RATE_LIMIT_MAX, window_seconds: int = API_RATE_LIMIT_WINDOW_SECONDS) -> bool:
+    async def check_api_rate_limit(
+        self, api_path: str, limit: int = API_RATE_LIMIT_MAX, window_seconds: int = API_RATE_LIMIT_WINDOW_SECONDS
+    ) -> bool:
         key = f"{RATE_LIMIT_API_PREFIX}{api_path}"
         return await self.try_acquire(key, limit, window_seconds)
 
@@ -80,4 +83,3 @@ class RateLimitService:
         result = self.redis.eval(lua_script, 1, key, now, window_start, limit, request_id, expire_time)
         print(result)
         return result == 1
-

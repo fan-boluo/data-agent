@@ -4,6 +4,7 @@
 LLM 可用性实时读取各模型 CircuitBreaker，不落库；
 运行时判定按 fail-close：无法读取手动开关时视为全部不可用。
 """
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -23,11 +24,7 @@ if TYPE_CHECKING:
 def _model_chain(spec: AgentSpec | None) -> list[str]:
     """从规格的类属性 agent_config 取模型链（主模型 + fallback）。"""
     cfg = getattr(spec.cls, "agent_config", None) if spec is not None and spec.cls else None
-    return [
-        str(m).strip()
-        for m in (getattr(cfg, "resolved_model_name_chain", None) or [])
-        if str(m or "").strip()
-    ]
+    return [str(m).strip() for m in (getattr(cfg, "resolved_model_name_chain", None) or []) if str(m or "").strip()]
 
 
 def _llm_availability(chain: list[str]) -> tuple[bool, str, list[AgentModelStateVO]]:
@@ -67,6 +64,7 @@ async def _agent_row_map() -> dict[str, m.Agent]:
 
 
 # ---------------------- 平台智能体管理 ----------------------
+
 
 async def list_agents() -> list[PlatformAgentVO]:
     """平台资源页：注册表规格 + DB 手动开关 + 实时 LLM 可用性（每次进入页面即重算）。"""
@@ -115,6 +113,7 @@ async def update_agent(request: AgentUpdateRequest, operator_id: str | None) -> 
 
 
 # ---------------------- 运行时可用性 ----------------------
+
 
 async def get_unavailable_agent_names() -> dict[str, str]:
     """运行时可用性快照：agent name → 不可用原因；可用的不在结果中。

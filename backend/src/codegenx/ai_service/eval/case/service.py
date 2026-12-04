@@ -34,6 +34,7 @@ from shared.exceptions.throw_utils import ThrowUtils
 
 # ============================================================= 公共 API（跨子包调用）
 
+
 async def require_case(case_id: int) -> CaseDetail:
     """取题目全量，不存在抛 NOT_FOUND（供 review / run 复用）。"""
     row = await case_repo.get_case(case_id)
@@ -48,6 +49,7 @@ async def list_verified_cases(dataset_id: int, limit: int = 0) -> list[m.EvalCas
 
 
 # ============================================================= 题集 JSON 校验
+
 
 def validate_cases(cases: list[dict[str, Any]]) -> list[str]:
     """校验题集 JSON 数组，返回错误信息列表（空列表=通过）。"""
@@ -73,12 +75,18 @@ def load_cases_file(path: str | Path) -> tuple[list[dict[str, Any]], list[str]]:
 
 # ============================================================= 题目管理
 
+
 async def list_dataset_cases(dataset_id: int, query: CaseListRequest) -> CasePageResponse:
     await dataset_service.require_dataset(dataset_id)
     rows, total = await case_repo.list_cases_admin(
-        dataset_id, status=query.status, answer_type=query.answer_type,
-        difficulty=query.difficulty, keyword=query.keyword,
-        page=query.page, size=query.page_size)
+        dataset_id,
+        status=query.status,
+        answer_type=query.answer_type,
+        difficulty=query.difficulty,
+        keyword=query.keyword,
+        page=query.page,
+        size=query.page_size,
+    )
     return CasePageResponse(total=total, items=[CaseListItem.model_validate(r) for r in rows])
 
 
@@ -88,15 +96,25 @@ async def get_case(case_id: int) -> CaseDetail:
 
 async def update_case(case_id: int, payload: CaseUpdateRequest) -> CaseDetail:
     """编辑题目：任何修改置回 draft；sqlQuery 变更时参考结果失效清空。"""
-    if all(value is None for value in (
-        payload.question, payload.difficulty, payload.tables_used,
-        payload.sql_query, payload.text_config,
-    )):
+    if all(
+        value is None
+        for value in (
+            payload.question,
+            payload.difficulty,
+            payload.tables_used,
+            payload.sql_query,
+            payload.text_config,
+        )
+    ):
         ThrowUtils.throw(ErrorCode.PARAMS_ERROR, "无可编辑字段")
     row = await case_repo.update_case(
-        case_id, question=payload.question, difficulty=payload.difficulty,
-        tables_used=payload.tables_used, sql_query=payload.sql_query,
-        text_config=payload.text_config)
+        case_id,
+        question=payload.question,
+        difficulty=payload.difficulty,
+        tables_used=payload.tables_used,
+        sql_query=payload.sql_query,
+        text_config=payload.text_config,
+    )
     if row is None:
         ThrowUtils.throw(ErrorCode.NOT_FOUND_ERROR, "题目不存在")
     return CaseDetail.model_validate(row)
@@ -111,9 +129,14 @@ async def delete_case(case_id: int) -> None:
 
 # ============================================================= 入库编排（API 与 CLI 共用）
 
+
 async def import_cases_json(
-    cases: list[dict[str, Any]], dataset_id: int | None = None, name: str = "",
-    status: str | None = None, description: str = "", default_db: str = "",
+    cases: list[dict[str, Any]],
+    dataset_id: int | None = None,
+    name: str = "",
+    status: str | None = None,
+    description: str = "",
+    default_db: str = "",
 ) -> ImportResultResponse:
     """题集 JSON 导入主流程（API 上传与 CLI import-cases 共用）。
 
@@ -147,27 +170,29 @@ async def import_cases_json(
             continue
         warnings.extend(f"题 {case_id}: {i['msg']}" for i in issues if i["level"] == "warning")
         sql = case.get("sql") or {}
-        prepared.append({
-            "case_code": case_id,
-            "question": case["question"],
-            "answer_type": answer_type,
-            "db_name": db_name,
-            "difficulty": case["difficulty"],
-            "domain": case["domain"],
-            "biz_intention": case["biz_intention"],
-            "category": case.get("category") or [],
-            "knowledge_id": case.get("knowledge_id") or [],
-            "business_tags": case.get("business_tags") or [],
-            "tables_used": case.get("tables_used") or [],
-            "split": str(case.get("split") or "eval"),
-            # 判定字段在此归一，题面字段直接透传
-            "sql_query": sql.get("query", "") if answer_type == "sql" else "",
-            "sql_compare": sql.get("compare") if answer_type == "sql" else None,
-            "efficiency": bool(sql.get("efficiency", False)) if answer_type == "sql" else False,
-            "expected_result": expected,
-            "text_config": case.get("text") if answer_type == "text" else None,
-            "status": "verified" if (status or "").lower() == "verified" else "draft",
-        })
+        prepared.append(
+            {
+                "case_code": case_id,
+                "question": case["question"],
+                "answer_type": answer_type,
+                "db_name": db_name,
+                "difficulty": case["difficulty"],
+                "domain": case["domain"],
+                "biz_intention": case["biz_intention"],
+                "category": case.get("category") or [],
+                "knowledge_id": case.get("knowledge_id") or [],
+                "business_tags": case.get("business_tags") or [],
+                "tables_used": case.get("tables_used") or [],
+                "split": str(case.get("split") or "eval"),
+                # 判定字段在此归一，题面字段直接透传
+                "sql_query": sql.get("query", "") if answer_type == "sql" else "",
+                "sql_compare": sql.get("compare") if answer_type == "sql" else None,
+                "efficiency": bool(sql.get("efficiency", False)) if answer_type == "sql" else False,
+                "expected_result": expected,
+                "text_config": case.get("text") if answer_type == "text" else None,
+                "status": "verified" if (status or "").lower() == "verified" else "draft",
+            }
+        )
 
     if errors:
         return ImportResultResponse(ok=False, warnings=warnings, errors=errors[:50])
@@ -182,8 +207,8 @@ async def import_cases_json(
             n_upd += 1
     total = await case_repo.count_dataset_cases(ds_id)
     return ImportResultResponse(
-        ok=True, dataset_id=int(ds_id), inserted=n_new, updated=n_upd, total=total,
-        warnings=warnings[:50])
+        ok=True, dataset_id=int(ds_id), inserted=n_new, updated=n_upd, total=total, warnings=warnings[:50]
+    )
 
 
 async def reverify_case(case_id: int) -> VerifyResultResponse:
@@ -197,12 +222,10 @@ async def reverify_case(case_id: int) -> VerifyResultResponse:
     if case["answer_type"] == "sql":
         if not case.get("db"):
             return VerifyResultResponse(ok=False, errors=["sql 题缺 db_name，无法执行参考 SQL"])
-        expected, err = await backfill_expected_result(
-            str(case["db"]), case["sql"]["query"])
+        expected, err = await backfill_expected_result(str(case["db"]), case["sql"]["query"])
         if err:
             return VerifyResultResponse(ok=False, errors=[f"题 {case['id']}: {err}"])
-    issues = ingest_check.runtime_checks(
-        case, expected, int(config.eval_config.default_window))
+    issues = ingest_check.runtime_checks(case, expected, int(config.eval_config.default_window))
     errors = [i["msg"] for i in issues if i["level"] == "error"]
     warnings = [i["msg"] for i in issues if i["level"] == "warning"]
     if errors:
@@ -240,8 +263,11 @@ def _case_to_json(case: m.EvalCase) -> dict[str, Any]:
 
 # ============================================================= API 入口
 
+
 async def import_cases(
-    dataset_id: int, cases_json: str, status: str = "",
+    dataset_id: int,
+    cases_json: str,
+    status: str = "",
 ) -> ImportResultResponse:
     """上传题集 JSON 导入：顶层数组，schema 校验 → 回填 → 落库。"""
     await dataset_service.require_dataset(dataset_id)
@@ -267,22 +293,22 @@ async def verify_case(case_id: int) -> VerifyResultResponse:
 
 # ============================================================= 参考结果回填
 
+
 async def backfill_expected_result(
-    db_name: str, sql: str,
+    db_name: str,
+    sql: str,
 ) -> tuple[dict[str, Any] | None, str | None]:
     """执行参考 SQL 回填 expected_result（列名 + 值类型 + 行集）；返回 (结果, 错误)。"""
     max_rows = int(config.eval_config.max_result_rows)
     sql = sql.strip().rstrip(";")
     if not sql:
         return None, "参考 SQL 为空"
-    count, err = await score_service.read_scalar(
-        db_name, f"SELECT count(*) FROM ({sql}) AS t")
+    count, err = await score_service.read_scalar(db_name, f"SELECT count(*) FROM ({sql}) AS t")
     if err:
         return None, f"参考 SQL 执行失败：{err}"
     if int(count or 0) > max_rows:
         return None, f"参考结果 {count} 行超过上限 {max_rows}，请补充过滤条件"
-    rows, err = await score_service.read_rows(
-        db_name, f"SELECT * FROM ({sql}) AS t LIMIT {max_rows}")
+    rows, err = await score_service.read_rows(db_name, f"SELECT * FROM ({sql}) AS t LIMIT {max_rows}")
     if err:
         return None, f"参考 SQL 执行失败：{err}"
     if not rows:

@@ -8,6 +8,7 @@ from shared.schema.common import CamelBaseModel
 
 class DatasetResponse(CamelBaseModel):
     """题集信息；列表接口附带题数统计，单详情/新建/编辑无统计字段。"""
+
     id: int
     name: str
     description: str = ""
@@ -18,6 +19,7 @@ class DatasetResponse(CamelBaseModel):
 
 class DatasetVersionResponse(CamelBaseModel):
     """题集版本信息。"""
+
     id: int
     dataset_id: int
     version_no: int
@@ -29,6 +31,7 @@ class DatasetVersionResponse(CamelBaseModel):
 
 class VersionDiffSummary(CamelBaseModel):
     """版本 diff 统计。"""
+
     added: int = 0
     removed: int = 0
     changed: int = 0
@@ -37,6 +40,7 @@ class VersionDiffSummary(CamelBaseModel):
 
 class VersionDiffResponse(CamelBaseModel):
     """版本 diff：base 为基准版本，target 为目标版本或当前草稿（draft=True）。"""
+
     base: dict[str, Any]
     target: dict[str, Any]
     added: list[dict[str, Any]] = []

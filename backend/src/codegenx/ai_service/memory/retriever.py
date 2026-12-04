@@ -1,4 +1,4 @@
-﻿"""
+"""
 warm 层检索器 —— 语义召回 + 关键词兜底 + 应用层重排（设计方案 v2.1 §5.1/§5.2）。
 
 链路（PostgreSQL + pgvector 单表，召回即带出整行，无需回表）：
@@ -15,21 +15,22 @@ warm 层检索器 —— 语义召回 + 关键词兜底 + 应用层重排（设�
 向量与行同表，不存在「向量库有、库里没有」的幽灵点，因此不再需要回表复检。
 embedding 不可用时向量通道降级为空，关键词通道仍可用（无 embedding 依赖）。
 """
+
 from __future__ import annotations
 
 import asyncio
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
-from shared import log
-from codegenx.ai_service.utils.config import config
-from codegenx.ai_service.memory import metrics
-from codegenx.ai_service.memory.models import MemoryEntry, estimate_text_tokens, half_life_of
 from codegenx.ai_service.llm.embedding import get_embedding_client
+from codegenx.ai_service.memory import metrics
 from codegenx.ai_service.memory.memory_store import (
     search_by_vector,
     search_summary_keyword,
 )
+from codegenx.ai_service.memory.models import MemoryEntry, estimate_text_tokens, half_life_of
+from codegenx.ai_service.utils.config import config
+from shared import log
 
 KEYWORD_QUERY_MAX_CHARS = 64  # 关键词兜底通道的查询截断长度
 _IDENTIFIER_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_./-]{3,}")
@@ -51,7 +52,7 @@ def _time_decay(entry: MemoryEntry, now: datetime) -> float:
     if ref is None:
         return 0.0
     if ref.tzinfo is None:
-        ref = ref.replace(tzinfo=timezone.utc)
+        ref = ref.replace(tzinfo=UTC)
     age_days = max(0.0, (now - ref).total_seconds() / 86400.0)
     return 0.5 ** (age_days / max(1, half_life_of(entry.memory_type)))
 
@@ -68,7 +69,7 @@ def build_keyword_query(query: str) -> str:
 def rerank(candidates: list[tuple[MemoryEntry, float]]) -> list[tuple[MemoryEntry, float]]:
     """三因子重排：0.7×sim_norm + 0.2×decay + 0.1×type_weight（§5.2）。"""
     cfg = config.memory.search
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     scored: list[tuple[float, MemoryEntry]] = []
     for entry, semantic in candidates:
         sim_norm = max(0.0, min(1.0, (semantic + 1) / 2))
@@ -118,8 +119,10 @@ async def search_warm(app_id: str, user_id: str, query: str) -> list[MemoryEntry
             return []
         try:
             return await search_summary_keyword(
-                app_id=app_id, user_id=user_id,
-                keyword=keyword_query, limit=cfg.keyword_top_k,
+                app_id=app_id,
+                user_id=user_id,
+                keyword=keyword_query,
+                limit=cfg.keyword_top_k,
             )
         except Exception as exc:  # noqa: BLE001 — 降级为空
             log.error("warm 关键词通道失败:{}", exc)
@@ -128,9 +131,7 @@ async def search_warm(app_id: str, user_id: str, query: str) -> list[MemoryEntry
     vector_hits, keyword_hits = await asyncio.gather(_vector_channel(), _keyword_channel())
 
     # ── 合并去重（向量分优先；关键词命中给保底分参与重排）────────────────────
-    merged: dict[int, tuple[MemoryEntry, float]] = {
-        e.id: (e, _KEYWORD_FALLBACK_SCORE) for e, _ in keyword_hits
-    }
+    merged: dict[int, tuple[MemoryEntry, float]] = {e.id: (e, _KEYWORD_FALLBACK_SCORE) for e, _ in keyword_hits}
     for entry, score in vector_hits:
         merged[entry.id] = (entry, score)
     if not merged:
@@ -152,6 +153,7 @@ async def search_warm(app_id: str, user_id: str, query: str) -> list[MemoryEntry
     # ── 命中登记（P1-7：Redis Hash 聚合，scheduler 每 5 分钟批量刷回）────────────
     if selected:
         from codegenx.ai_service.memory.hit_buffer import record_hits
+
         await record_hits(app_id, user_id, [e.memory_id for e in selected])
 
     return selected
@@ -211,16 +213,17 @@ async def debug_recall(app_id: str, user_id: str, query: str) -> dict:
     if keyword_query:
         try:
             keyword_hits = await search_summary_keyword(
-                app_id=app_id, user_id=user_id, keyword=keyword_query, limit=cfg.keyword_top_k,
+                app_id=app_id,
+                user_id=user_id,
+                keyword=keyword_query,
+                limit=cfg.keyword_top_k,
             )
         except Exception as exc:  # noqa: BLE001
             trace["keyword_error"] = f"{type(exc).__name__}: {exc}"
     trace["keyword_hits"] = [e.memory_id for e, _ in keyword_hits]
 
     # ── 合并去重（同表召回，无需回表复检）──────────────────────────────────────
-    merged: dict[int, tuple[MemoryEntry, float]] = {
-        e.id: (e, _KEYWORD_FALLBACK_SCORE) for e, _ in keyword_hits
-    }
+    merged: dict[int, tuple[MemoryEntry, float]] = {e.id: (e, _KEYWORD_FALLBACK_SCORE) for e, _ in keyword_hits}
     source_of: dict[int, str] = {e.id: "keyword" for e, _ in keyword_hits}
     for entry, score in vector_hits:
         merged[entry.id] = (entry, score)
@@ -231,7 +234,7 @@ async def debug_recall(app_id: str, user_id: str, query: str) -> dict:
 
     # ── 逐因子明细 + token 窗口（与 search_warm 同一算法） ─────────────────────
     ranked = rerank(list(merged.values()))
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     budget = cfg.warm_token_budget
     used = 0
     candidates: list[dict] = []
@@ -243,20 +246,22 @@ async def debug_recall(app_id: str, user_id: str, query: str) -> dict:
         fits = used + cost <= budget
         if fits:
             used += cost
-        candidates.append({
-            "memory_id": entry.memory_id,
-            "agent_memory_id": entry.id,
-            "memory_type": entry.memory_type,
-            "summary": entry.summary[:80],
-            "channel": source_of.get(entry.id, "vector"),
-            "semantic_raw": round(semantic_in, 4),
-            "sim_norm": round(sim_norm, 4),
-            "decay": round(decay, 4),
-            "type_weight": entry.type_weight,
-            "final_score": round(final, 4),
-            "token_cost": cost,
-            "selected": fits,
-        })
+        candidates.append(
+            {
+                "memory_id": entry.memory_id,
+                "agent_memory_id": entry.id,
+                "memory_type": entry.memory_type,
+                "summary": entry.summary[:80],
+                "channel": source_of.get(entry.id, "vector"),
+                "semantic_raw": round(semantic_in, 4),
+                "sim_norm": round(sim_norm, 4),
+                "decay": round(decay, 4),
+                "type_weight": entry.type_weight,
+                "final_score": round(final, 4),
+                "token_cost": cost,
+                "selected": fits,
+            }
+        )
     trace["candidates"] = candidates
     trace["used_tokens"] = used
     return trace

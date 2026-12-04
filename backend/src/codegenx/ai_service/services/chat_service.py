@@ -1,28 +1,30 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import asyncio
-from functools import lru_cache
-
-from codegenx.ai_service.agent.auto_plan_manager import AutoPlanManager
+from collections.abc import AsyncGenerator
 from contextlib import suppress
 from datetime import datetime
-from typing import Any, AsyncGenerator
-from codegenx.ai_service.agent.agent_schema import  AgentEvent,AgentState,AgentEventType
+from typing import Any
+
+from codegenx.ai_service.agent.agent_schema import AgentEvent, AgentEventType, AgentState
+from codegenx.ai_service.agent.auto_plan_manager import AutoPlanManager
 from codegenx.ai_service.agent.runtime_schema import (
-    RuntimeSessionState, ActivateTurn,
+    ActivateTurn,
+    RuntimeSessionState,
 )
 from codegenx.ai_service.component import BaseComponent, ComponentType
 from codegenx.ai_service.hook import HookContext, HookEvent, hook_manager
+from codegenx.ai_service.schema.ai_schema import UserAIRequest
 from codegenx.ai_service.system_app import get_app
 from codegenx.ai_service.trace import session_end as trace_session_end
 from codegenx.ai_service.trace import session_start as trace_session_start
 from shared import log
-from codegenx.ai_service.schema.ai_schema import UserAIRequest
 
 
 class ChatService(BaseComponent):
     name = ComponentType.CHAT_SERVICE
     """薄壳：生命周期与引擎访问全部委托 SystemApp 全局容器（docs/SystemApp架构设计.md §3.3）。"""
+
     def __init__(
         self,
         system_app=None,
@@ -38,7 +40,6 @@ class ChatService(BaseComponent):
         self._dispatcher_task: asyncio.Task | None = None
         self._shutdown_event = asyncio.Event()
 
-
     def init_app(self, system_app) -> None:
         self.system_app = system_app
 
@@ -52,9 +53,7 @@ class ChatService(BaseComponent):
         if self._dispatcher_task is not None and not self._dispatcher_task.done():
             return
         self._shutdown_event.clear()
-        self._dispatcher_task = asyncio.create_task(
-            self._dispatch_loop(), name="agent-runtime-dispatcher"
-        )
+        self._dispatcher_task = asyncio.create_task(self._dispatch_loop(), name="agent-runtime-dispatcher")
         log.info("启动完成 dispatch_loop,等待消息。。。")
 
     async def async_before_stop(self) -> None:
@@ -67,10 +66,8 @@ class ChatService(BaseComponent):
                     await self._dispatcher_task
                 self._dispatcher_task = None
 
-    async def stream_message(
-            self, request: UserAIRequest
-    ) -> AsyncGenerator[str, None]:
-        """ 一次请求的消息收发 """
+    async def stream_message(self, request: UserAIRequest) -> AsyncGenerator[str, None]:
+        """一次请求的消息收发"""
         await self.async_before_start()
         request_id = request.request_id
         # 针对改请求生成一个queue
@@ -84,24 +81,25 @@ class ChatService(BaseComponent):
                     continue
                 log.info("stream message {}", event.model_dump_json())
                 yield event.model_dump_json() + "\n"
-                if event.event_type in {AgentEventType.REQUEST_COMPLETED, AgentEventType.REQUEST_STOPPED, AgentEventType.ERROR}:
-                    await self._wait_for_request_cleanup(
-                        str(request.session_id or ""), request_id
-                    )
+                if event.event_type in {
+                    AgentEventType.REQUEST_COMPLETED,
+                    AgentEventType.REQUEST_STOPPED,
+                    AgentEventType.ERROR,
+                }:
+                    await self._wait_for_request_cleanup(str(request.session_id or ""), request_id)
                     break
         finally:
             self.message_bus.unsubscribe_request(request_id, subscriber)
 
-
     async def stop_request(
-            self,
-            *,
-            app_id: str = "",
-            user_id: str = "",
-            session_id: str,
-            trace_id: str = "",
-            request_id: str,
-            reason: str = "user-stop",
+        self,
+        *,
+        app_id: str = "",
+        user_id: str = "",
+        session_id: str,
+        trace_id: str = "",
+        request_id: str,
+        reason: str = "user-stop",
     ) -> dict[str, Any]:
         """停止单个请求：活跃请求经 stop_signal 优雅停止，待处理请求从队列丢弃。
 
@@ -109,9 +107,7 @@ class ChatService(BaseComponent):
         为「未进入 runtime 的待处理请求」补发 REQUEST_STOPPED 事件——活跃请求的停止事件
         由 runtime 捕获 TurnStoppedError/CancelledError 时自行发布（runtime.py）。
         """
-        result = await self.session_pool.stop_request(
-            session_id, request_id, reason=reason
-        )
+        result = await self.session_pool.stop_request(session_id, request_id, reason=reason)
         if result is None:
             log.info("stop_request 未命中活跃会话 sessionId={} requestId={}", session_id, request_id)
             return {
@@ -140,8 +136,10 @@ class ChatService(BaseComponent):
         stopped_ids = result["stopped_request_ids"]
         log.info(
             "stop_request 完成 sessionId={} stopped={} dropped={} traceId={}",
-            session_id, stopped_ids,
-            [str(getattr(r, "request_id", "") or "") for r in result["dropped_requests"]], trace_id,
+            session_id,
+            stopped_ids,
+            [str(getattr(r, "request_id", "") or "") for r in result["dropped_requests"]],
+            trace_id,
         )
         return {
             "accepted": bool(stopped_ids or result["dropped_requests"]),
@@ -154,10 +152,10 @@ class ChatService(BaseComponent):
         }
 
     async def stop_session(
-            self,
-            *,
-            session_id: str,
-            reason: str = "user-stop",
+        self,
+        *,
+        session_id: str,
+        reason: str = "user-stop",
     ) -> dict[str, Any]:
         """停止会话所有任务并关闭会话。
 
@@ -165,9 +163,7 @@ class ChatService(BaseComponent):
         关闭并移除会话）。多 agent 场景下，同一请求内嵌套 agent 共享 session 级 stop_signal，
         随活跃请求一并停止；活跃请求的停止事件由 runtime 自行发布，待处理请求由此处补发。
         """
-        result = await self.session_pool.stop_session(
-            session_id, reason=reason
-        )
+        result = await self.session_pool.stop_session(session_id, reason=reason)
         if result is None:
             log.info("stop_session 未命中活跃会话 sessionId={}", session_id)
             return {
@@ -197,7 +193,8 @@ class ChatService(BaseComponent):
         stopped_ids = result["stopped_request_ids"]
         log.info(
             "stop_session 完成 sessionId={} stopped={} dropped={} closed={}",
-            session_id, stopped_ids,
+            session_id,
+            stopped_ids,
             [str(getattr(r, "request_id", "") or "") for r in result["dropped_requests"]],
             result["closed"],
         )
@@ -211,7 +208,6 @@ class ChatService(BaseComponent):
             "activeTurnIds": result["active_step_ids"],
             "closed": result["closed"],
         }
-
 
     # ------------------------------------------------------------------ dispatch loop
 
@@ -246,6 +242,7 @@ class ChatService(BaseComponent):
             user_dict = {"role": "user", "content": request.message}
             try:
                 from codegenx.ai_service.chat_message import get_chat_message_store
+
                 await get_chat_message_store().append_message(
                     request.user_id, str(request.app_id), request.session_id, user_dict
                 )
@@ -267,15 +264,17 @@ class ChatService(BaseComponent):
             return
         from codegenx.ai_service.system_app import get_app
 
-        snapshot = await get_app().session_io.get_turn_chat_message_snapshot(
-            user_id=session_state.user_id,
-            app_id=session_state.app_id,
-            session_id=session_state.session_id,
-        ) or []
+        snapshot = (
+            await get_app().session_io.get_turn_chat_message_snapshot(
+                user_id=session_state.user_id,
+                app_id=session_state.app_id,
+                session_id=session_state.session_id,
+            )
+            or []
+        )
         if snapshot:
             cm.chat_messages = snapshot
-            log.info("session {} 已从快照恢复（{} 条消息）",
-                     session_state.session_id, len(cm.chat_messages))
+            log.info("session {} 已从快照恢复（{} 条消息）", session_state.session_id, len(cm.chat_messages))
 
     async def _wait_for_request_cleanup(self, session_id: str, request_id: str) -> None:
         """Wait for request cleanup using event notification (avoids busy-wait polling)."""
@@ -285,19 +284,15 @@ class ChatService(BaseComponent):
         if request_id not in session_state.active_tasks:
             return
         while True:
-            try:
+            with suppress(TimeoutError):
                 await asyncio.wait_for(session_state.close_signal.wait(), timeout=5.0)
-            except asyncio.TimeoutError:
-                pass
             # Re-read session_state in case pool replaced it
             session_state = await self.session_pool.get(session_id)
             if session_state is None or request_id not in session_state.active_tasks:
                 return
             session_state.close_signal.clear()
 
-    async def _enqueue_session_request(
-            self, session_state: RuntimeSessionState, request: UserAIRequest
-    ) -> None:
+    async def _enqueue_session_request(self, session_state: RuntimeSessionState, request: UserAIRequest) -> None:
         """Add request to session pending list and trigger processing."""
         async with session_state.request_lock:
             session_state.pending_requests.append(request)
@@ -313,7 +308,7 @@ class ChatService(BaseComponent):
     # ------------------------------------------------------------------ session worker
 
     async def _process_session_requests(self, session_state: RuntimeSessionState) -> None:
-        """  携程"""
+        """携程"""
         session_state.state = AgentState.RUNNING
         # Ensure worker_task references the running task and mark processing
         session_state.worker_task = asyncio.current_task()
@@ -346,7 +341,9 @@ class ChatService(BaseComponent):
                 except Exception as exc:
                     log.opt(exception=True).error("Unhandled error in request {}: {}", session_state.request_id, exc)
                     await self.message_bus.publish_runtime_event(
-                        session_state.publish_context, event_type=AgentEventType.ERROR, data=str(exc),
+                        session_state.publish_context,
+                        event_type=AgentEventType.ERROR,
+                        data=str(exc),
                         state=AgentState.FAILED,
                     )
                 finally:
@@ -356,7 +353,7 @@ class ChatService(BaseComponent):
                         session_state.stop_reason = ""
                         session_state.close_signal.set()  # 通知 _wait_for_request_cleanup
                     session_state.touch()
-                    log.info("{} finished",request.request_id)
+                    log.info("{} finished", request.request_id)
         finally:
             async with session_state.request_lock:
                 # Only clear processing/worker_task if this is the task that set them.
@@ -366,9 +363,7 @@ class ChatService(BaseComponent):
                     session_state.worker_task = None
                 log.info("{},worker 空闲退出（会话与历史保留在池中）", session_state.session_id)
 
-    async def _close_session_state(
-            self, session_state: RuntimeSessionState, *, end_reason: str
-    ) -> None:
+    async def _close_session_state(self, session_state: RuntimeSessionState, *, end_reason: str) -> None:
         """Close session and cleanup resources (pool handles removal)."""
         if session_state.closed:
             return
@@ -397,21 +392,18 @@ class ChatService(BaseComponent):
         # Pool will automatically remove closed sessions during cleanup
         log.info("Session {} closed: end_reason={}", session_state.session_id, end_reason)
 
-
-# ------------------------------------------------------------------ monitoring
+    # ------------------------------------------------------------------ monitoring
 
     async def get_runtime_stats(self) -> dict[str, Any]:
         """Get runtime statistics for monitoring and debugging."""
         pool_stats = self.session_pool.stats()
         return {
             "session_pool": pool_stats,
-            "dispatcher_active": self._dispatcher_task is not None
-            and not self._dispatcher_task.done(),
+            "dispatcher_active": self._dispatcher_task is not None and not self._dispatcher_task.done(),
         }
+
 
 def initialize_chat_service(system_app) -> ChatService:
     """注册全局对话引擎组件（system_app.initialize_components 调用；
     实际启动/停止在 async_before_start / async_before_stop 钩子中）。"""
     return system_app.register(ChatService)
-
-

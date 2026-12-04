@@ -1,4 +1,5 @@
 """监控查询用例：状态派生、会话池合并与 VO 组装。"""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -67,10 +68,7 @@ class MonitorService:
             ThrowUtils.throw(ErrorCode.NOT_FOUND_ERROR, "session not found")
         stat = self._stats_by_session(stat_rows).get(normalized, {})
         user_inputs = self._match_user_inputs(turn_rows, message_rows)
-        return [
-            self._map_turn_row(row, stat, user_inputs.get(row["trace_id"], ""))
-            for row in turn_rows
-        ]
+        return [self._map_turn_row(row, stat, user_inputs.get(row["trace_id"], "")) for row in turn_rows]
 
     async def get_turn_spans(self, session_id: str, turn_id: str) -> TurnSpanTree:
         trace, spans = await self._repository.get_turn_spans_data(session_id, turn_id)
@@ -79,18 +77,22 @@ class MonitorService:
         started_at = trace["started_at"]
         nodes = [
             TurnSpanNode(
-                span_id=span["span_id"], parentSpanId=span["parent_span_id"] or "",
-                opType=span["op_type"] or "", name=span["name"] or "",
-                seq=int(span["seq"] or 0), status=span["status"] or "ok", error=span["error"],
+                span_id=span["span_id"],
+                parentSpanId=span["parent_span_id"] or "",
+                opType=span["op_type"] or "",
+                name=span["name"] or "",
+                seq=int(span["seq"] or 0),
+                status=span["status"] or "ok",
+                error=span["error"],
                 durationMs=float(span["duration_ms"] or 0),
-                offsetMs=round((span["started_at"] - started_at).total_seconds() * 1000, 1)
-                if started_at else 0.0,
+                offsetMs=round((span["started_at"] - started_at).total_seconds() * 1000, 1) if started_at else 0.0,
             )
             for span in spans
         ]
         return TurnSpanTree(
             totalDurationMs=float(trace["duration_ms"] or 0),
-            spanCount=len(nodes), spans=nodes,
+            spanCount=len(nodes),
+            spans=nodes,
         )
 
     async def get_tool_daily_stats(self, days: int = 7) -> MonitorToolDailyStats:
@@ -98,11 +100,16 @@ class MonitorService:
         dates, rows = await self._repository.get_tool_daily_stats(days)
         return MonitorToolDailyStats(
             dates=dates,
-            records=[MonitorToolDailyStat(
-                tool_name=row["tool_name"] or "unknown", date=row["day"],
-                total=int(row["total"] or 0), success=int(row["success_count"] or 0),
-                failure=int(row["failure_count"] or 0),
-            ) for row in rows],
+            records=[
+                MonitorToolDailyStat(
+                    tool_name=row["tool_name"] or "unknown",
+                    date=row["day"],
+                    total=int(row["total"] or 0),
+                    success=int(row["success_count"] or 0),
+                    failure=int(row["failure_count"] or 0),
+                )
+                for row in rows
+            ],
         )
 
     async def get_llm_daily_stats(self, days: int = 7) -> MonitorLlmDailyStats:
@@ -110,11 +117,16 @@ class MonitorService:
         dates, rows = await self._repository.get_llm_daily_stats(days)
         return MonitorLlmDailyStats(
             dates=dates,
-            records=[MonitorLlmDailyStat(
-                model_name=row["model_name"] or "unknown", date=row["day"],
-                total=int(row["total"] or 0), success=int(row["success_count"] or 0),
-                failure=int(row["failure_count"] or 0),
-            ) for row in rows],
+            records=[
+                MonitorLlmDailyStat(
+                    model_name=row["model_name"] or "unknown",
+                    date=row["day"],
+                    total=int(row["total"] or 0),
+                    success=int(row["success_count"] or 0),
+                    failure=int(row["failure_count"] or 0),
+                )
+                for row in rows
+            ],
         )
 
     async def get_session_pool(self) -> MonitorPoolStatsVO:
@@ -131,16 +143,24 @@ class MonitorService:
         """合并池内会话与历史 trace，按状态和活跃时间排序后分页。"""
         _, pool_sessions = await self._snapshot_pool()
         pool_map = {item.session_id: item for item in pool_sessions}
-        history = await self.list_sessions(MonitorSessionQueryRequest(
-            page_num=1, page_size=2000, app_id=query.app_id,
-            user_id=query.user_id, session_id=query.session_id,
-        ))
+        history = await self.list_sessions(
+            MonitorSessionQueryRequest(
+                page_num=1,
+                page_size=2000,
+                app_id=query.app_id,
+                user_id=query.user_id,
+                session_id=query.session_id,
+            )
+        )
         merged: dict[str, MonitorSessionListItemVO] = {}
         for record in history.records:
             pool = pool_map.get(record.session_id)
             merged[record.session_id] = MonitorSessionListItemVO(
-                session_id=record.session_id, app_id=record.app_id, user_id=record.user_id,
-                status=pool.status if pool is not None else "closed", inPool=pool is not None,
+                session_id=record.session_id,
+                app_id=record.app_id,
+                user_id=record.user_id,
+                status=pool.status if pool is not None else "closed",
+                inPool=pool is not None,
                 totalTurns=record.total_turns,
                 lastActivityAt=(pool.last_activity_at if pool else None)
                 or (record.updated_at.isoformat() if record.updated_at else None),
@@ -150,9 +170,15 @@ class MonitorService:
         for session_id, pool in pool_map.items():
             if session_id not in merged:
                 merged[session_id] = MonitorSessionListItemVO(
-                    session_id=session_id, app_id=pool.app_id, user_id=pool.user_id, status=pool.status,
-                    inPool=True, totalTurns=0, lastActivityAt=pool.last_activity_at,
-                    idleSeconds=pool.idle_seconds, pendingRequests=pool.pending_requests,
+                    session_id=session_id,
+                    app_id=pool.app_id,
+                    user_id=pool.user_id,
+                    status=pool.status,
+                    inPool=True,
+                    totalTurns=0,
+                    lastActivityAt=pool.last_activity_at,
+                    idleSeconds=pool.idle_seconds,
+                    pendingRequests=pool.pending_requests,
                 )
         rows = list(merged.values())
         if query.app_id:
@@ -170,8 +196,11 @@ class MonitorService:
         total = len(rows)
         start = page_offset(page_num, page_size)
         return MonitorSessionListVO(
-            records=rows[start:start + page_size], page_number=page_num, page_size=page_size,
-            total_page=(total + page_size - 1) // page_size, total_row=total,
+            records=rows[start : start + page_size],
+            page_number=page_num,
+            page_size=page_size,
+            total_page=(total + page_size - 1) // page_size,
+            total_row=total,
         )
 
     @staticmethod
@@ -210,23 +239,27 @@ class MonitorService:
         status = "running" if row["is_running"] else ("success" if row["all_success"] else "error")
         return MonitorSessionSummary(
             session_id=row["session_id"],
-            app_id=str(row["app_id"] or "main"), user_id=str(row["user_id"] or ""),
-            status=status, totalTurns=int(row["total_turns"] or 0),
-            totalToolCalls=int(stat.get("tool_calls", 0)), totalErrors=int(stat.get("tool_errors", 0)),
+            app_id=str(row["app_id"] or "main"),
+            user_id=str(row["user_id"] or ""),
+            status=status,
+            totalTurns=int(row["total_turns"] or 0),
+            totalToolCalls=int(stat.get("tool_calls", 0)),
+            totalErrors=int(stat.get("tool_errors", 0)),
             avgLlmLatencyMs=float(stat.get("llm_latency", 0.0)),
             startedAt=row["started_at"],
-            durationMs=int((row["updated_at"] - row["started_at"]).total_seconds() * 1000)
-            if row["started_at"] else 0,
+            durationMs=int((row["updated_at"] - row["started_at"]).total_seconds() * 1000) if row["started_at"] else 0,
             updatedAt=row["updated_at"],
         )
 
     @staticmethod
     def _match_user_inputs(
-        turns: list[asyncpg.Record], messages: list[asyncpg.Record],
+        turns: list[asyncpg.Record],
+        messages: list[asyncpg.Record],
     ) -> dict[str, str]:
         ordered_turns = sorted((turn for turn in turns if turn["started_at"]), key=lambda row: row["started_at"])
         ordered_messages = sorted(
-            (message for message in messages if message["created_at"]), key=lambda row: row["created_at"],
+            (message for message in messages if message["created_at"]),
+            key=lambda row: row["created_at"],
         )
         result: dict[str, str] = {}
         index = 0
@@ -241,11 +274,15 @@ class MonitorService:
     @staticmethod
     def _map_turn_row(row: asyncpg.Record, stat: dict[str, Any], user_input: str = "") -> MonitorTurnSummary:
         return MonitorTurnSummary(
-            trace_id=row["trace_id"], turn_id=row["turn_id"] or "",
-            turnNumber=int(row["turn_number"] or 0), status=row["status"] or "running",
+            trace_id=row["trace_id"],
+            turn_id=row["turn_id"] or "",
+            turnNumber=int(row["turn_number"] or 0),
+            status=row["status"] or "running",
             llmLatencyMs=int(stat.get("llm_latency", 0.0)),
-            errorCount=int(stat.get("tool_errors", 0)), userInput=user_input,
-            startedAt=row["started_at"], durationMs=int(row["duration_ms"] or 0),
+            errorCount=int(stat.get("tool_errors", 0)),
+            userInput=user_input,
+            startedAt=row["started_at"],
+            durationMs=int(row["duration_ms"] or 0),
         )
 
 

@@ -85,22 +85,27 @@ description: "生成机器学习建模代码，支持分类、回归、聚类、
 ### 模型保存
 ```python
 import joblib
-joblib.dump(best_model, 'model.pkl')
+
+joblib.dump(best_model, "model.pkl")
 ```
 
 ### 超参调优
 - 优先推荐 Optuna（比 GridSearch 快 10 倍+）：
 ```python
 import optuna
+
+
 def objective(trial):
     params = {
-        'n_estimators': trial.suggest_int('n_estimators', 100, 1000),
-        'max_depth': trial.suggest_int('max_depth', 3, 15),
-        'learning_rate': trial.suggest_float('learning_rate', 0.01, 0.3, log=True),
+        "n_estimators": trial.suggest_int("n_estimators", 100, 1000),
+        "max_depth": trial.suggest_int("max_depth", 3, 15),
+        "learning_rate": trial.suggest_float("learning_rate", 0.01, 0.3, log=True),
     }
     model = XGBClassifier(**params)
-    return cross_val_score(model, X_train, y_train, cv=5, scoring='f1').mean()
-study = optuna.create_study(direction='maximize')
+    return cross_val_score(model, X_train, y_train, cv=5, scoring="f1").mean()
+
+
+study = optuna.create_study(direction="maximize")
 study.optimize(objective, n_trials=50)
 ```
 

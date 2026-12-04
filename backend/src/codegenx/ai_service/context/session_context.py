@@ -6,22 +6,24 @@ SessionSummaryService/CompactionEngine/ContextAssembler/SkillLoader）全部服�
 经 get_app() 的全局服务委托完成；压缩熔断器由 CompactionService 服务级持有，
 会话不绑定。
 """
-from dataclasses import field, dataclass
-from typing import Any, Dict, AsyncGenerator
+
 import asyncio
-from codegenx.ai_service.agent.agent_schema import AgentEvent, AgentState, AgentEventType
-from codegenx.ai_service.context.common_context import CommonContext
-from codegenx.ai_service.compact import microcompact_messages, estimate_tokens
+from collections.abc import AsyncGenerator
+from dataclasses import dataclass, field
+from typing import Any
+
+from codegenx.ai_service.compact import estimate_tokens
 from codegenx.ai_service.compact.large_output import persist_large_output
+from codegenx.ai_service.context.common_context import CommonContext
 from codegenx.ai_service.tools.base import ToolResult
 from codegenx.ai_service.trace import start_span
-from codegenx.ai_service.utils.context_utils import rough_tokens, ensure_app_workdir
+from codegenx.ai_service.utils.context_utils import ensure_app_workdir, rough_tokens
 from shared import log
 
 # ── 会话摘要阈值（原 SessionSummaryService 模块常量，属会话级判定，随谓词下沉）────
-MIN_TOKENS_TO_INIT = 6000           # 上下文达到该规模后开始跟踪
-MIN_TOKENS_BETWEEN_UPDATES = 150    # 新增 token 超过该值才允许再次提取
-MIN_MESSAGES_BETWEEN_UPDATES = 4    # 或新增内存消息（index 增量）超过该值
+MIN_TOKENS_TO_INIT = 6000  # 上下文达到该规模后开始跟踪
+MIN_TOKENS_BETWEEN_UPDATES = 150  # 新增 token 超过该值才允许再次提取
+MIN_MESSAGES_BETWEEN_UPDATES = 4  # 或新增内存消息（index 增量）超过该值
 
 
 class SummaryState:
@@ -73,11 +75,12 @@ class SummaryState:
 
 
 class SessionMetadata:
-    safety_path:list[str]
+    safety_path: list[str]
     metadata: dict[str, Any]
 
-    def set_safety_path(self, user_id:str,app_id:str) -> None:
+    def set_safety_path(self, user_id: str, app_id: str) -> None:
         self.safety_path = [str(ensure_app_workdir(user_id, app_id))]
+
 
 @dataclass
 class SessionContext(CommonContext):
@@ -109,10 +112,10 @@ class SessionContext(CommonContext):
         self.metadata.set_safety_path(self.user_id, self.app_id)
         log.info("{} SessionContext 启动完毕", self.session_id)
 
-# ----------------------------------------------------------------------
-# chat_message 初始化
-# ----------------------------------------------------------------------
-    def init_chat_messages(self,user_msg:str) -> None:
+    # ----------------------------------------------------------------------
+    # chat_message 初始化
+    # ----------------------------------------------------------------------
+    def init_chat_messages(self, user_msg: str) -> None:
         """turn 初始组装聊天上下文。
 
         chat_messages 来自 turn 结束后的快照（或上轮内存列表），request 一进入即装载。
@@ -141,7 +144,9 @@ class SessionContext(CommonContext):
 
         log.debug(
             "{} init_chat_messages: {} 条，水位 {}",
-            self.session_id, len(self.chat_messages), self.summary_state.extract_msg_idx,
+            self.session_id,
+            len(self.chat_messages),
+            self.summary_state.extract_msg_idx,
         )
 
     def _restore_summary_state(self) -> None:
@@ -151,8 +156,11 @@ class SessionContext(CommonContext):
         init_chat_messages 顺序约束）；水位超列表由截断处 min() 兜底。
         """
         from codegenx.ai_service.system_app import get_app
+
         state_data = get_app().summary.load_state(
-            user_id=self.user_id, app_id=self.app_id, session_id=self.session_id,
+            user_id=self.user_id,
+            app_id=self.app_id,
+            session_id=self.session_id,
         )
         if state_data is None:
             return
@@ -168,9 +176,12 @@ class SessionContext(CommonContext):
         保留原文全量重摘，宁可冗余不可丢内容；水位归 0 后全量空间继续有效。
         """
         from codegenx.ai_service.system_app import get_app
+
         app = get_app()
         summary = app.summary.load(
-            user_id=self.user_id, app_id=self.app_id, session_id=self.session_id,
+            user_id=self.user_id,
+            app_id=self.app_id,
+            session_id=self.session_id,
         )
         if not summary:
             self.summary_state.extract_msg_idx = 0
@@ -182,10 +193,12 @@ class SessionContext(CommonContext):
         # 水位覆盖至末条（wm >= len）时截空，仅留合成对
         watermark = self.summary_state.extract_msg_idx
         if watermark > 0:
-            self.chat_messages = self.chat_messages[min(watermark, len(self.chat_messages)):]
+            self.chat_messages = self.chat_messages[min(watermark, len(self.chat_messages)) :]
             log.debug(
                 "{} 摘要注入：按水位 {} 截掉已覆盖前缀，剩余 {} 条",
-                self.session_id, watermark, len(self.chat_messages),
+                self.session_id,
+                watermark,
+                len(self.chat_messages),
             )
 
         user_msg, assistant_msg = app.summary.build_summary_injection_pair(summary)
@@ -197,13 +210,17 @@ class SessionContext(CommonContext):
         self.summary_state.tokens_at_last_extract = estimate_tokens(self.chat_messages)
         app.summary.save_state(
             self.summary_state,
-            user_id=self.user_id, app_id=self.app_id, session_id=self.session_id,
+            user_id=self.user_id,
+            app_id=self.app_id,
+            session_id=self.session_id,
         )
         app.summary.clear(user_id=self.user_id, app_id=self.app_id, session_id=self.session_id)
 
         log.info(
             "{} 注入 SUMMARY.md 合成对（截 {} 条已覆盖前缀 → {} 条）",
-            self.session_id, watermark, len(self.chat_messages),
+            self.session_id,
+            watermark,
+            len(self.chat_messages),
         )
 
     def get_task_bord(self, request_id: str = "") -> str:
@@ -213,6 +230,7 @@ class SessionContext(CommonContext):
         渲染由无状态服务完成。
         """
         from codegenx.ai_service.system_app import get_app
+
         tasks = getattr(get_app(), "tasks", None)
         if tasks is None:
             return ""
@@ -224,34 +242,35 @@ class SessionContext(CommonContext):
         """预算层统一入口：会话看板渲染（与 get_task_bord 同源）。"""
         return self.get_task_bord(request_id)
 
-    def add_user_message(self,message):
-        if isinstance(message,dict):
+    def add_user_message(self, message):
+        if isinstance(message, dict):
             self.chat_messages.append(message)
-        if isinstance(message,str):
-            self.chat_messages.append({"role":"user","content":message})
-
+        if isinstance(message, str):
+            self.chat_messages.append({"role": "user", "content": message})
 
     def add_assistant_message(self, message):
-        if isinstance(message,dict):
+        if isinstance(message, dict):
             self.chat_messages.append(message)
-        if isinstance(message,str):
+        if isinstance(message, str):
             self.chat_messages.append({"role": "assistant", "content": message})
 
     def add_tool_message(self, message):
-        if isinstance(message,dict):
+        if isinstance(message, dict):
             self.chat_messages.append(message)
-        if isinstance(message,str):
+        if isinstance(message, str):
             self.chat_messages.append({"role": "tool", "content": message})
 
-    async def persist_large_output(self,tool_call:Dict[str, Any], output:ToolResult) -> str:
+    async def persist_large_output(self, tool_call: dict[str, Any], output: ToolResult) -> str:
 
-        data =  output.data or ""
-        log.debug("大的输出持久化：{}",len(data))
-        return persist_large_output(tool_call=tool_call, output=data,user_id=self.user_id,app_id=self.app_id,session_id=self.session_id)
+        data = output.data or ""
+        log.debug("大的输出持久化：{}", len(data))
+        return persist_large_output(
+            tool_call=tool_call, output=data, user_id=self.user_id, app_id=self.app_id, session_id=self.session_id
+        )
 
-# ------------------------------------------------------------------
-# 压缩
-# ------------------------------------------------------------------
+    # ------------------------------------------------------------------
+    # 压缩
+    # ------------------------------------------------------------------
 
     async def compact(self, token_budget: int | None = None) -> AsyncGenerator[dict[str, Any], None]:
         """每个 step 后 / llm 运行中，供 recovery 策略调用：
@@ -287,24 +306,28 @@ class SessionContext(CommonContext):
                 # Path B / 兜底截断：列表被重建但不走 SUMMARY.md，水位回退 0
                 self.summary_state.extract_msg_idx = 0
             # PathA 已经被使用了，SUMMARY.md 内容已融进合成对 → 清理旧文件，避免下次 compact 套娃
-            # PathB 已经是新的chat_message了，不管有没有摘要已经对不上了，清理旧文件 
+            # PathB 已经是新的chat_message了，不管有没有摘要已经对不上了，清理旧文件
             app.summary.clear(
-                user_id=self.user_id, app_id=self.app_id, session_id=self.session_id,
+                user_id=self.user_id,
+                app_id=self.app_id,
+                session_id=self.session_id,
             )
             # 重置基线 token 计数
             self.summary_state.tokens_at_last_extract = estimate_tokens(self.chat_messages)
             # 重置后立即落盘，保证会话恢复时状态一致
             app.summary.save_state(
                 self.summary_state,
-                user_id=self.user_id, app_id=self.app_id, session_id=self.session_id,
+                user_id=self.user_id,
+                app_id=self.app_id,
+                session_id=self.session_id,
             )
 
             yield {
-                    "path_used": result.path_used,
-                    "tokens_before": result.tokens_before,
-                    "tokens_after":  result.tokens_after,
-                    "messages_removed": result.messages_removed,
-                }
+                "path_used": result.path_used,
+                "tokens_before": result.tokens_before,
+                "tokens_after": result.tokens_after,
+                "messages_removed": result.messages_removed,
+            }
         else:
             log.info("compact: compaction skipped (not needed)")
 
@@ -322,7 +345,9 @@ class SessionContext(CommonContext):
         if self.summary_state.should_extract(self.chat_messages):
             # 摘要触发 compaction span（root=True 挂 turn；未触发阈值不落 span）
             async with start_span(
-                "compaction", "session_summary", root=True,
+                "compaction",
+                "session_summary",
+                root=True,
                 attributes={"session_id": self.session_id, "messages": len(self.chat_messages)},
             ):
                 app.summary.fire_extract(
@@ -364,16 +389,18 @@ class SessionContext(CommonContext):
         )
         log.info(
             "会话 {} 卸载前强制摘要已触发（列表 {} 条）",
-            self.session_id, len(self.chat_messages),
+            self.session_id,
+            len(self.chat_messages),
         )
 
-# ----------------------------------------------------------------
-# 前端接口
-# ----------------------------------------------------------------
+    # ----------------------------------------------------------------
+    # 前端接口
+    # ----------------------------------------------------------------
     # TODO
     def token_status(self) -> dict:
         """
         返回上下文窗口token使用情况字典，用于前端展示
         """
         from codegenx.ai_service.compact import calculate_warning_state
+
         return calculate_warning_state(self.chat_messages)

@@ -11,6 +11,7 @@ from shared.models.base import Base
 
 class App(Base):
     """项目表（精简版）：属主即创建人（owner），一个项目绑定一个项目库（dbName）。"""
+
     __tablename__ = "app"
     __table_args__ = (
         Index("idx_appName", "appName"),

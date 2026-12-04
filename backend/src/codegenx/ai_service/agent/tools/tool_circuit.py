@@ -7,15 +7,14 @@
 - 键为工具名，工具故障全局生效（与请求/应用无关）；
 - 指标：codegenx_tool_circuit_state{tool_name}（0=closed 1=half_open 2=open）。
 """
+
 from __future__ import annotations
 
 import asyncio
-from typing import Dict
-
-from shared import log
 
 from codegenx.ai_service.llm.resilience import CircuitBreaker
 from codegenx.ai_service.utils.config import config
+from shared import log
 
 # 工具通常把底层异常转成 ToolResult.message，这里按文本特征兜底识别基础设施故障。
 # 之所以不做成异常类型判断：pymysql/httpx 等异常在各工具内部已被捕获并降级为字符串。
@@ -48,7 +47,7 @@ _INFRA_HINTS = (
     "通信失败",
 )
 
-_tool_breakers: Dict[str, CircuitBreaker] = {}
+_tool_breakers: dict[str, CircuitBreaker] = {}
 
 
 def get_tool_breaker(tool_name: str) -> CircuitBreaker:
@@ -81,6 +80,7 @@ def is_infra_failure(exc: BaseException | None = None, message: str = "") -> boo
 
 # ── 执行器侧的最小接口：准入 / 归还 / 记账（分类口径留在本模块）─────────────
 
+
 def unhealthy_tools() -> dict[str, str]:
     """当前不可用工具（熔断 open 且在冷却期）→ 不可用原因（P1-2 健康态）。
 
@@ -105,7 +105,11 @@ async def release_slot(tool_name: str) -> None:
 
 
 async def record_outcome(
-    tool_name: str, *, success: bool, error_class: str = "", message: str = "",
+    tool_name: str,
+    *,
+    success: bool,
+    error_class: str = "",
+    message: str = "",
 ) -> str:
     """记账一次调用结果，返回归一后的 error_class（供指标/日志使用）。"""
     breaker = get_tool_breaker(tool_name)

@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import logging
@@ -14,6 +13,8 @@ IP黑名单
 
 redis的Set存储
 """
+
+
 class BlacklistService:
     def __init__(self, redis: Redis) -> None:
         self.redis = redis

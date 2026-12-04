@@ -1,4 +1,5 @@
 """telemetry 后台写入器：有界队列、攒批重试、可观测刷新与幂等关闭。"""
+
 from __future__ import annotations
 
 import asyncio
@@ -36,8 +37,12 @@ class TraceWriter:
     """单 worker 顺序写入；业务线程只承担有界入队，不等待数据库。"""
 
     def __init__(
-        self, repository: Any | None = None, *, batch_size: int | None = None,
-        queue_size: int | None = None, batch_interval_seconds: float | None = None,
+        self,
+        repository: Any | None = None,
+        *,
+        batch_size: int | None = None,
+        queue_size: int | None = None,
+        batch_interval_seconds: float | None = None,
         retry_delay_seconds: float | None = None,
     ) -> None:
         # 参数默认取 config.trace，仅测试/特殊场景显式覆盖
@@ -46,10 +51,12 @@ class TraceWriter:
         self._repository = repository if repository is not None else trace_repo
         self._batch_size = max(1, int(batch_size if batch_size is not None else cfg.flush_batch_size))
         self._batch_interval_seconds = max(
-            0.0, float(batch_interval_seconds if batch_interval_seconds is not None else cfg.flush_interval_seconds),
+            0.0,
+            float(batch_interval_seconds if batch_interval_seconds is not None else cfg.flush_interval_seconds),
         )
         self._retry_delay_seconds = max(
-            0.0, float(retry_delay_seconds if retry_delay_seconds is not None else cfg.retry_delay_seconds),
+            0.0,
+            float(retry_delay_seconds if retry_delay_seconds is not None else cfg.retry_delay_seconds),
         )
         self._queue: asyncio.Queue[RecordingDTO] = asyncio.Queue(
             maxsize=max(1, int(queue_size if queue_size is not None else cfg.queue_size)),
@@ -197,7 +204,9 @@ class TraceWriter:
                     await self._worker
             # close 返回进程关闭时的累计失败，避免此前失败被空刷新掩盖。
             self._close_result = FlushResult(
-                written=result.written, failed=self._failed,
-                remaining=result.remaining, timed_out=result.timed_out,
+                written=result.written,
+                failed=self._failed,
+                remaining=result.remaining,
+                timed_out=result.timed_out,
             )
             return self._close_result

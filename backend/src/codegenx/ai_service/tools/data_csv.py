@@ -10,17 +10,18 @@ import asyncio
 from pathlib import Path
 from typing import Any
 
-import numpy as np
-
-from codegenx.ai_service.tools.base import BaseTool, ToolResult, ToolSession
-from codegenx.ai_service.data_analysis.csv_manager import CsvManager, CsvConfig
+from codegenx.ai_service.data_analysis.csv_manager import CsvConfig, CsvManager
 from codegenx.ai_service.data_analysis.stats_engine import (
-    compute_numeric_stats, compute_categorical_stats,
-    compute_correlation, infer_column_types,
-    format_numeric_stats, format_categorical_stats, format_correlation,
-    _resolve_sample_pct,
     _HAS_PANDAS,
+    compute_categorical_stats,
+    compute_correlation,
+    compute_numeric_stats,
+    format_categorical_stats,
+    format_correlation,
+    format_numeric_stats,
+    infer_column_types,
 )
+from codegenx.ai_service.tools.base import BaseTool, ToolResult, ToolSession
 from shared import log
 
 # CSV 宽表上限（比 MySQL 宽松）
@@ -29,6 +30,7 @@ MAX_COLS_CSV_WIDE = 30
 CSV_STATS_TIMEOUT = 30
 
 # ── 路径解析 ──────────────────────────────────────────────
+
 
 async def _resolve_csv_context(params: dict, file_path: str) -> tuple[CsvManager, str]:
     """解析 LLM 传入的 file_path 并返回守卫目录正确的 CsvManager。
@@ -58,6 +60,7 @@ async def _resolve_csv_context(params: dict, file_path: str) -> tuple[CsvManager
 
 # ── 格式化辅助 ────────────────────────────────────────────
 
+
 def _format_csv_rows(columns: list[str], rows: list[list], max_cell_len: int = 200) -> str:
     """将列名 + 行数据格式化为对齐表格。"""
     if not rows:
@@ -68,7 +71,7 @@ def _format_csv_rows(columns: list[str], rows: list[list], max_cell_len: int = 2
         for i in range(min(len(row), n_cols)):
             val = str(row[i]) if row[i] is not None else "NULL"
             widths[i] = max(widths[i], min(len(val), max_cell_len))
-    header = " | ".join(c.ljust(w) for c, w in zip(columns, widths))
+    header = " | ".join(c.ljust(w) for c, w in zip(columns, widths, strict=False))
     sep = "-+-".join("-" * w for w in widths)
     lines = [header, sep]
     for row in rows[:50]:
@@ -88,8 +91,8 @@ def _format_csv_rows(columns: list[str], rows: list[list], max_cell_len: int = 2
 # 5. describe_csv
 # ═══════════════════════════════════════════════════════════
 
-class DescribeCsvTool(BaseTool):
 
+class DescribeCsvTool(BaseTool):
     @property
     def name(self) -> str:
         return "describe_csv"
@@ -119,7 +122,9 @@ class DescribeCsvTool(BaseTool):
         }
 
     async def execute(
-        self, params: dict, signal: asyncio.Event | None = None,
+        self,
+        params: dict,
+        signal: asyncio.Event | None = None,
     ) -> ToolResult:
         try:
             return await self._do_execute(params, signal)
@@ -130,14 +135,15 @@ class DescribeCsvTool(BaseTool):
             return ToolResult(success=False, message=f"获取 CSV 信息失败: {exc}")
 
     async def _do_execute(
-        self, params: dict, signal: asyncio.Event | None = None,
+        self,
+        params: dict,
+        signal: asyncio.Event | None = None,
     ) -> ToolResult:
         file_path = params["file_path"]
         mgr, file_path = await _resolve_csv_context(params, file_path)
 
         info = mgr.read_info(file_path)
         sample = mgr.read_sample(file_path, limit=5)
-
 
         lines = [
             f"文件: {info['file_name']}",
@@ -151,15 +157,17 @@ class DescribeCsvTool(BaseTool):
             f"── 前 {sample['n_rows_sampled']} 行采样 ──",
             _format_csv_rows(sample["columns"], sample["rows"]),
         ]
-        return ToolResult(success=True, data="\n".join(lines), render=f"CSV 概况: {info['file_name']} ({info['n_cols']} 列)")
+        return ToolResult(
+            success=True, data="\n".join(lines), render=f"CSV 概况: {info['file_name']} ({info['n_cols']} 列)"
+        )
 
 
 # ═══════════════════════════════════════════════════════════
 # 6. sample_csv_rows
 # ═══════════════════════════════════════════════════════════
 
-class SampleCsvRowsTool(BaseTool):
 
+class SampleCsvRowsTool(BaseTool):
     @property
     def name(self) -> str:
         return "sample_csv_rows"
@@ -170,10 +178,7 @@ class SampleCsvRowsTool(BaseTool):
 
     @property
     def description(self) -> str:
-        return (
-            "返回 CSV 文件的采样数据（默认 10 行），用于理解字段的实际内容和格式。"
-            "长文本会被截断。"
-        )
+        return "返回 CSV 文件的采样数据（默认 10 行），用于理解字段的实际内容和格式。长文本会被截断。"
 
     @property
     def parameters(self) -> dict[str, Any]:
@@ -193,7 +198,9 @@ class SampleCsvRowsTool(BaseTool):
         }
 
     async def execute(
-        self, params: dict, signal: asyncio.Event | None = None,
+        self,
+        params: dict,
+        signal: asyncio.Event | None = None,
     ) -> ToolResult:
         try:
             return await self._do_execute(params, signal)
@@ -204,7 +211,9 @@ class SampleCsvRowsTool(BaseTool):
             return ToolResult(success=False, message=f"CSV 采样失败: {exc}")
 
     async def _do_execute(
-        self, params: dict, signal: asyncio.Event | None = None,
+        self,
+        params: dict,
+        signal: asyncio.Event | None = None,
     ) -> ToolResult:
         file_path = params["file_path"]
         limit = int(params.get("limit", 10))
@@ -218,15 +227,17 @@ class SampleCsvRowsTool(BaseTool):
 
         output = f"CSV 采样 ({sample['n_rows_sampled']} 行):\n"
         output += _format_csv_rows(sample["columns"], sample["rows"])
-        return ToolResult(success=True, data=output, render=f"CSV 采样: {Path(file_path).name} ({sample['n_rows_sampled']} 行)")
+        return ToolResult(
+            success=True, data=output, render=f"CSV 采样: {Path(file_path).name} ({sample['n_rows_sampled']} 行)"
+        )
 
 
 # ═══════════════════════════════════════════════════════════
 # 7. describe_csv_stats
 # ═══════════════════════════════════════════════════════════
 
-class DescribeCsvStatsTool(BaseTool):
 
+class DescribeCsvStatsTool(BaseTool):
     @property
     def name(self) -> str:
         return "describe_csv_stats"
@@ -270,7 +281,9 @@ class DescribeCsvStatsTool(BaseTool):
         }
 
     async def execute(
-        self, params: dict, signal: asyncio.Event | None = None,
+        self,
+        params: dict,
+        signal: asyncio.Event | None = None,
     ) -> ToolResult:
         try:
             return await self._do_execute(params, signal)
@@ -281,7 +294,9 @@ class DescribeCsvStatsTool(BaseTool):
             return ToolResult(success=False, message=f"CSV 统计失败: {exc}")
 
     async def _do_execute(
-        self, params: dict, signal: asyncio.Event | None = None,
+        self,
+        params: dict,
+        signal: asyncio.Event | None = None,
     ) -> ToolResult:
         if not _HAS_PANDAS:
             return ToolResult(
@@ -292,7 +307,7 @@ class DescribeCsvStatsTool(BaseTool):
         file_path = params["file_path"]
         requested_columns = params.get("columns")
         requested_sample_pct = int(params.get("sample_pct", 100))
-        timeout = int(params.get("timeout_seconds", CSV_STATS_TIMEOUT))
+        int(params.get("timeout_seconds", CSV_STATS_TIMEOUT))
 
         mgr, file_path = await _resolve_csv_context(params, file_path)
         info = mgr.read_info(file_path)
@@ -302,6 +317,7 @@ class DescribeCsvStatsTool(BaseTool):
 
         # 采样率决策
         from codegenx.ai_service.data_analysis.csv_manager import LARGE_CSV_ROWS, VERY_LARGE_CSV_ROWS
+
         if est_rows > VERY_LARGE_CSV_ROWS:
             auto_pct = 10
         elif est_rows > LARGE_CSV_ROWS:
@@ -323,6 +339,7 @@ class DescribeCsvStatsTool(BaseTool):
 
         # 读数据
         import pandas as pd
+
         try:
             df = mgr.read_dataframe(file_path, sample_pct=sample_pct)
         except Exception as exc:
@@ -403,12 +420,17 @@ class DescribeCsvStatsTool(BaseTool):
         lines.append(corr_section)
         lines.append("")
         lines.append(f"共统计 {len(numeric_results) + len(categorical_results)} 列")
-        return ToolResult(success=True, data="\n".join(lines), render=f"CSV 统计: {info['file_name']} ({len(numeric_results) + len(categorical_results)} 列)")
+        return ToolResult(
+            success=True,
+            data="\n".join(lines),
+            render=f"CSV 统计: {info['file_name']} ({len(numeric_results) + len(categorical_results)} 列)",
+        )
 
 
 # ═══════════════════════════════════════════════════════════
 # 8. list_csv_files
 # ═══════════════════════════════════════════════════════════
+
 
 class ListCsvFilesTool(BaseTool):
     """列出当前用户项目下的 csv 文件（归属由 session_id 解析）。
@@ -427,8 +449,7 @@ class ListCsvFilesTool(BaseTool):
     @property
     def description(self) -> str:
         return (
-            "列出当前项目下所有 csv 文件，包括文件名、大小与完整路径。"
-            "返回的路径可作为 describe_csv 的 file_path 参数。"
+            "列出当前项目下所有 csv 文件，包括文件名、大小与完整路径。返回的路径可作为 describe_csv 的 file_path 参数。"
         )
 
     @property
@@ -439,7 +460,9 @@ class ListCsvFilesTool(BaseTool):
         }
 
     async def execute(
-        self, params: dict, signal: asyncio.Event | None = None,
+        self,
+        params: dict,
+        signal: asyncio.Event | None = None,
     ) -> ToolResult:
         try:
             return await self._do_execute(params)

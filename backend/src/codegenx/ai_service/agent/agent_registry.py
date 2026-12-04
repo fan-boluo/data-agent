@@ -5,6 +5,7 @@
 全局组件在多智能体下是前提（N 个智能体共享一份基础设施，成本 O(1)），
 组件只读 spec 视图，不持有 per-agent 可变字段（红线 1）。
 """
+
 from __future__ import annotations
 
 from contextlib import suppress
@@ -15,15 +16,16 @@ from codegenx.ai_service.component import BaseComponent, ComponentType
 from shared import log
 
 if TYPE_CHECKING:
-    from codegenx.ai_service.utils.config import AgentConfig
+    pass
 
 
 @dataclass
 class AgentSpec:
     """声明式智能体规格（各智能体初始化时主动注册 ↔ 一个 AgentSpec）。"""
+
     id: str
     role: str
-    name: str   # 唯一标识：planner / data_explore / analyze / visualize ...
+    name: str  # 唯一标识：planner / data_explore / analyze / visualize ...
     desc: str
     cls: type | None = None  # 智能体类本身，用于后续按需实例化
 
@@ -37,8 +39,7 @@ class AgentRegistry(BaseComponent):
 
     name = ComponentType.AGENT_REGISTRY
 
-    def __init__(self, system_app=None, specs: list[AgentSpec] | None = None,
-                 default: AgentSpec | None = None) -> None:
+    def __init__(self, system_app=None, specs: list[AgentSpec] | None = None, default: AgentSpec | None = None) -> None:
         BaseComponent.__init__(self, system_app)
         self._specs: dict[str, AgentSpec] = {}
         for spec in specs or []:
@@ -107,7 +108,6 @@ class AgentRegistry(BaseComponent):
     @staticmethod
     def _normalize(name: str) -> str:
         return str(name or "").strip().lower()
-
 
 
 def initialize_agents(system_app) -> AgentRegistry:

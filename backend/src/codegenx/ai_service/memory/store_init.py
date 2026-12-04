@@ -6,9 +6,10 @@
   - chat_message 未来月份分区（分区不存在会导致写入失败，必须运行期兜底）
 不在这里建表：DDL 变更统一走 init/pg_memory_schema.sql，避免两处维护。
 """
+
 from __future__ import annotations
 
-from db.postgres.postgres_client import memory_fetchval, get_memory_pool
+from db.postgres.postgres_client import get_memory_pool, memory_fetchval
 from shared import log
 
 

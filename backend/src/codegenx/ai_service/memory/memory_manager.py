@@ -11,20 +11,21 @@ ids 进签名（user_id=/app_id=/session_id=），内部模块函数不动。
 
 写入不在这里：条件触发的提取走 schedule/ 离线任务，本类只读。
 """
+
 from __future__ import annotations
 
 import asyncio
 from contextlib import suppress
 
 from codegenx.ai_service.component import BaseComponent, ComponentType
-from codegenx.ai_service.memory.trigger import process_session_end
-from codegenx.ai_service.system_app import SystemApp
-from shared import log
-from codegenx.ai_service.utils.config import config
+from codegenx.ai_service.hook import HookContext, HookEvent, on
 from codegenx.ai_service.memory import metrics
 from codegenx.ai_service.memory.hot_store import format_hot_prompt
-from codegenx.ai_service.memory.retriever import search_warm, format_warm_entries_prompt
-from codegenx.ai_service.hook import HookContext, HookEvent, on
+from codegenx.ai_service.memory.retriever import format_warm_entries_prompt, search_warm
+from codegenx.ai_service.memory.trigger import process_session_end
+from codegenx.ai_service.system_app import SystemApp
+from codegenx.ai_service.utils.config import config
+from shared import log
 
 # 冲突消解规则（P0-12，§5.5）：跨层 hot 优先，不按时间推翻硬约束
 MEMORY_USAGE_RULES = """\
@@ -47,8 +48,8 @@ class MemoryFacade(BaseComponent):
         """基础设施预热（迁自旧 SystemApp._startup_infra）：
         PostgreSQL/pgvector 暂不可用只降级记忆功能，不阻断主服务。"""
         with suppress(Exception):
-            from db.postgres.postgres_client import get_memory_pool
             from codegenx.ai_service.memory.store_init import ensure_memory_schema
+            from db.postgres.postgres_client import get_memory_pool
 
             await get_memory_pool()
             await ensure_memory_schema()
@@ -80,10 +81,8 @@ class MemoryFacade(BaseComponent):
 
         # ── hot 层：核心约束，每轮注入（超时/异常均降级为空，§9 原则 1）──────────
         try:
-            hot_prompt = await asyncio.wait_for(
-                format_hot_prompt(app_id, user_id), timeout=hot_timeout
-            )
-        except asyncio.TimeoutError:
+            hot_prompt = await asyncio.wait_for(format_hot_prompt(app_id, user_id), timeout=hot_timeout)
+        except TimeoutError:
             metrics.inc_degrade("timeout")
             log.warning("hot 层加载超时(>{}ms)，本轮降级为无 hot 约束", int(hot_timeout * 1000))
             hot_prompt = ""
@@ -98,10 +97,8 @@ class MemoryFacade(BaseComponent):
         warm_entries: list = []
         if (query or "").strip():
             try:
-                warm_entries = await asyncio.wait_for(
-                    search_warm(app_id, user_id, query), timeout=warm_timeout
-                )
-            except asyncio.TimeoutError:
+                warm_entries = await asyncio.wait_for(search_warm(app_id, user_id, query), timeout=warm_timeout)
+            except TimeoutError:
                 metrics.inc_degrade("timeout")
                 log.warning("warm 召回超时(>{}ms)，本轮降级为无 warm 记忆", int(warm_timeout * 1000))
                 warm_entries = []
@@ -135,7 +132,6 @@ class MemoryFacade(BaseComponent):
             )
         except Exception as exc:
             log.debug("会话结束记忆触发失败（非致命）: {}", exc)
-
 
 
 def initialize_memory(system_app) -> MemoryFacade:

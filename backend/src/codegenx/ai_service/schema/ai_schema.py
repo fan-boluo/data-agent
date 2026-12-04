@@ -13,7 +13,7 @@ class UserAIRequest(CamelBaseModel):
     user_id: str = Field(default="", alias="userId")
     message: str
     session_id: str = Field(default="", alias="sessionId")
-    trace_id: str  = Field(default="", alias="traceId")
+    trace_id: str = Field(default="", alias="traceId")
     request_id: str = Field(default="", alias="requestId")
     client_version: str = Field(default="ai-service", alias="clientVersion")
     db_name: str | None = Field(default=None, alias="dbName")

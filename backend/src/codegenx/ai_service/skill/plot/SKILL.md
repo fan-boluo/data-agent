@@ -51,11 +51,11 @@ description: "生成数据可视化代码（matplotlib/seaborn/plotly），支�
 ### 中文字体
 ```python
 # matplotlib
-plt.rcParams['font.sans-serif'] = ['SimHei', 'Microsoft YaHei', 'DejaVu Sans']
-plt.rcParams['axes.unicode_minus'] = False
+plt.rcParams["font.sans-serif"] = ["SimHei", "Microsoft YaHei", "DejaVu Sans"]
+plt.rcParams["axes.unicode_minus"] = False
 
 # plotly
-fig.update_layout(title_font=dict(family='SimHei'))
+fig.update_layout(title_font=dict(family="SimHei"))
 ```
 
 ### 配色
@@ -78,32 +78,32 @@ fig.update_layout(title_font=dict(family='SimHei'))
 ### 柱状图（比较）
 ```python
 import plotly.express as px
-fig = px.bar(df_agg, x='category', y='value', color='group', barmode='group',
-             title='标题', text_auto='.1f')
-fig.update_layout(xaxis_title='类别', yaxis_title='数值', title_font=dict(family='SimHei'))
+
+fig = px.bar(df_agg, x="category", y="value", color="group", barmode="group", title="标题", text_auto=".1f")
+fig.update_layout(xaxis_title="类别", yaxis_title="数值", title_font=dict(family="SimHei"))
 fig.show()
 ```
 
 ### 折线图（趋势）
 ```python
-fig = px.line(df_time, x='date', y='metric', color='category',
-              title='趋势图', markers=True)
+fig = px.line(df_time, x="date", y="metric", color="category", title="趋势图", markers=True)
 fig.show()
 ```
 
 ### 散点图（关系）
 ```python
-fig = px.scatter(df, x='x_col', y='y_col', color='category',
-                 size='size_col', hover_data=['label'],
-                 title='关系图', trendline='ols')
+fig = px.scatter(
+    df, x="x_col", y="y_col", color="category", size="size_col", hover_data=["label"], title="关系图", trendline="ols"
+)
 fig.show()
 ```
 
 ### 热力图（相关性）
 ```python
 import seaborn as sns
+
 corr = df.corr(numeric_only=True)
-sns.heatmap(corr, annot=True, fmt='.2f', cmap='RdBu_r', center=0)
+sns.heatmap(corr, annot=True, fmt=".2f", cmap="RdBu_r", center=0)
 ```
 
 ## 输出格式

@@ -3,6 +3,7 @@
 按序执行、短路；失败抛 QAError（可澄清类附 candidates）。
 G7 仅做数据源/schema 白名单校验，行级过滤与列脱敏留待后续接入。
 """
+
 from __future__ import annotations
 
 import re
@@ -28,6 +29,7 @@ TableKey = tuple[str, str]  # (schema, table)
 # ═══════════════════════════════════════════════════════════
 # 解析产物
 # ═══════════════════════════════════════════════════════════
+
 
 @dataclass(frozen=True)
 class ColumnRef:
@@ -128,10 +130,7 @@ class ResolvedQuery:
             "dimensions": [_ref_dict(d) for d in self.dimensions],
             "fields": [_ref_dict(f) for f in self.fields],
             "detail": self.detail,
-            "filters": [
-                {"column": _ref_dict(f.column), "op": f.op, "values": f.values}
-                for f in self.filters
-            ],
+            "filters": [{"column": _ref_dict(f.column), "op": f.op, "values": f.values} for f in self.filters],
             "time": (
                 {
                     "start": self.time.start.isoformat(),
@@ -142,7 +141,8 @@ class ResolvedQuery:
                     "timezone": self.time.timezone,
                     "column": _ref_dict(self.time.column),
                 }
-                if self.time else None
+                if self.time
+                else None
             ),
             "grain": self.grain,
             "grain_column": _ref_dict(self.grain_column) if self.grain_column else None,
@@ -206,6 +206,7 @@ class GateContext:
 # 匹配工具
 # ═══════════════════════════════════════════════════════════
 
+
 def _norm(value: Any) -> str:
     return str(value or "").strip().lower()
 
@@ -233,7 +234,7 @@ def _domain_items(domain: Any) -> list[Any]:
         values = domain.get("values")
         if isinstance(values, list):
             return list(values)
-        return [k for k in domain.keys() if k != "values"]
+        return [k for k in domain if k != "values"]
     if isinstance(domain, list):
         result = []
         for item in domain:
@@ -269,6 +270,7 @@ def _canonical_value(value: Any, domain: Any) -> tuple[Any, bool]:
 # ═══════════════════════════════════════════════════════════
 # JOIN 图
 # ═══════════════════════════════════════════════════════════
+
 
 def _build_adjacency(relations: list[store.RelationEdge]):
     adjacency: dict[TableKey, list[tuple[TableKey, store.RelationEdge, bool]]] = defaultdict(list)
@@ -311,11 +313,16 @@ def _path_to_steps(path) -> list[JoinStep]:
         right_columns = list(edge.to_columns if forward else edge.from_columns)
         steps.append(
             JoinStep(
-                left_schema=left[0], left_table=left[1],
-                right_schema=right[0], right_table=right[1],
-                left_columns=left_columns, right_columns=right_columns,
-                join_type="left", rel_type=edge.rel_type,
-                confidence=float(edge.confidence), verified=bool(edge.verified),
+                left_schema=left[0],
+                left_table=left[1],
+                right_schema=right[0],
+                right_table=right[1],
+                left_columns=left_columns,
+                right_columns=right_columns,
+                join_type="left",
+                rel_type=edge.rel_type,
+                confidence=float(edge.confidence),
+                verified=bool(edge.verified),
             )
         )
     return steps
@@ -328,6 +335,7 @@ def _neighbour_candidates(adjacency, base: TableKey) -> list[str]:
 # ═══════════════════════════════════════════════════════════
 # 门禁主流程
 # ═══════════════════════════════════════════════════════════
+
 
 def _fail(
     report: GateReport,
@@ -353,14 +361,17 @@ def run_gates(
 
     # ── G1 完整性 ─────────────────────────────────────────
     if not intent.metrics and not intent.fields:
-        _fail(report, "G1", ErrorCode.E_INTENT_INCOMPLETE,
-              "至少需要一个指标，或至少一个明细列",
-              hint="请补充 metrics 或 fields")
+        _fail(
+            report,
+            "G1",
+            ErrorCode.E_INTENT_INCOMPLETE,
+            "至少需要一个指标，或至少一个明细列",
+            hint="请补充 metrics 或 fields",
+        )
     if intent.limit < 0:
         _fail(report, "G1", ErrorCode.E_INTENT_INCOMPLETE, "limit 不能为负数")
     if intent.compare and not intent.metrics:
-        _fail(report, "G1", ErrorCode.E_INTENT_INCOMPLETE,
-              "同环比对比必须包含指标", hint="明细查询不支持 compare")
+        _fail(report, "G1", ErrorCode.E_INTENT_INCOMPLETE, "同环比对比必须包含指标", hint="明细查询不支持 compare")
     report.add("G1", True)
 
     # ── G2 名称解析 ───────────────────────────────────────
@@ -371,12 +382,16 @@ def run_gates(
         if not matches:
             if _is_physical_object(meta, name):
                 _fail(
-                    report, "G2", ErrorCode.E_UNSAFE_SQL,
+                    report,
+                    "G2",
+                    ErrorCode.E_UNSAFE_SQL,
                     f"intent 携带物理对象名: {name}",
                     hint="intent 只允许语义层逻辑名，禁止表名/schema 名",
                 )
             _fail(
-                report, "G2", ErrorCode.E_METRIC_AMBIGUOUS,
+                report,
+                "G2",
+                ErrorCode.E_METRIC_AMBIGUOUS,
                 f"语义层未登记指标: {name}",
                 candidates=[m.name for m in meta.metrics if m.status == "verified"][:30],
                 hint="只能使用已登记且已审核的指标，禁止相近替换",
@@ -385,7 +400,9 @@ def run_gates(
             verified = [m for m in matches if m.status == "verified"]
             if len(verified) != 1:
                 _fail(
-                    report, "G2", ErrorCode.E_METRIC_AMBIGUOUS,
+                    report,
+                    "G2",
+                    ErrorCode.E_METRIC_AMBIGUOUS,
                     f"指标名不唯一: {name}",
                     candidates=[m.name for m in matches],
                     hint="请从候选中选择唯一指标",
@@ -394,7 +411,9 @@ def run_gates(
         card = matches[0]
         if card.status != "verified":
             _fail(
-                report, "G2", ErrorCode.E_METRIC_AMBIGUOUS,
+                report,
+                "G2",
+                ErrorCode.E_METRIC_AMBIGUOUS,
                 f"指标未审核，不可用于契约查询: {card.name}",
                 candidates=[card.name],
                 hint="请先在语义层完成人工审核（status=verified）",
@@ -410,10 +429,11 @@ def run_gates(
         matches = meta.match_columns(name)
         if not matches:
             if _is_physical_object(meta, name):
-                _fail(report, "G2", ErrorCode.E_UNSAFE_SQL,
-                      f"intent 携带物理对象名: {name}")
+                _fail(report, "G2", ErrorCode.E_UNSAFE_SQL, f"intent 携带物理对象名: {name}")
             _fail(
-                report, "G2", ErrorCode.E_DIM_AMBIGUOUS,
+                report,
+                "G2",
+                ErrorCode.E_DIM_AMBIGUOUS,
                 f"语义层未登记维度: {name}",
                 candidates=sorted({c.name for c in meta.columns if c.role == "dimension"})[:30],
                 hint="只能使用已登记维度",
@@ -421,7 +441,9 @@ def run_gates(
         distinct = {(c.schema, c.table, c.name) for c in matches}
         if len(distinct) > 1:
             _fail(
-                report, "G2", ErrorCode.E_DIM_AMBIGUOUS,
+                report,
+                "G2",
+                ErrorCode.E_DIM_AMBIGUOUS,
                 f"维度名不唯一: {name}",
                 candidates=[f"{c.schema}.{c.table}.{c.name}" for c in matches],
                 hint="请补充限定名或收敛语义层同义词",
@@ -429,7 +451,9 @@ def run_gates(
         card = matches[0]
         if card.table_status != "verified":
             _fail(
-                report, "G2", ErrorCode.E_DIM_AMBIGUOUS,
+                report,
+                "G2",
+                ErrorCode.E_DIM_AMBIGUOUS,
                 f"维度所属表未审核: {card.schema}.{card.table}",
                 candidates=[f"{card.schema}.{card.table}.{card.name}"],
                 hint="请先完成表级 verified 审核",
@@ -439,7 +463,9 @@ def run_gates(
             allowed = {_norm(item) for m in metric_cards for item in m.dimensions}
             if not ({_norm(name), _norm(card.name)} & allowed):
                 _fail(
-                    report, "G2", ErrorCode.E_DIM_AMBIGUOUS,
+                    report,
+                    "G2",
+                    ErrorCode.E_DIM_AMBIGUOUS,
                     f"维度不在指标可用维度内: {name}",
                     candidates=sorted(allowed)[:30] or None,
                     hint="请在语义层把该维度加入指标 dimensions，或更换维度",
@@ -453,10 +479,11 @@ def run_gates(
             matches = meta.match_columns(name)
             if not matches:
                 if _is_physical_object(meta, name):
-                    _fail(report, "G2", ErrorCode.E_UNSAFE_SQL,
-                          f"intent 携带物理对象名: {name}")
+                    _fail(report, "G2", ErrorCode.E_UNSAFE_SQL, f"intent 携带物理对象名: {name}")
                 _fail(
-                    report, "G2", ErrorCode.E_DIM_AMBIGUOUS,
+                    report,
+                    "G2",
+                    ErrorCode.E_DIM_AMBIGUOUS,
                     f"语义层未登记明细字段: {name}",
                     candidates=sorted({c.name for c in meta.columns})[:30],
                     hint="只能使用已登记列的逻辑名",
@@ -464,7 +491,9 @@ def run_gates(
             distinct = {(c.schema, c.table, c.name) for c in matches}
             if len(distinct) > 1:
                 _fail(
-                    report, "G2", ErrorCode.E_DIM_AMBIGUOUS,
+                    report,
+                    "G2",
+                    ErrorCode.E_DIM_AMBIGUOUS,
                     f"明细字段名不唯一: {name}",
                     candidates=[f"{c.schema}.{c.table}.{c.name}" for c in matches],
                     hint="请补充限定名或收敛语义层同义词",
@@ -472,7 +501,9 @@ def run_gates(
             card = matches[0]
             if card.table_status != "verified":
                 _fail(
-                    report, "G2", ErrorCode.E_DIM_AMBIGUOUS,
+                    report,
+                    "G2",
+                    ErrorCode.E_DIM_AMBIGUOUS,
                     f"明细字段所属表未审核: {card.schema}.{card.table}",
                     candidates=[f"{card.schema}.{card.table}.{card.name}"],
                     hint="请先完成表级 verified 审核",
@@ -484,21 +515,27 @@ def run_gates(
         matches = meta.match_columns(spec.field)
         if not matches:
             _fail(
-                report, "G2", ErrorCode.E_DIM_AMBIGUOUS,
+                report,
+                "G2",
+                ErrorCode.E_DIM_AMBIGUOUS,
                 f"语义层未登记过滤字段: {spec.field}",
                 candidates=sorted({c.name for c in meta.columns})[:30],
             )
         distinct = {(c.schema, c.table, c.name) for c in matches}
         if len(distinct) > 1:
             _fail(
-                report, "G2", ErrorCode.E_DIM_AMBIGUOUS,
+                report,
+                "G2",
+                ErrorCode.E_DIM_AMBIGUOUS,
                 f"过滤字段不唯一: {spec.field}",
                 candidates=[f"{c.schema}.{c.table}.{c.name}" for c in matches],
             )
         card = matches[0]
         if card.table_status != "verified":
             _fail(
-                report, "G2", ErrorCode.E_DIM_AMBIGUOUS,
+                report,
+                "G2",
+                ErrorCode.E_DIM_AMBIGUOUS,
                 f"过滤字段所属表未审核: {card.schema}.{card.table}",
                 candidates=[f"{card.schema}.{card.table}.{card.name}"],
                 hint="请先完成表级 verified 审核",
@@ -507,17 +544,21 @@ def run_gates(
     report.add("G2", True)
 
     # ── G3 角色匹配 ───────────────────────────────────────
-    for name, card in zip(dict.fromkeys(intent.dimensions), dimension_cards):
+    for name, card in zip(dict.fromkeys(intent.dimensions), dimension_cards, strict=False):
         if card.role != "dimension":
             _fail(
-                report, "G3", ErrorCode.E_ROLE_MISMATCH,
+                report,
+                "G3",
+                ErrorCode.E_ROLE_MISMATCH,
                 f"{name} 的列角色为 {card.role}，不能作为分组维度",
                 hint="分组维度必须在语义层标注 role=dimension",
             )
-    for spec, card in zip(intent.filters, filter_cards):
+    for spec, card in zip(intent.filters, filter_cards, strict=False):
         if card.role == "measure":
             _fail(
-                report, "G3", ErrorCode.E_ROLE_MISMATCH,
+                report,
+                "G3",
+                ErrorCode.E_ROLE_MISMATCH,
                 f"度量列不能直接过滤: {spec.field}",
                 hint="请把度量条件表达为指标，或改用维度/键列过滤",
             )
@@ -526,17 +567,25 @@ def run_gates(
     # 归一化选中列：维度与明细列（明细列仅在 detail 分支解析）
     dimensions = [
         ColumnRef(
-            schema=card.schema, table=card.table, column=card.name,
-            data_type=card.data_type, role=card.role, logical=name,
+            schema=card.schema,
+            table=card.table,
+            column=card.name,
+            data_type=card.data_type,
+            role=card.role,
+            logical=name,
         )
-        for name, card in zip(dict.fromkeys(intent.dimensions), dimension_cards)
+        for name, card in zip(dict.fromkeys(intent.dimensions), dimension_cards, strict=False)
     ]
     fields = [
         ColumnRef(
-            schema=card.schema, table=card.table, column=card.name,
-            data_type=card.data_type, role=card.role, logical=name,
+            schema=card.schema,
+            table=card.table,
+            column=card.name,
+            data_type=card.data_type,
+            role=card.role,
+            logical=name,
         )
-        for name, card in zip(dict.fromkeys(intent.fields), field_cards)
+        for name, card in zip(dict.fromkeys(intent.fields), field_cards, strict=False)
     ]
 
     # ── G4 时间确定性 ─────────────────────────────────────
@@ -547,9 +596,7 @@ def run_gates(
     time_spec: TimeSpec | None = intent.time
     auto_time = False
     notes: list[str] = []
-    has_time = time_spec is not None and bool(
-        time_spec.preset or time_spec.start or time_spec.end
-    )
+    has_time = time_spec is not None and bool(time_spec.preset or time_spec.start or time_spec.end)
 
     if detail_mode:
         # 明细无指标，无法提供 default_time_field：取选中列中首个 role=time 的列
@@ -559,8 +606,12 @@ def run_gates(
             for card in filter_cards:
                 candidates.append(
                     ColumnRef(
-                        schema=card.schema, table=card.table, column=card.name,
-                        data_type=card.data_type, role=card.role, logical=card.name,
+                        schema=card.schema,
+                        table=card.table,
+                        column=card.name,
+                        data_type=card.data_type,
+                        role=card.role,
+                        logical=card.name,
                     )
                 )
             time_ref = next((ref for ref in candidates if ref.role == "time"), None)
@@ -568,7 +619,8 @@ def run_gates(
                 notes.append("明细查询未选中时间列，已忽略时间条件")
             else:
                 resolved_time = ResolvedTime(
-                    start=start, end=end,
+                    start=start,
+                    end=end,
                     preset=resolved.get("preset", ""),
                     basis=resolved.get("basis", ""),
                     grain=resolved.get("grain", ""),
@@ -584,13 +636,17 @@ def run_gates(
             declared = [c.default_time_field for c in metric_cards if c.default_time_field]
             if not declared:
                 _fail(
-                    report, "G4", ErrorCode.E_TIME_UNDEFINED,
+                    report,
+                    "G4",
+                    ErrorCode.E_TIME_UNDEFINED,
                     "未提供时间，且指标未绑定默认时间字段",
                     hint="请让用户明确时间范围，或在语义层补充 default_time_field",
                 )
             if len(set(declared)) > 1:
                 _fail(
-                    report, "G4", ErrorCode.E_TIME_UNDEFINED,
+                    report,
+                    "G4",
+                    ErrorCode.E_TIME_UNDEFINED,
                     "多指标默认时间字段不一致，无法自动补全",
                     hint="请显式给出时间范围",
                 )
@@ -603,7 +659,9 @@ def run_gates(
             declared = [c.default_time_field for c in metric_cards if c.default_time_field]
             if len(set(declared)) > 1:
                 _fail(
-                    report, "G4", ErrorCode.E_TIME_UNDEFINED,
+                    report,
+                    "G4",
+                    ErrorCode.E_TIME_UNDEFINED,
                     "多指标默认时间字段不一致，无法确定时间作用列",
                     hint="请拆分查询或统一指标的 default_time_field",
                 )
@@ -614,7 +672,9 @@ def run_gates(
                     field_name = next(iter(time_names))
             if not field_name:
                 _fail(
-                    report, "G4", ErrorCode.E_TIME_UNDEFINED,
+                    report,
+                    "G4",
+                    ErrorCode.E_TIME_UNDEFINED,
                     "时间已给出，但无法确定作用于哪个时间字段",
                     candidates=sorted({c.name for c in meta.columns if c.role == "time"})[:20],
                     hint="请在语义层为指标绑定 default_time_field",
@@ -623,7 +683,9 @@ def run_gates(
             matches = [c for c in matches if c.role == "time"]
             if not matches:
                 _fail(
-                    report, "G4", ErrorCode.E_TIME_UNDEFINED,
+                    report,
+                    "G4",
+                    ErrorCode.E_TIME_UNDEFINED,
                     f"时间字段无法解析或无 role=time: {field_name}",
                     candidates=[c.name for c in meta.columns if c.role == "time"][:20],
                     hint="时间过滤只作用于 role=time 的列",
@@ -631,28 +693,36 @@ def run_gates(
             distinct = {(c.schema, c.table, c.name) for c in matches}
             if len(distinct) > 1:
                 _fail(
-                    report, "G4", ErrorCode.E_TIME_UNDEFINED,
+                    report,
+                    "G4",
+                    ErrorCode.E_TIME_UNDEFINED,
                     f"时间字段不唯一: {field_name}",
                     candidates=[f"{c.schema}.{c.table}.{c.name}" for c in matches],
                 )
             time_column = matches[0]
             if time_column.table_status != "verified":
                 _fail(
-                    report, "G4", ErrorCode.E_TIME_UNDEFINED,
+                    report,
+                    "G4",
+                    ErrorCode.E_TIME_UNDEFINED,
                     f"时间字段所属表未审核: {time_column.schema}.{time_column.table}",
                     candidates=[f"{time_column.schema}.{time_column.table}.{time_column.name}"],
                     hint="请先完成表级 verified 审核",
                 )
             resolved_time = ResolvedTime(
-                start=start, end=end,
+                start=start,
+                end=end,
                 preset=resolved.get("preset", ""),
                 basis=resolved.get("basis", ""),
                 grain=resolved.get("grain", "") or grain,
                 timezone=resolved.get("timezone", ctx.timezone),
                 column=ColumnRef(
-                    schema=time_column.schema, table=time_column.table,
-                    column=time_column.name, data_type=time_column.data_type,
-                    role=time_column.role, logical=field_name,
+                    schema=time_column.schema,
+                    table=time_column.table,
+                    column=time_column.name,
+                    data_type=time_column.data_type,
+                    role=time_column.role,
+                    logical=field_name,
                 ),
             )
             grain = resolved_time.grain
@@ -660,31 +730,29 @@ def run_gates(
 
     # ── G5 值域校验 ───────────────────────────────────────
     resolved_filters: list[ResolvedFilter] = []
-    for spec, card in zip(intent.filters, filter_cards):
+    for spec, card in zip(intent.filters, filter_cards, strict=False):
         values = list(spec.values)
         if spec.op in ("is_null", "is_not_null"):
             if values:
-                _fail(report, "G5", ErrorCode.E_INTENT_INCOMPLETE,
-                      f"{spec.op} 不接受 values: {spec.field}")
+                _fail(report, "G5", ErrorCode.E_INTENT_INCOMPLETE, f"{spec.op} 不接受 values: {spec.field}")
         elif spec.op == "between":
             if len(values) != 2:
-                _fail(report, "G5", ErrorCode.E_INTENT_INCOMPLETE,
-                      f"between 需要 2 个值: {spec.field}")
+                _fail(report, "G5", ErrorCode.E_INTENT_INCOMPLETE, f"between 需要 2 个值: {spec.field}")
         elif spec.op in ("in", "not_in"):
             if not values:
-                _fail(report, "G5", ErrorCode.E_INTENT_INCOMPLETE,
-                      f"{spec.op} 至少需要 1 个值: {spec.field}")
+                _fail(report, "G5", ErrorCode.E_INTENT_INCOMPLETE, f"{spec.op} 至少需要 1 个值: {spec.field}")
         else:
             if len(values) != 1:
-                _fail(report, "G5", ErrorCode.E_INTENT_INCOMPLETE,
-                      f"{spec.op} 需要且仅需 1 个值: {spec.field}")
+                _fail(report, "G5", ErrorCode.E_INTENT_INCOMPLETE, f"{spec.op} 需要且仅需 1 个值: {spec.field}")
 
         canonical: list[Any] = []
         for value in values:
             mapped, ok = _canonical_value(value, card.value_domain)
             if not ok:
                 _fail(
-                    report, "G5", ErrorCode.E_VALUE_NOT_IN_DOMAIN,
+                    report,
+                    "G5",
+                    ErrorCode.E_VALUE_NOT_IN_DOMAIN,
                     f"过滤值不在值域内: {spec.field}={value!r}",
                     candidates=_domain_items(card.value_domain)[:20],
                     hint="请从候选值中选择，或先完善语义层 value_domain",
@@ -695,8 +763,12 @@ def run_gates(
         resolved_filters.append(
             ResolvedFilter(
                 column=ColumnRef(
-                    schema=card.schema, table=card.table, column=card.name,
-                    data_type=card.data_type, role=card.role, logical=spec.field,
+                    schema=card.schema,
+                    table=card.table,
+                    column=card.name,
+                    data_type=card.data_type,
+                    role=card.role,
+                    logical=spec.field,
                 ),
                 op=spec.op,
                 values=canonical,
@@ -713,11 +785,15 @@ def run_gates(
                 default_filters=card.default_filters,
                 time_column=(
                     ColumnRef(
-                        schema=time_column.schema, table=time_column.table,
-                        column=time_column.name, data_type=time_column.data_type,
-                        role=time_column.role, logical=time_column.name,
+                        schema=time_column.schema,
+                        table=time_column.table,
+                        column=time_column.name,
+                        data_type=time_column.data_type,
+                        role=time_column.role,
+                        logical=time_column.name,
                     )
-                    if time_column else None
+                    if time_column
+                    else None
                 ),
             )
         )
@@ -725,7 +801,9 @@ def run_gates(
     base = _pick_base(metrics, dimensions, resolved_filters, fields)
     if base is None:
         _fail(
-            report, "G6", ErrorCode.E_COMPILE_FAILED,
+            report,
+            "G6",
+            ErrorCode.E_COMPILE_FAILED,
             "无法确定指标来源表（缺少 default_time_field / 维度 / 过滤 / 明细列）",
             hint="请在语义层补充 default_time_field 或声明指标可下钻维度",
         )
@@ -749,7 +827,9 @@ def run_gates(
         path = _find_path(adjacency, base, target, ctx.max_join_hops)
         if path is None:
             _fail(
-                report, "G6", ErrorCode.E_JOIN_UNVERIFIED,
+                report,
+                "G6",
+                ErrorCode.E_JOIN_UNVERIFIED,
                 f"缺少已确认的 JOIN 路径: {base[0]}.{base[1]} -> {target[0]}.{target[1]}",
                 candidates=_neighbour_candidates(adjacency, base),
                 hint="请在语义层登记 verified 关系边，禁止隐式笛卡尔积",
@@ -757,7 +837,8 @@ def run_gates(
         for step in _path_to_steps(path):
             key = (
                 frozenset({(step.left_schema, step.left_table), (step.right_schema, step.right_table)}),
-                tuple(step.left_columns), tuple(step.right_columns),
+                tuple(step.left_columns),
+                tuple(step.right_columns),
             )
             if key in seen_edges:
                 continue
@@ -783,14 +864,14 @@ def run_gates(
     for metric in metrics:
         expression = metric.expression or ""
         if not expression.strip():
-            _fail(report, "G9", ErrorCode.E_COMPILE_FAILED,
-                  f"指标表达式为空: {metric.name}")
+            _fail(report, "G9", ErrorCode.E_COMPILE_FAILED, f"指标表达式为空: {metric.name}")
         if _UNSAFE_FRAGMENT.search(expression) or _WRITE_EXPR.search(expression):
-            _fail(report, "G9", ErrorCode.E_UNSAFE_SQL,
-                  f"指标表达式含非法片段: {metric.name}")
+            _fail(report, "G9", ErrorCode.E_UNSAFE_SQL, f"指标表达式含非法片段: {metric.name}")
         if _UNSUPPORTED_EXPR.search(expression):
             _fail(
-                report, "G9", ErrorCode.E_UNSUPPORTED,
+                report,
+                "G9",
+                ErrorCode.E_UNSUPPORTED,
                 f"指标表达式需要窗口/CTE/集合运算，契约不支持: {metric.name}",
                 hint="请回退 raw SQL 通道并标记未走契约校验",
             )
@@ -811,7 +892,9 @@ def run_gates(
     for order in intent.order:
         if order.field not in output_names:
             _fail(
-                report, "G10", ErrorCode.E_COMPILE_FAILED,
+                report,
+                "G10",
+                ErrorCode.E_COMPILE_FAILED,
                 f"排序字段不在输出列: {order.field}",
                 candidates=output_names,
             )
@@ -833,7 +916,8 @@ def run_gates(
     if auto_time:
         notes.append(
             f"未提供时间，已按指标默认时间字段补全 {resolved_time.preset} 区间"
-            if resolved_time else "未提供时间，按平台默认口径补全"
+            if resolved_time
+            else "未提供时间，按平台默认口径补全"
         )
 
     resolved_query = ResolvedQuery(
@@ -909,17 +993,21 @@ def _check_permission(
     allowed_ds = {ds for ds, _ in pairs}
     if ctx.datasource.lower() not in allowed_ds:
         _fail(
-            report, "G7", ErrorCode.E_PERMISSION_DENIED,
+            report,
+            "G7",
+            ErrorCode.E_PERMISSION_DENIED,
             f"当前会话未授权数据源: {ctx.datasource}",
             candidates=sorted(allowed_ds),
         )
     allowed_schemas = {schema for ds, schema in pairs if ds == ctx.datasource.lower() and schema}
     if not allowed_schemas:
         return
-    for schema, table in [base, *required]:
+    for schema, _table in [base, *required]:
         if schema and schema.lower() not in allowed_schemas:
             _fail(
-                report, "G7", ErrorCode.E_PERMISSION_DENIED,
+                report,
+                "G7",
+                ErrorCode.E_PERMISSION_DENIED,
                 f"当前会话未授权 schema: {schema}",
                 candidates=sorted(allowed_schemas),
             )

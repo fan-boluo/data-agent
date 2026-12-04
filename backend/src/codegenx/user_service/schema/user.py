@@ -59,6 +59,8 @@ class UserVO(LongIdModel):
     user_profile: str | None = Field(default=None, alias="userProfile")
     user_role: str | None = Field(default=None, alias="userRole")
     create_time: datetime | None = Field(default=None, alias="createTime")
+
+
 class UserRawVO(LongIdModel):
     user_account: str | None = Field(default=None, alias="userAccount")
     user_password: str | None = Field(default=None, alias="userPassword")

@@ -5,6 +5,7 @@
   - 名称与同义词的精确匹配由 gates 基于本模块返回的卡片完成；
   - query_contract 保存编译产物与门禁报告，query_snapshot 保存执行结果指纹。
 """
+
 from __future__ import annotations
 
 import json
@@ -19,6 +20,7 @@ SCHEMA = "semantic"
 # ═══════════════════════════════════════════════════════════
 # 元数据卡片
 # ═══════════════════════════════════════════════════════════
+
 
 @dataclass(frozen=True)
 class MetricCard:
@@ -87,18 +89,14 @@ class SemanticMeta:
         """name / synonyms 精确匹配，verified 优先。"""
         key = str(name or "").strip().lower()
         exact = [m for m in self.metrics if m.name.strip().lower() == key]
-        matches = exact or [
-            m for m in self.metrics if any(s.strip().lower() == key for s in m.synonyms)
-        ]
+        matches = exact or [m for m in self.metrics if any(s.strip().lower() == key for s in m.synonyms)]
         return sorted(matches, key=lambda m: 0 if m.status == "verified" else 1)
 
     def match_columns(self, name: str) -> list[ColumnCard]:
         """name / synonyms 精确匹配，所属表 verified 优先。"""
         key = str(name or "").strip().lower()
         exact = [c for c in self.columns if c.name.strip().lower() == key]
-        matches = exact or [
-            c for c in self.columns if any(s.strip().lower() == key for s in c.synonyms)
-        ]
+        matches = exact or [c for c in self.columns if any(s.strip().lower() == key for s in c.synonyms)]
         return sorted(matches, key=lambda c: 0 if c.table_status == "verified" else 1)
 
 
@@ -153,9 +151,7 @@ def _json_value(value: Any) -> Any:
 
 
 async def list_datasources() -> list[dict]:
-    rows = await fetch(
-        f"SELECT id, name FROM {SCHEMA}.meta_datasource WHERE enabled ORDER BY id"
-    )
+    rows = await fetch(f"SELECT id, name FROM {SCHEMA}.meta_datasource WHERE enabled ORDER BY id")
     return [dict(r) for r in rows]
 
 
@@ -240,6 +236,7 @@ async def load_meta(datasource_id: int, datasource: str = "") -> SemanticMeta:
 # 契约落库
 # ═══════════════════════════════════════════════════════════
 
+
 def _dumps(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, default=str)
 
@@ -273,9 +270,20 @@ async def save_contract(
                 $12, $13, $14::jsonb)
         RETURNING id
         """,
-        user_id, app_id, session_id, turn_id, datasource_id, datasource,
-        _dumps(intent), _dumps(contract), sql, _dumps(params), result_fingerprint,
-        status, error_code, _dumps(gate_report or []),
+        user_id,
+        app_id,
+        session_id,
+        turn_id,
+        datasource_id,
+        datasource,
+        _dumps(intent),
+        _dumps(contract),
+        sql,
+        _dumps(params),
+        result_fingerprint,
+        status,
+        error_code,
+        _dumps(gate_report or []),
     )
     return int(row["id"])
 
@@ -303,7 +311,9 @@ async def load_contract(contract_id: int) -> dict | None:
 
 
 async def load_recent_contract(
-    session_id: str, datasource: str = "", k: int = 3,
+    session_id: str,
+    datasource: str = "",
+    k: int = 3,
 ) -> list[dict]:
     """追问复用的基座：同会话最近 K 条 compiled 契约（§7.2）。"""
     rows = await fetch(
@@ -315,7 +325,9 @@ async def load_recent_contract(
         ORDER BY created_at DESC
         LIMIT $3::int
         """,
-        session_id, datasource or "", max(1, int(k)),
+        session_id,
+        datasource or "",
+        max(1, int(k)),
     )
     result = []
     for r in rows:
@@ -342,7 +354,12 @@ async def save_snapshot(
         VALUES ($1, $2, $3, $4, $5, $6)
         RETURNING id
         """,
-        turn_id, contract_id, int(row_count), data_version, result_fingerprint, result_ref,
+        turn_id,
+        contract_id,
+        int(row_count),
+        data_version,
+        result_fingerprint,
+        result_ref,
     )
     return int(row["id"])
 
@@ -351,5 +368,6 @@ async def touch_contract_result(contract_id: int, result_fingerprint: str) -> No
     """执行后把结果指纹回写契约，供一致性回归比对。"""
     await execute(
         f"UPDATE {SCHEMA}.query_contract SET result_fingerprint = $2 WHERE id = $1",
-        contract_id, result_fingerprint,
+        contract_id,
+        result_fingerprint,
     )

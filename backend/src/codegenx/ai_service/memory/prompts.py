@@ -6,6 +6,7 @@ v1 的相似仲裁（adjudicate）提示词已随「写入时同步 LLM 判重�
 v2 写入不再判重（hot 走 uk_slot upsert、warm append-only），矛盾检测降级为
 每日异步 conflict_detect（P1）。
 """
+
 from __future__ import annotations
 
 import json
@@ -86,9 +87,7 @@ MEMORY_CONFLICT_USER_PROMPT = """\
 
 
 def format_constraints_for_conflict(items: list[str]) -> str:
-    return MEMORY_CONFLICT_USER_PROMPT.format(
-        items="\n".join(f"{i + 1}. {t}" for i, t in enumerate(items))
-    )
+    return MEMORY_CONFLICT_USER_PROMPT.format(items="\n".join(f"{i + 1}. {t}" for i, t in enumerate(items)))
 
 
 def parse_conflict_pairs(raw: str) -> list[tuple[str, str]]:
@@ -108,17 +107,14 @@ def parse_conflict_pairs(raw: str) -> list[tuple[str, str]]:
         if start < 0 or end <= start:
             return []
         try:
-            data = json.loads(text[start:end + 1])
+            data = json.loads(text[start : end + 1])
         except json.JSONDecodeError:
             return []
     if not isinstance(data, list):
         return []
     pairs: list[tuple[str, str]] = []
     for item in data:
-        if (
-            isinstance(item, (list, tuple)) and len(item) == 2
-            and all(isinstance(x, (str, int)) for x in item)
-        ):
+        if isinstance(item, (list, tuple)) and len(item) == 2 and all(isinstance(x, (str, int)) for x in item):
             pairs.append((str(item[0]), str(item[1])))
     return pairs
 
@@ -149,7 +145,7 @@ def parse_extracted_memories(raw: str) -> list[dict]:
         if start < 0 or end <= start:
             return []
         try:
-            data = json.loads(text[start:end + 1])
+            data = json.loads(text[start : end + 1])
         except json.JSONDecodeError:
             return []
     if not isinstance(data, list):
@@ -174,14 +170,16 @@ def parse_extracted_memories(raw: str) -> list[dict]:
             confidence = 0.6
         if source_type == 2:
             confidence = min(confidence, 0.69)  # 推断置信度硬上限（§4.3）
-        result.append({
-            "topic": str(item.get("topic", "") or "").strip()[:32],
-            "memory_type": memory_type,
-            "slot_key": str(item.get("slot_key", "") or "").strip()[:64],
-            "content": content[:500],
-            "source_type": source_type,
-            "confidence": round(confidence, 2),
-        })
+        result.append(
+            {
+                "topic": str(item.get("topic", "") or "").strip()[:32],
+                "memory_type": memory_type,
+                "slot_key": str(item.get("slot_key", "") or "").strip()[:64],
+                "content": content[:500],
+                "source_type": source_type,
+                "confidence": round(confidence, 2),
+            }
+        )
     return result
 
 
@@ -217,7 +215,7 @@ def parse_compressed_memory(raw: str) -> dict | None:
         if start < 0 or end <= start:
             return None
         try:
-            data = json.loads(text[start:end + 1])
+            data = json.loads(text[start : end + 1])
         except json.JSONDecodeError:
             return None
     if not isinstance(data, dict) or not data.get("merge"):

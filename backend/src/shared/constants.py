@@ -1,5 +1,5 @@
-from pathlib import Path
 import os
+from pathlib import Path
 
 # ----------------------页面展示------------------------------
 DEFAULT_PAGE_NUM = 1
@@ -44,12 +44,15 @@ DATA_ROOT_DIR = ROOT_DIR / ".data"
 # 避免与用户自建的 output/ 同名冲突（code/ 是用户自己的工作区，由用户管理）
 SYSTEM_OUTPUT_DIR = "agent_output"
 
+
 def get_runtime_app_dir(user_id: str | int, app_id: str | int) -> Path:
     # 用户/项目 两级目录：.data/{userId}/{appId}
     return DATA_ROOT_DIR / str(user_id) / str(app_id)
 
+
 def get_code_dir(user_id: str | int, app_id: str | int) -> Path:
     return get_runtime_app_dir(user_id, app_id) / "code"
+
 
 def get_output_dir(user_id: str | int, app_id: str | int, *parts: str) -> Path:
     """系统产物目录（图表/报告），位于用户工作区内的专用子目录（文件树可见）。"""
@@ -67,17 +70,17 @@ def get_memory_dir(user_id: str | int, app_id: str | int) -> Path:
 def get_session_dir(user_id: str | int, app_id: str | int) -> Path:
     return get_runtime_app_dir(user_id, app_id) / "session"
 
+
 def get_current_session_dir(user_id: str | int, app_id: str | int, session_id: str) -> Path:
     return get_session_dir(user_id, app_id) / session_id
+
 
 # ------------------------监控---------------------------
 # 是否开启
 TELEMETRY_OPEN = False
 
 # ----------------------python虚拟环境--------------------
-PYTHON_ENV = {
-    "model":r"D:\CondaEnvs\model\python.exe"
-}
+PYTHON_ENV = {"model": r"D:\CondaEnvs\model\python.exe"}
 
 # ----------------------数据源与库绑定--------------------
 # 所有用户项目共用同一个 PG 数据库，每个项目一个 schema
@@ -111,27 +114,27 @@ def resolve_db_schema(db_name: str) -> tuple[str, str]:
         ds, _, sch = db_name.partition(".")
         return ds, sch
     sch = next(
-        (s.split(".", 1)[1] for s in PUBLIC_SCHEMAS
-         if "." in s and s.split(".", 1)[0] == db_name),
+        (s.split(".", 1)[1] for s in PUBLIC_SCHEMAS if "." in s and s.split(".", 1)[0] == db_name),
         "",
     )
     return db_name, sch
 
+
 # ----------------------评测错误分类（docs/标准题集设计.md §4.6）----------------------
 # 自动判定项：程序可直接采信，无需人工复核
 EVAL_ERROR_AUTO = (
-    "response_type_error",   # 未按 answer_type 要求返回 SQL 或文本
-    "syntax_error",          # SQL 语法错误
-    "execution_error",       # 执行报错（字段不存在、类型错误等）
-    "wrong_columns",         # 列数不符、缺列、列类型无法兼容
-    "timeout",               # 执行超时
+    "response_type_error",  # 未按 answer_type 要求返回 SQL 或文本
+    "syntax_error",  # SQL 语法错误
+    "execution_error",  # 执行报错（字段不存在、类型错误等）
+    "wrong_columns",  # 列数不符、缺列、列类型无法兼容
+    "timeout",  # 执行超时
 )
 # 人工复核项：程序打标，由人工确认或修正标签
 EVAL_ERROR_HUMAN = (
-    "wrong_tables",          # 用错了表
-    "wrong_join",            # JOIN 条件错误或漏 JOIN
-    "wrong_filter",          # 过滤条件错误
-    "wrong_aggregation",     # 聚合逻辑错误
+    "wrong_tables",  # 用错了表
+    "wrong_join",  # JOIN 条件错误或漏 JOIN
+    "wrong_filter",  # 过滤条件错误
+    "wrong_aggregation",  # 聚合逻辑错误
     "business_misunderstood",  # SQL 能跑通但业务口径错误，或文本回答未覆盖必要业务判断要点
 )
 EVAL_ERROR_TYPES = EVAL_ERROR_AUTO + EVAL_ERROR_HUMAN

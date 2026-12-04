@@ -1,24 +1,23 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Generic, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer
 
 from ..constants import DEFAULT_PAGE_NUM, DEFAULT_PAGE_SIZE
 
-T = TypeVar("T")
-
 """
 alias:别名，方便前端的驼峰式传入
 """
+
+
 class CamelBaseModel(BaseModel):
     # populate_by_name：既支持python风格的_连接，又支持驼峰命名
     # from_attributes：兼容ORM对象直接转换
     model_config = ConfigDict(populate_by_name=True, from_attributes=True)
 
 
-class BaseResponse(CamelBaseModel, Generic[T]):
+class BaseResponse[T](CamelBaseModel):
     code: int
     data: T | None = None
     message: str
@@ -36,7 +35,7 @@ class PageRequest(CamelBaseModel):
     sort_order: str | None = Field(default="descend", alias="sortOrder")
 
 
-class PageData(CamelBaseModel, Generic[T]):
+class PageData[T](CamelBaseModel):
     records: list[T] = Field(default_factory=list)
     page_number: int = Field(alias="pageNumber")
     page_size: int = Field(alias="pageSize")

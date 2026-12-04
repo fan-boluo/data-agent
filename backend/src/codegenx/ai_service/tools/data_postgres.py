@@ -1,4 +1,4 @@
-﻿"""
+"""
 PostgreSQL 数据分析工具集。
 
 db_name / db_schema 由工具凭 session_id 解析当前数据集（不再由执行器注入）
@@ -23,10 +23,9 @@ import asyncio
 import re
 from typing import Any
 
-from codegenx.ai_service.utils.dbutils import check_sql_safety
 from codegenx.ai_service.tools.base import BaseTool, ToolResult, ToolSession
-from codegenx.ai_service.utils.dbutils import format_rows
-from shared import log, settings
+from codegenx.ai_service.utils.dbutils import check_sql_safety, format_rows
+from shared import log
 
 # 标识符安全校验：只允许 PG 合法标识符字符（双引号内可多字符，这里严格一些防注入）
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_$]*$")
@@ -38,7 +37,6 @@ COL_STATS_TIMEOUT = 30
 
 
 class ExecutePostgresqlTool(BaseTool):
-
     @property
     def name(self) -> str:
         return "execute_postgresql"
@@ -68,7 +66,9 @@ class ExecutePostgresqlTool(BaseTool):
         }
 
     async def execute(
-        self, params: dict, signal: asyncio.Event | None = None,
+        self,
+        params: dict,
+        signal: asyncio.Event | None = None,
     ) -> ToolResult:
         try:
             return await self._do_execute(params)
@@ -95,6 +95,7 @@ class ExecutePostgresqlTool(BaseTool):
         check_sql_safety(sql)
 
         from codegenx.ai_service.agent.db import postgres_manager
+
         rows = await postgres_manager.query(db_name, sql, schema=schema)
         row_count = len(rows)
 
@@ -107,6 +108,7 @@ class ExecutePostgresqlTool(BaseTool):
 # ═══════════════════════════════════════════════════════════
 # 辅助函数：标识符安全 + 表引用解析
 # ═══════════════════════════════════════════════════════════
+
 
 def _quote_ident(name: str) -> str:
     """双引号包裹标识符（schema 名/表名/列名），防注入。"""
@@ -137,9 +139,7 @@ _COLUMNS_SQL = (
     "ORDER BY c.ordinal_position"
 )
 
-_TABLE_COMMENT_SQL = (
-    "SELECT COALESCE(obj_description('{schema_filter_clause}'::regclass), '') AS table_comment"
-)
+_TABLE_COMMENT_SQL = "SELECT COALESCE(obj_description('{schema_filter_clause}'::regclass), '') AS table_comment"
 
 _INDEX_SQL = (
     "SELECT i.relname AS index_name, idx.indisunique AS is_unique, "
@@ -182,7 +182,6 @@ _LIST_TABLES_SQL_WITH_SCHEMA = (
 
 
 class ListTablesTool(BaseTool):
-
     @property
     def name(self) -> str:
         return "list_tables"
@@ -207,7 +206,9 @@ class ListTablesTool(BaseTool):
         }
 
     async def execute(
-        self, params: dict, signal: asyncio.Event | None = None,
+        self,
+        params: dict,
+        signal: asyncio.Event | None = None,
     ) -> ToolResult:
         try:
             return await self._do_execute(params)
@@ -225,6 +226,7 @@ class ListTablesTool(BaseTool):
         schema = str(params.get("db_schema") or sess.db_schema).strip()
 
         from codegenx.ai_service.agent.db import postgres_manager
+
         # 用 postgres_manager.query 走连接池 + search_path 模式
         # 因为 list_tables SQL 不含占位参数，直接字符串拼 schema_filter 也行
         if schema:
@@ -257,7 +259,8 @@ class ListTablesTool(BaseTool):
         output = f"schema {schema_label} 共有 {len(rows)} 张表:\n"
         output += format_rows(rows)
         return ToolResult(
-            success=True, data=output,
+            success=True,
+            data=output,
             render=f"schema {schema_label}: {len(rows)} 张表",
         )
 
@@ -266,8 +269,8 @@ class ListTablesTool(BaseTool):
 # 3. describe_table — 表结构精读（列/类型/主键/索引/行数）
 # ═══════════════════════════════════════════════════════════
 
-class DescribeTableTool(BaseTool):
 
+class DescribeTableTool(BaseTool):
     @property
     def name(self) -> str:
         return "describe_table"
@@ -298,7 +301,9 @@ class DescribeTableTool(BaseTool):
         }
 
     async def execute(
-        self, params: dict, signal: asyncio.Event | None = None,
+        self,
+        params: dict,
+        signal: asyncio.Event | None = None,
     ) -> ToolResult:
         try:
             return await self._do_execute(params)
@@ -321,6 +326,7 @@ class DescribeTableTool(BaseTool):
         schema = schema_from_ref or str(params.get("db_schema") or sess.db_schema).strip()
 
         from codegenx.ai_service.agent.db import postgres_manager
+
         # 并行查：列信息、索引、表注释、行数估算
         cols_sql = _build_columns_sql(table, schema)
         index_sql = _build_index_sql(table, schema)
@@ -332,7 +338,10 @@ class DescribeTableTool(BaseTool):
         est_rows_task = postgres_manager.get_table_rows_estimate(db_name, table, schema=schema)
 
         columns, indexes, comment_rows, est_rows = await asyncio.gather(
-            cols_task, index_task, comment_task, est_rows_task,
+            cols_task,
+            index_task,
+            comment_task,
+            est_rows_task,
         )
 
         comment = comment_rows[0]["table_comment"] if comment_rows else ""
@@ -363,7 +372,8 @@ class DescribeTableTool(BaseTool):
             lines.append(format_rows(indexes))
 
         return ToolResult(
-            success=True, data="\n".join(lines),
+            success=True,
+            data="\n".join(lines),
             render=f"表结构: {schema_label}.{table} ({n_cols} 列)",
         )
 
@@ -378,7 +388,11 @@ def _build_columns_sql(table: str, schema: str) -> str:
     else:
         table_ref = table_ident
     # 用 $1 占位表名（asyncpg 参数化），schema 通过 query 的 search_path 生效
-    schema_filter = f"AND c.table_schema = '{schema}'" if schema else "AND c.table_schema NOT IN ('pg_catalog', 'information_schema')"
+    schema_filter = (
+        f"AND c.table_schema = '{schema}'"
+        if schema
+        else "AND c.table_schema NOT IN ('pg_catalog', 'information_schema')"
+    )
     return (
         "SELECT "
         "column_name, "
@@ -427,10 +441,7 @@ def _build_index_sql(table: str, schema: str) -> str:
 
 def _build_table_comment_sql(table: str, schema: str) -> str:
     """构造查表注释的 SQL。"""
-    if schema:
-        table_ref = f"{_quote_ident(schema)}.{_quote_ident(table)}"
-    else:
-        table_ref = _quote_ident(table)
+    table_ref = f"{_quote_ident(schema)}.{_quote_ident(table)}" if schema else _quote_ident(table)
     return f"SELECT COALESCE(obj_description('{table_ref}'::regclass), '') AS table_comment"
 
 
@@ -438,8 +449,8 @@ def _build_table_comment_sql(table: str, schema: str) -> str:
 # 4. sample_rows — TABLESAMPLE 采样（禁止 RANDOM() 全表扫描）
 # ═══════════════════════════════════════════════════════════
 
-class SampleRowsTool(BaseTool):
 
+class SampleRowsTool(BaseTool):
     @property
     def name(self) -> str:
         return "sample_rows"
@@ -474,7 +485,9 @@ class SampleRowsTool(BaseTool):
         }
 
     async def execute(
-        self, params: dict, signal: asyncio.Event | None = None,
+        self,
+        params: dict,
+        signal: asyncio.Event | None = None,
     ) -> ToolResult:
         try:
             return await self._do_execute(params)
@@ -520,18 +533,11 @@ class SampleRowsTool(BaseTool):
         # 优先 TABLESAMPLE SYSTEM(n)：物理块采样，百万级大表也很快
         # SYSTEM 采样返回行数 ≈ total_rows * n%，最后用 LIMIT 收束
         est_rows = await postgres_manager.get_table_rows_estimate(db_name, table, schema=schema)
-        if est_rows > 10_000:
-            # 大表：用 5% SYSTEM 采样（最多返回约 5% 行，LIMIT 收束到 limit）
-            sample_pct = 5
-        else:
-            # 小表：全量取前 limit 行，不用采样
-            sample_pct = 100
+        # 大表（>1 万行）用 5% SYSTEM 采样；小表全量取前 limit 行，不用采样
+        sample_pct = 5 if est_rows > 10_000 else 100
 
         if sample_pct < 100:
-            sql = (
-                f"SELECT {cols_quoted} FROM {table_ref} "
-                f"TABLESAMPLE SYSTEM({sample_pct}) LIMIT {limit}"
-            )
+            sql = f"SELECT {cols_quoted} FROM {table_ref} TABLESAMPLE SYSTEM({sample_pct}) LIMIT {limit}"
         else:
             sql = f"SELECT {cols_quoted} FROM {table_ref} LIMIT {limit}"
 
@@ -550,7 +556,8 @@ class SampleRowsTool(BaseTool):
         output += format_rows(rows)
         sample_note = f"（TABLESAMPLE {sample_pct}%）" if sample_pct < 100 else ""
         return ToolResult(
-            success=True, data=output,
+            success=True,
+            data=output,
             render=f"采样: {schema_label}.{table} ({len(rows)} 行){sample_note}",
         )
 
@@ -558,6 +565,7 @@ class SampleRowsTool(BaseTool):
 # ═══════════════════════════════════════════════════════════
 # 5. describe_table_stats — 数值/类别/相关性统计
 # ═══════════════════════════════════════════════════════════
+
 
 # 列优先级：数值 > 时间 > 日期 > 低基数字符串
 def _rank_column_priority(data_type: str) -> int:
@@ -572,7 +580,6 @@ def _rank_column_priority(data_type: str) -> int:
 
 
 class DescribeTableStatsTool(BaseTool):
-
     @property
     def name(self) -> str:
         return "describe_table_stats"
@@ -613,22 +620,27 @@ class DescribeTableStatsTool(BaseTool):
         }
 
     async def execute(
-        self, params: dict, signal: asyncio.Event | None = None,
+        self,
+        params: dict,
+        signal: asyncio.Event | None = None,
     ) -> ToolResult:
         try:
-            return await self._do_execute(params,signal)
+            return await self._do_execute(params, signal)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
             log.warning("describe_table_stats 执行异常: {}", exc)
             return ToolResult(success=False, message=f"获取统计信息失败: {exc}")
 
-    async def _do_execute(self, params: dict,signal: asyncio.Event|None ) -> ToolResult:
+    async def _do_execute(self, params: dict, signal: asyncio.Event | None) -> ToolResult:
         from codegenx.ai_service.data_analysis.stats_engine import (
-            compute_numeric_stats, compute_categorical_stats,
-            compute_correlation, format_numeric_stats,
-            format_categorical_stats, format_correlation,
             _resolve_sample_pct,
+            compute_categorical_stats,
+            compute_correlation,
+            compute_numeric_stats,
+            format_categorical_stats,
+            format_correlation,
+            format_numeric_stats,
         )
 
         sess = await ToolSession.load(params)
@@ -688,10 +700,21 @@ class DescribeTableStatsTool(BaseTool):
 
         # 数值列 vs 类别列分类（基于 data_type）
         def _is_numeric(dtype: str) -> bool:
-            return any(t in dtype for t in (
-                "int", "float", "double", "decimal", "numeric",
-                "real", "bigint", "smallint", "integer", "money",
-            ))
+            return any(
+                t in dtype
+                for t in (
+                    "int",
+                    "float",
+                    "double",
+                    "decimal",
+                    "numeric",
+                    "real",
+                    "bigint",
+                    "smallint",
+                    "integer",
+                    "money",
+                )
+            )
 
         numeric_results: dict[str, dict] = {}
         categorical_results: dict[str, dict] = {}
@@ -700,10 +723,7 @@ class DescribeTableStatsTool(BaseTool):
         # 一次取所有目标列的样本数据（TABLESAMPLE 快），再在内存里逐列统计
         cols_quoted = ", ".join(_quote_ident(c) for c in target_cols)
         if sample_pct < 100:
-            sample_sql = (
-                f"SELECT {cols_quoted} FROM {table_ref} "
-                f"TABLESAMPLE SYSTEM({sample_pct})"
-            )
+            sample_sql = f"SELECT {cols_quoted} FROM {table_ref} TABLESAMPLE SYSTEM({sample_pct})"
         else:
             sample_sql = f"SELECT {cols_quoted} FROM {table_ref}"
 
@@ -712,13 +732,14 @@ class DescribeTableStatsTool(BaseTool):
                 postgres_manager.query(db_name, sample_sql, schema=schema),
                 timeout=COL_STATS_TIMEOUT * 4,  # TABLESAMPLE 取数超时放大
             )
-        except asyncio.TimeoutError:
+        except TimeoutError:
             return ToolResult(
                 success=False,
                 message=f"TABLESAMPLE 取数超时（>{COL_STATS_TIMEOUT * 4}s），请手动指定更小的 sample_pct",
             )
 
         import numpy as np
+
         for col in target_cols:
             if signal and signal.is_set():
                 raise asyncio.CancelledError("Operation aborted")
@@ -743,10 +764,12 @@ class DescribeTableStatsTool(BaseTool):
         if sample_pct >= 100 and len(numeric_results) >= 2 and len(numeric_results) <= 15:
             try:
                 num_cols = list(numeric_results.keys())
-                matrix = np.array([
-                    [float(r.get(c, np.nan)) if r.get(c) is not None else np.nan for c in num_cols]
-                    for r in sample_rows
-                ]).T
+                matrix = np.array(
+                    [
+                        [float(r.get(c, np.nan)) if r.get(c) is not None else np.nan for c in num_cols]
+                        for r in sample_rows
+                    ]
+                ).T
                 # 去除含 NaN 的行
                 valid = ~np.any(np.isnan(matrix), axis=0)
                 matrix = matrix[:, valid]
@@ -782,6 +805,7 @@ class DescribeTableStatsTool(BaseTool):
         n_stats = len(numeric_results) + len(categorical_results)
         lines.append(f"共统计 {n_stats} 列")
         return ToolResult(
-            success=True, data="\n".join(lines),
+            success=True,
+            data="\n".join(lines),
             render=f"统计: {schema_label}.{table} ({n_stats} 列)",
         )

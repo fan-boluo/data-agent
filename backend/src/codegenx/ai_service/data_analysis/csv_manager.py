@@ -10,18 +10,16 @@ CsvManager — CSV 文件读取管理
 """
 
 import csv
-import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-
-import numpy as np
 
 from shared import log
 
 # 可选依赖
 try:
     import chardet
+
     _HAS_CHARDET = True
 except ImportError:
     chardet = None  # type: ignore
@@ -29,6 +27,7 @@ except ImportError:
 
 try:
     import pandas as pd
+
     _HAS_PANDAS = True
 except ImportError:
     pd = None  # type: ignore
@@ -38,7 +37,7 @@ except ImportError:
 # ── 配置 ──────────────────────────────────────────────────
 
 MAX_FILE_SIZE_MB = 500
-LARGE_CSV_ROWS = 500_000     # 50 万行 → 采样
+LARGE_CSV_ROWS = 500_000  # 50 万行 → 采样
 VERY_LARGE_CSV_ROWS = 2_000_000  # 200 万行 → 更小采样
 
 DEFAULT_ENCODINGS = ["utf-8", "gbk", "gb2312", "gb18030", "latin-1"]
@@ -64,8 +63,8 @@ class CsvManager:
         # 必须在 data_dir 下
         try:
             p.relative_to(data_dir)
-        except ValueError:
-            raise ValueError(f"文件不在允许的目录中: {data_dir}")
+        except ValueError as exc:
+            raise ValueError(f"文件不在允许的目录中: {data_dir}") from exc
 
         if not p.exists():
             raise FileNotFoundError(f"文件不存在: {file_path}")
@@ -76,8 +75,7 @@ class CsvManager:
         size_mb = p.stat().st_size / (1024 * 1024)
         if size_mb > self.config.max_file_size_mb:
             raise ValueError(
-                f"文件过大 ({size_mb:.1f}MB > {self.config.max_file_size_mb}MB)，"
-                f"拒绝全量读取。请使用采样参数"
+                f"文件过大 ({size_mb:.1f}MB > {self.config.max_file_size_mb}MB)，拒绝全量读取。请使用采样参数"
             )
 
         return p
@@ -97,7 +95,7 @@ class CsvManager:
     def _detect_separator(self, file_path: Path, encoding: str) -> str:
         """用 csv.Sniffer 自动检测分隔符，失败时回退到逗号。"""
         try:
-            with open(file_path, "r", encoding=encoding, newline="") as f:
+            with open(file_path, encoding=encoding, newline="") as f:
                 sample = f.read(10_000)
             dialect = csv.Sniffer().sniff(sample, delimiters=",;\t|")
             return dialect.delimiter
@@ -107,7 +105,7 @@ class CsvManager:
     def _estimate_rows(self, file_path: Path, encoding: str, sep: str) -> int:
         """快速估算行数（大文件不逐行计数）。"""
         file_size = file_path.stat().st_size
-        with open(file_path, "r", encoding=encoding, newline="") as f:
+        with open(file_path, encoding=encoding, newline="") as f:
             # 读前 1000 行算平均行长
             reader = csv.reader(f, delimiter=sep)
             total_bytes = 0
@@ -142,7 +140,7 @@ class CsvManager:
         estimated_rows = self._estimate_rows(p, encoding, sep)
 
         # 读 header
-        with open(p, "r", encoding=encoding, newline="") as f:
+        with open(p, encoding=encoding, newline="") as f:
             reader = csv.reader(f, delimiter=sep)
             header = next(reader, [])
             n_cols = len(header)
@@ -166,7 +164,7 @@ class CsvManager:
         encoding = self._detect_encoding(p)
         sep = self._detect_separator(p, encoding)
 
-        with open(p, "r", encoding=encoding, newline="") as f:
+        with open(p, encoding=encoding, newline="") as f:
             reader = csv.reader(f, delimiter=sep)
             header = next(reader, [])
             rows = []
@@ -177,8 +175,7 @@ class CsvManager:
 
         return {"columns": header, "rows": rows, "n_rows_sampled": len(rows)}
 
-    def read_dataframe(self, file_path: str, sample_pct: int = 100,
-                       nrows: int | None = None) -> "pd.DataFrame":
+    def read_dataframe(self, file_path: str, sample_pct: int = 100, nrows: int | None = None) -> "pd.DataFrame":
         """用 pandas 读取数据（用于统计计算）。
         sample_pct < 100 时等距采样。
         """
@@ -208,9 +205,11 @@ class CsvManager:
         header_row = pd.read_csv(p, encoding=encoding, sep=sep, nrows=0)
         # 跳过读取
         df = pd.read_csv(
-            p, encoding=encoding, sep=sep,
+            p,
+            encoding=encoding,
+            sep=sep,
             skiprows=lambda i: i > 0 and (i - 1) % (skip_rows + 1) != 0,
         )
         # 对齐列名
-        df.columns = header_row.columns.tolist()[:len(df.columns)]
+        df.columns = header_row.columns.tolist()[: len(df.columns)]
         return df

@@ -14,19 +14,21 @@
   FATAL             不重试，切 fallback（换 provider 可能解决 401/404），不计熔断失败；
   LOGIC             本地 bug，立即抛出，绝不能被重试/降级掩盖。
 """
+
 from __future__ import annotations
 
 import asyncio
 import random
 import time
-from typing import Any, AsyncGenerator, Dict, List, Optional, Sequence
-
-from shared import log
+from collections.abc import AsyncGenerator, Sequence
+from contextlib import suppress
+from typing import Any
 
 from codegenx.ai_service.llm.async_client import get_llm
 from codegenx.ai_service.llm.errors import LLMErrorClass, classify_llm_error
 from codegenx.ai_service.trace import current_app_id, get_current_agent, get_turn_binding, start_span
 from codegenx.ai_service.utils.config import config
+from shared import log
 
 
 class LLMNoModelAvailableError(RuntimeError):
@@ -35,30 +37,26 @@ class LLMNoModelAvailableError(RuntimeError):
 
 # ── 指标埋点（守卫式：埋点绝不阻断业务）────────────────────────────────────
 
+
 def _metrics():
     from codegenx.ai_service.trace import metrics as m
+
     return m
 
 
 def _inc(name: str, **labels) -> None:
-    try:
+    with suppress(Exception):
         getattr(_metrics(), name).labels(**labels).inc()
-    except Exception:  # noqa: BLE001
-        pass
 
 
 def _dec(name: str, **labels) -> None:
-    try:
+    with suppress(Exception):
         getattr(_metrics(), name).labels(**labels).dec()
-    except Exception:  # noqa: BLE001
-        pass
 
 
 def _set_gauge(name: str, value: float, **labels) -> None:
-    try:
+    with suppress(Exception):
         getattr(_metrics(), name).labels(**labels).set(value)
-    except Exception:  # noqa: BLE001
-        pass
 
 
 def _record_usage(model: str, usage: Any) -> None:
@@ -80,10 +78,13 @@ def _record_usage(model: str, usage: Any) -> None:
         return
     log.debug(
         "[llm_usage] model={} prompt_tokens={} completion_tokens={}",
-        model, prompt, completion,
+        model,
+        prompt,
+        completion,
     )
     try:
         from codegenx.ai_service.trace import current_app_id
+
         m = _metrics()
         app_id = current_app_id()
         if prompt:
@@ -103,24 +104,26 @@ def _usage_ints(usage: Any) -> tuple[int, int]:
     return int(getattr(usage, "prompt_tokens", 0) or 0), int(getattr(usage, "completion_tokens", 0) or 0)
 
 
-def _record_call(trigger: str, model: str, cls: Optional[LLMErrorClass],
-                 total_ms: float = 0.0, first_token_ms: float = 0.0) -> None:
+def _record_call(
+    trigger: str, model: str, cls: LLMErrorClass | None, total_ms: float = 0.0, first_token_ms: float = 0.0
+) -> None:
     """LLM 调用 attempt 唯一喂入（守卫式）：计数含失败分类，trigger=触发来源。
 
     每次 attempt（成功+失败）喂一次；app_id 按 turn 上下文归因
     （在线=真实 app，后台任务=system）；延迟/首 token 仅成功（cls=None）时 observe。
     """
-    try:
+    with suppress(Exception):  # 埋点失败静默
         _metrics().feed_llm_attempt(
-            app_id=current_app_id(), model=model, trigger=trigger,
+            app_id=current_app_id(),
+            model=model,
+            trigger=trigger,
             outcome="ok" if cls is None else f"error_{cls.value}",
-            total_ms=total_ms, first_token_ms=first_token_ms,
+            total_ms=total_ms,
+            first_token_ms=first_token_ms,
         )
-    except Exception:  # noqa: BLE001 — 埋点失败静默
-        pass
 
 
-def _llm_span(model: str, messages: List[Dict[str, Any]]):
+def _llm_span(model: str, messages: list[dict[str, Any]]):
     """llm span（观测直埋）：name 取当前 agent 域；无 turn 绑定时 no-op。
 
     input 防膨胀：在线问答（chat_messages 为真相源）存引用——messages_ref +
@@ -130,7 +133,7 @@ def _llm_span(model: str, messages: List[Dict[str, Any]]):
     """
     binding = get_turn_binding()
     if binding is not None and not binding.inline_input:
-        input_data: Dict[str, Any] = {
+        input_data: dict[str, Any] = {
             "messages_ref": "chat_messages",
             "message_count": len(messages),
         }
@@ -146,6 +149,7 @@ def _llm_span(model: str, messages: List[Dict[str, Any]]):
 
 
 # ── 三态熔断器 ──────────────────────────────────────────────────────────────
+
 
 class CircuitBreaker:
     """closed →(连续失败≥阈值)→ open →(冷却期)→ half_open →(探测达标)→ closed。
@@ -228,9 +232,7 @@ class CircuitBreaker:
             if self._state == "half_open":
                 self._half_success += 1
                 self._half_total += 1
-                if self._half_total >= 2 and (
-                    self._half_success / self._half_total >= self._half_open_success_rate
-                ):
+                if self._half_total >= 2 and (self._half_success / self._half_total >= self._half_open_success_rate):
                     self._enter("closed")  # 探测达标，恢复
             elif self._state == "closed":
                 self._consecutive_failures = 0
@@ -274,7 +276,7 @@ class CircuitBreaker:
         )
 
 
-_breakers: Dict[str, CircuitBreaker] = {}
+_breakers: dict[str, CircuitBreaker] = {}
 
 
 def get_breaker(model_name: str) -> CircuitBreaker:
@@ -298,19 +300,19 @@ def get_breaker(model_name: str) -> CircuitBreaker:
     return breaker
 
 
-def circuit_snapshot() -> Dict[str, str]:
+def circuit_snapshot() -> dict[str, str]:
     """全部熔断器状态快照（管理/排障用）。"""
     return {k: b.state for k, b in _breakers.items()}
 
 
-def log_breaker_snapshot(prefix: str = "") -> Dict[str, str]:
+def log_breaker_snapshot(prefix: str = "") -> dict[str, str]:
     """打印全部熔断器当前状态：一行聚合 + 逐条明细（启动完成/排障用）。"""
     snapshot = circuit_snapshot()
     head = f"[llm_breaker] {prefix}".rstrip()
     if not snapshot:
         log.info("{} 无已注册熔断器", head)
         return snapshot
-    counts: Dict[str, int] = {}
+    counts: dict[str, int] = {}
     for state in snapshot.values():
         counts[state] = counts.get(state, 0) + 1
     brief = " / ".join(f"{s}×{n}" for s, n in sorted(counts.items()))
@@ -322,7 +324,8 @@ def log_breaker_snapshot(prefix: str = "") -> Dict[str, str]:
 
 # ── 内部工具 ───────────────────────────────────────────────────────────────
 
-def _retry_after_seconds(exc: BaseException, cap: float) -> Optional[float]:
+
+def _retry_after_seconds(exc: BaseException, cap: float) -> float | None:
     """从 429 响应提取 Retry-After（秒），封顶 cap；取不到返回 None。"""
     headers = getattr(getattr(exc, "response", None), "headers", None)
     raw = None
@@ -339,27 +342,33 @@ def _retry_after_seconds(exc: BaseException, cap: float) -> Optional[float]:
     return None
 
 
-def _backoff_delay(attempt: int, exc: Optional[BaseException] = None) -> float:
+def _backoff_delay(attempt: int, exc: BaseException | None = None) -> float:
     """指数退避 + 抖动；429 带合法 Retry-After 时取两者较大值（封顶）。"""
     cfg = config.llm
-    base = min(cfg.backoff_base_seconds * (2 ** attempt), cfg.backoff_max_seconds)
+    base = min(cfg.backoff_base_seconds * (2**attempt), cfg.backoff_max_seconds)
     ra = _retry_after_seconds(exc, cfg.backoff_max_seconds) if exc is not None else None
     delay = max(base, ra) if ra is not None else base
     return delay + random.uniform(0, 0.25 * base)
 
 
-def _log_call(label: str, model: str, attempt: int, latency_s: float,
-              outcome: str, fallback_used: bool = False) -> None:
+def _log_call(
+    label: str, model: str, attempt: int, latency_s: float, outcome: str, fallback_used: bool = False
+) -> None:
     # 结构化调用日志：只记元数据，不记消息内容
     log.debug(
         "[llm_call] label={} model={} attempt={} outcome={} fallback={} latency={:.2f}s",
-        label, model, attempt, outcome, fallback_used, latency_s,
+        label,
+        model,
+        attempt,
+        outcome,
+        fallback_used,
+        latency_s,
     )
 
 
-def _exec_kwargs(tools=None, max_tokens=None, temperature=None) -> Dict[str, Any]:
+def _exec_kwargs(tools=None, max_tokens=None, temperature=None) -> dict[str, Any]:
     """只透传显式给出的参数，其余交给 AsyncLLMClient 的默认值。"""
-    kwargs: Dict[str, Any] = {}
+    kwargs: dict[str, Any] = {}
     if tools is not None:
         kwargs["tools"] = tools
     if max_tokens is not None:
@@ -371,14 +380,15 @@ def _exec_kwargs(tools=None, max_tokens=None, temperature=None) -> Dict[str, Any
 
 # ── 非流式执行 ─────────────────────────────────────────────────────────────
 
+
 async def resilient_invoke(
-    messages: List[Dict[str, Any]],
+    messages: list[dict[str, Any]],
     *,
     chain: Sequence[str],
     label: str = "",
-    tools: Optional[List[Dict]] = None,
-    max_tokens: Optional[int] = None,
-    temperature: Optional[float] = None,
+    tools: list[dict] | None = None,
+    max_tokens: int | None = None,
+    temperature: float | None = None,
 ) -> dict[Any, Any]:
     """非流式调用：同模型退避重试 → 逐级 fallback（每级独立熔断）。
 
@@ -387,7 +397,7 @@ async def resilient_invoke(
     """
     chain = [m for m in chain if str(m or "").strip()]
     kwargs = _exec_kwargs(tools, max_tokens, temperature)
-    last_exc: Optional[BaseException] = None
+    last_exc: BaseException | None = None
     max_attempts = max(0, config.llm.max_attempts)
 
     for idx, model in enumerate(chain):
@@ -409,16 +419,20 @@ async def resilient_invoke(
                 async with _llm_span(model, messages) as span:
                     llm_response, usage = await get_llm(model).invoke(messages, **kwargs)
                     prompt, completion = _usage_ints(usage)
-                    span.add_attributes({
-                        "model": model,
-                        "finish_reason": str(llm_response.get("finish_reason") or ""),
-                        "prompt_tokens": prompt,
-                        "completion_tokens": completion,
-                    })
-                    span.set_output({
-                        "content": llm_response.get("content") or "",
-                        "tool_calls": llm_response.get("tool_calls") or [],
-                    })
+                    span.add_attributes(
+                        {
+                            "model": model,
+                            "finish_reason": str(llm_response.get("finish_reason") or ""),
+                            "prompt_tokens": prompt,
+                            "completion_tokens": completion,
+                        }
+                    )
+                    span.set_output(
+                        {
+                            "content": llm_response.get("content") or "",
+                            "tool_calls": llm_response.get("tool_calls") or [],
+                        }
+                    )
                 await breaker.record_success()
                 _record_usage(model, usage)
                 _record_call(label, model, None, (time.monotonic() - t0) * 1000, 0.0)
@@ -431,8 +445,7 @@ async def resilient_invoke(
             except Exception as exc:
                 cls = classify_llm_error(exc)
                 _record_call(label, model, cls)
-                _log_call(label, model, attempt, time.monotonic() - t0,
-                          f"error_{cls.value}", fallback_used)
+                _log_call(label, model, attempt, time.monotonic() - t0, f"error_{cls.value}", fallback_used)
                 last_exc = exc
                 # 半开探测无论错误类型都要收敛；闭态只有上游健康类失败才计熔断
                 await breaker.record_failure(count_as_failure=(cls is LLMErrorClass.RETRYABLE))
@@ -447,7 +460,13 @@ async def resilient_invoke(
                 delay = _backoff_delay(attempt, exc)
                 log.warning(
                     "[llm] label={} model={} 瞬态错误({})，{:.1f}s 后重试（{}/{}）: {}",
-                    label, model, cls.value, delay, attempt + 1, max_attempts, exc,
+                    label,
+                    model,
+                    cls.value,
+                    delay,
+                    attempt + 1,
+                    max_attempts,
+                    exc,
                 )
                 # 重试中状态：退避等待期 +1，醒来 -1（并发下反映"此刻有几个调用在挣扎"）
                 _inc("llm_retrying", model=model)
@@ -461,16 +480,17 @@ async def resilient_invoke(
 
 # ── 流式执行 ───────────────────────────────────────────────────────────────
 
+
 async def resilient_invoke_stream(
-    messages: List[Dict[str, Any]],
+    messages: list[dict[str, Any]],
     *,
     chain: Sequence[str],
     label: str = "",
-    tools: Optional[List[Dict]] = None,
-    max_tokens: Optional[int] = None,
-    temperature: Optional[float] = None,
-    timeout: Optional[float] = None,
-) -> AsyncGenerator[Dict[str, Any], None]:
+    tools: list[dict] | None = None,
+    max_tokens: int | None = None,
+    temperature: float | None = None,
+    timeout: float | None = None,
+) -> AsyncGenerator[dict[str, Any], None]:
     """流式调用：重试/换模型仅限**首 chunk 之前**；首 chunk 后失败直接抛。
 
     一旦有内容已透传给上层消费者，任何失败都不能透明重放，只能让本轮显式失败
@@ -480,7 +500,7 @@ async def resilient_invoke_stream(
     kwargs = _exec_kwargs(tools, max_tokens, temperature)
     if timeout is not None:
         kwargs["timeout"] = timeout
-    last_exc: Optional[BaseException] = None
+    last_exc: BaseException | None = None
     max_attempts = max(0, config.llm.max_attempts)
 
     for idx, model in enumerate(chain):
@@ -519,12 +539,14 @@ async def resilient_invoke_stream(
                             usage = info.get("usage")
                             _record_usage(model, usage)
                             prompt, completion = _usage_ints(usage)
-                            span.add_attributes({
-                                "model": str(info.get("model") or model),
-                                "finish_reason": str(info.get("finish_reason") or ""),
-                                "prompt_tokens": prompt,
-                                "completion_tokens": completion,
-                            })
+                            span.add_attributes(
+                                {
+                                    "model": str(info.get("model") or model),
+                                    "finish_reason": str(info.get("finish_reason") or ""),
+                                    "prompt_tokens": prompt,
+                                    "completion_tokens": completion,
+                                }
+                            )
                         yield item
                     span.set_output({"content": "".join(content_parts), "tool_calls": tool_calls_meta})
                 await breaker.record_success()
@@ -538,15 +560,13 @@ async def resilient_invoke_stream(
             except Exception as exc:
                 cls = classify_llm_error(exc)
                 _record_call(label, model, cls)
-                _log_call(label, model, attempt, time.monotonic() - t0,
-                          f"error_{cls.value}", fallback_used)
+                _log_call(label, model, attempt, time.monotonic() - t0, f"error_{cls.value}", fallback_used)
                 last_exc = exc
                 # 半开探测无论错误类型都要收敛；闭态只有上游健康类失败才计熔断
                 await breaker.record_failure(count_as_failure=(cls is LLMErrorClass.RETRYABLE))
                 if first_chunk_seen:
                     # 首 chunk 已透传：只能显式失败（透明重放会让用户看到重复内容）
-                    log.warning("[llm] label={} 首 chunk 后失败({})，终止本轮: {}",
-                                label, cls.value, exc)
+                    log.warning("[llm] label={} 首 chunk 后失败({})，终止本轮: {}", label, cls.value, exc)
                     raise
                 if cls is LLMErrorClass.LOGIC:
                     raise
@@ -559,7 +579,13 @@ async def resilient_invoke_stream(
                 delay = _backoff_delay(attempt, exc)
                 log.warning(
                     "[llm] label={} model={} 流式瞬态错误({})，{:.1f}s 后重试（{}/{}）: {}",
-                    label, model, cls.value, delay, attempt + 1, max_attempts, exc,
+                    label,
+                    model,
+                    cls.value,
+                    delay,
+                    attempt + 1,
+                    max_attempts,
+                    exc,
                 )
                 # 重试中状态：退避等待期 +1，醒来 -1（并发下反映"此刻有几个调用在挣扎"）
                 _inc("llm_retrying", model=model)

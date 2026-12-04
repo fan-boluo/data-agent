@@ -9,6 +9,7 @@
 执行循环由 BaseReActAgent 原生 tool_calls 循环承担：think → plot_chart × N →
 generate_report → 自由文本作答。
 """
+
 from __future__ import annotations
 
 from typing import Any
@@ -18,7 +19,6 @@ from codegenx.ai_service.agent.agents.agent import AgentMessage
 from codegenx.ai_service.agent.agents.base_react_agent import BaseReActAgent
 from codegenx.ai_service.context.common_context import CommonContext
 from codegenx.ai_service.prompt.prompt_manager import PromptConfig
-from codegenx.ai_service.schema.ai_schema import UserAIRequest
 from shared import log
 
 
@@ -31,8 +31,7 @@ class ReportAgent(BaseReActAgent):
         role="Report Writer",
         name="reporter",  # 和 config.json 中的 name 对应
         goal="按任务要求规划图表并逐张生成，拼接成图文并茂的 Markdown 分析报告，给出结论",
-        desc="规划需要哪些图表（维度/指标/标题），调用 plot_chart 逐张出图，"
-             "生成 Markdown 报告并回传报告路径与核心结论",
+        desc="规划需要哪些图表（维度/指标/标题），调用 plot_chart 逐张出图，生成 Markdown 报告并回传报告路径与核心结论",
         is_retry_chat=False,
         retry_goal="",
         retry_constraints=[],
@@ -61,8 +60,7 @@ class ReportAgent(BaseReActAgent):
     def __init__(self, context: CommonContext | None = None):
         super().__init__(context=context)
 
-    async def observation(self, msg: AgentMessage, act_output: ActOutput,
-                          llm_response: dict[Any, Any]) -> AgentMessage:
+    async def observation(self, msg: AgentMessage, act_output: ActOutput, llm_response: dict[Any, Any]) -> AgentMessage:
         """观察最终答复：报告路径+图表清单+结论回传调用方（lead 汇总消费）。"""
         final_text = str(llm_response.get("content") or "").strip()
         if not final_text:

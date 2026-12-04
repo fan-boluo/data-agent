@@ -23,4 +23,5 @@ def get_client_ip(request: Request) -> str:
 
 def camel_to_snake(data: dict) -> dict:
     import re
-    return {re.sub(r'(?<!^)(?=[A-Z])', '_', k).lower(): v for k, v in data.items()}
+
+    return {re.sub(r"(?<!^)(?=[A-Z])", "_", k).lower(): v for k, v in data.items()}

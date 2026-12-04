@@ -13,6 +13,7 @@
 
 说明：向量与记忆行同表同事务写入（pgvector），双数据源对账子系统整体下线。
 """
+
 from __future__ import annotations
 
 import json
@@ -69,7 +70,8 @@ class MemoryTaskStore:
                 "SELECT id FROM agent.memory_task "
                 "WHERE task_type = $1 AND session_id = $2 AND status IN ('pending','running') "
                 "LIMIT 1",
-                task_type, session_id,
+                task_type,
+                session_id,
             )
             if hit is not None:
                 return None
@@ -104,7 +106,8 @@ class MemoryTaskStore:
                 "SELECT * FROM agent.memory_task "
                 "WHERE status = 'pending' AND next_run_at <= $1 "
                 "ORDER BY id LIMIT $2 FOR UPDATE SKIP LOCKED",
-                int(now), int(limit),
+                int(now),
+                int(limit),
             )
             tasks = [dict(r) for r in rows]
             if tasks:
@@ -119,9 +122,7 @@ class MemoryTaskStore:
             t["payload"] = self._parse_payload(t.get("payload"))
         return tasks
 
-    async def mark_done(
-        self, task_id: int, produced_count: int = 0, result_payload: dict | None = None
-    ) -> None:
+    async def mark_done(self, task_id: int, produced_count: int = 0, result_payload: dict | None = None) -> None:
         """完成（produced_count 审计 + payload 执行结果回填）。"""
         if result_payload:
             await memory_execute(
@@ -129,21 +130,23 @@ class MemoryTaskStore:
                 "last_error = NULL, "
                 "payload = COALESCE(payload, '{}'::jsonb) || $3::jsonb "
                 "WHERE id = $1",
-                int(task_id), int(produced_count),
+                int(task_id),
+                int(produced_count),
                 json.dumps(result_payload, ensure_ascii=False, default=str),
             )
         else:
             await memory_execute(
-                "UPDATE agent.memory_task SET status = 'done', produced_count = $2, "
-                "last_error = NULL WHERE id = $1",
-                int(task_id), int(produced_count),
+                "UPDATE agent.memory_task SET status = 'done', produced_count = $2, last_error = NULL WHERE id = $1",
+                int(task_id),
+                int(produced_count),
             )
 
     async def reschedule(self, task_id: int, delay_sec: float = 60.0) -> None:
         """无过错重排（如会话锁被占）：保持 pending，延后领取，不计失败次数。"""
         await memory_execute(
             "UPDATE agent.memory_task SET status = 'pending', next_run_at = $2 WHERE id = $1",
-            int(task_id), int(time.time() + delay_sec),
+            int(task_id),
+            int(time.time() + delay_sec),
         )
 
     async def touch_running(self, task_id: int) -> None:
@@ -153,8 +156,7 @@ class MemoryTaskStore:
         这里显式赋值是为了语义清晰（本语句只做心跳，不改业务字段）。
         """
         await memory_execute(
-            "UPDATE agent.memory_task SET updated_at = now() "
-            "WHERE id = $1 AND status = 'running'",
+            "UPDATE agent.memory_task SET updated_at = now() WHERE id = $1 AND status = 'running'",
             int(task_id),
         )
 
@@ -169,16 +171,15 @@ class MemoryTaskStore:
             "WHERE status = 'running' "
             "AND updated_at < now() - make_interval(secs => $2::int) "
             "RETURNING id",
-            int(time.time()), int(timeout_sec),
+            int(time.time()),
+            int(timeout_sec),
         )
         return len(rows)
 
     async def mark_failed(self, task_id: int, error: str, backoffs: tuple = RETRY_BACKOFFS) -> str:
         """失败退避：回 pending 延迟重试；超限置 dead。返回处理后的状态。"""
         now = time.time()
-        prev = await memory_fetchval(
-            "SELECT retry_count FROM agent.memory_task WHERE id = $1", int(task_id)
-        )
+        prev = await memory_fetchval("SELECT retry_count FROM agent.memory_task WHERE id = $1", int(task_id))
         retry = (int(prev or 0)) + 1
         if retry > len(backoffs):
             status, next_at = "dead", now
@@ -187,15 +188,18 @@ class MemoryTaskStore:
         await memory_execute(
             "UPDATE agent.memory_task SET status = $1, retry_count = $2, "
             "next_run_at = $3, last_error = $4 WHERE id = $5",
-            status, retry, int(next_at), error[:2000], int(task_id),
+            status,
+            retry,
+            int(next_at),
+            error[:2000],
+            int(task_id),
         )
         return status
 
     async def recover_running(self) -> int:
         """启动/关闭时把 running 任务复位 pending（崩溃恢复，at-least-once）。"""
         rows = await memory_fetch(
-            "UPDATE agent.memory_task SET status = 'pending' "
-            "WHERE status = 'running' RETURNING id"
+            "UPDATE agent.memory_task SET status = 'pending' WHERE status = 'running' RETURNING id"
         )
         changed = len(rows)
         if changed:
@@ -205,16 +209,12 @@ class MemoryTaskStore:
     # === 统计与调度辅助 ===
 
     async def stats(self) -> dict[str, int]:
-        rows = await memory_fetch(
-            "SELECT status, COUNT(*) AS c FROM agent.memory_task GROUP BY status"
-        )
+        rows = await memory_fetch("SELECT status, COUNT(*) AS c FROM agent.memory_task GROUP BY status")
         return {str(r["status"]): int(r["c"]) for r in rows}
 
     async def get_by_id(self, task_id: int) -> dict | None:
         """按 id 取任务完整行（提炼批次排查）。payload 解析为 dict。"""
-        row = await memory_fetchrow(
-            "SELECT * FROM agent.memory_task WHERE id = $1", int(task_id)
-        )
+        row = await memory_fetchrow("SELECT * FROM agent.memory_task WHERE id = $1", int(task_id))
         if row is None:
             return None
         task = dict(row)
@@ -238,7 +238,8 @@ class MemoryTaskStore:
         hit = await memory_fetchval(
             "SELECT id FROM agent.memory_task WHERE task_type = $1 "
             "AND status IN ('pending','running','done') AND created_at >= $2 LIMIT 1",
-            task_type, today_start,
+            task_type,
+            today_start,
         )
         return hit is not None
 
@@ -246,9 +247,7 @@ class MemoryTaskStore:
 
     async def get_watermark(self, session_id: str) -> int:
         """读取会话消费水位（已消费的最大 chat_message.seq）；无记录返回 0。"""
-        val = await memory_fetchval(
-            "SELECT last_seq FROM agent.memory_watermark WHERE session_id = $1", session_id
-        )
+        val = await memory_fetchval("SELECT last_seq FROM agent.memory_watermark WHERE session_id = $1", session_id)
         return int(val or 0)
 
     async def get_watermark_full(self, session_id: str) -> dict | None:
@@ -261,8 +260,12 @@ class MemoryTaskStore:
         return dict(row) if row else None
 
     async def bump_pending(
-        self, session_id: str, app_id: str, user_id: str,
-        signals: int, tokens: int,
+        self,
+        session_id: str,
+        app_id: str,
+        user_id: str,
+        signals: int,
+        tokens: int,
     ) -> dict | None:
         """第一级：累加轻量信号计数（upsert 原子自增），返回累加后状态。
 
@@ -275,8 +278,11 @@ class MemoryTaskStore:
             "ON CONFLICT (session_id) DO UPDATE SET "
             "pending_signals = agent.memory_watermark.pending_signals + EXCLUDED.pending_signals, "
             "pending_tokens = agent.memory_watermark.pending_tokens + EXCLUDED.pending_tokens",
-            session_id, str(app_id), str(user_id or ""),
-            max(0, int(signals)), max(0, int(tokens)),
+            session_id,
+            str(app_id),
+            str(user_id or ""),
+            max(0, int(signals)),
+            max(0, int(tokens)),
         )
         return await self.get_watermark_full(session_id)
 
@@ -288,9 +294,7 @@ class MemoryTaskStore:
         updated_at 由触发器自动刷新，本表随之脱离 stale 扫描集。
         """
         await memory_execute(
-            "UPDATE agent.memory_watermark "
-            "SET pending_signals = 0, pending_tokens = 0 "
-            "WHERE session_id = $1",
+            "UPDATE agent.memory_watermark SET pending_signals = 0, pending_tokens = 0 WHERE session_id = $1",
             session_id,
         )
 
@@ -302,13 +306,12 @@ class MemoryTaskStore:
             "WHERE (pending_signals > 0 OR pending_tokens > 0) "
             "AND updated_at < now() - make_interval(secs => $1::int) "
             "ORDER BY updated_at LIMIT $2",
-            int(minutes) * 60, int(limit),
+            int(minutes) * 60,
+            int(limit),
         )
         return [dict(r) for r in rows]
 
-    async def advance_watermark(
-        self, session_id: str, app_id: str, user_id: str, last_seq: int
-    ) -> None:
+    async def advance_watermark(self, session_id: str, app_id: str, user_id: str, last_seq: int) -> None:
         """推进水位并清零漏斗计数（仅在提取成功后调用）。
 
         pending_signals/pending_tokens 归零 + last_extract_at=now()；
@@ -320,7 +323,10 @@ class MemoryTaskStore:
             "VALUES ($1, $2, $3, $4) "
             "ON CONFLICT (session_id) DO UPDATE SET last_seq = EXCLUDED.last_seq, "
             "pending_signals = 0, pending_tokens = 0, last_extract_at = now()",
-            session_id, str(app_id), str(user_id or ""), int(last_seq),
+            session_id,
+            str(app_id),
+            str(user_id or ""),
+            int(last_seq),
         )
 
     # === 内部 ===

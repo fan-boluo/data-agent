@@ -9,15 +9,17 @@
 
 模型链来自 [agent_config.model_name]
 """
+
 from __future__ import annotations
 
 import asyncio
 from typing import TYPE_CHECKING, Any
-from codegenx.ai_service.system_app import get_app
-from codegenx.ai_service.agent.agent_schema import AgentEvent, AgentState, AgentEventType
-from codegenx.ai_service.agent.runtime_schema import TurnStoppedError, ActivateTurn
+
+from codegenx.ai_service.agent.agent_schema import AgentEventType, AgentState
+from codegenx.ai_service.agent.runtime_schema import TurnStoppedError
 from codegenx.ai_service.llm.errors import LLMErrorClass, classify_llm_error
 from codegenx.ai_service.llm.resilience import resilient_invoke_stream
+from codegenx.ai_service.system_app import get_app
 from codegenx.ai_service.utils.config import AgentConfig
 from shared import log
 
@@ -26,15 +28,15 @@ if TYPE_CHECKING:
     from codegenx.ai_service.context.common_context import CommonContext
 
 
-
 CONTINUATION_MESSAGE: str = "Please continue from where you left off."
 
+
 async def invoke_stream_with_revovery(
-    agent_config:AgentConfig,
-    tools:list[dict],
+    agent_config: AgentConfig,
+    tools: list[dict],
     messages: list[dict[str, Any]],
-    session_state: "RuntimeSessionState",
-    agent_context: "CommonContext",
+    session_state: RuntimeSessionState,
+    agent_context: CommonContext,
 ) -> dict[str, Any]:
     """Invoke the LLM with error recovery (s11).
 
@@ -75,8 +77,8 @@ async def invoke_stream_with_revovery(
                     await get_app().message_bus.publish_runtime_event(
                         session_state.publish_context,
                         event_type=AgentEventType.LLM_RESPONSE_CHUNK,
-                            data=chunk["data"],
-                            state=AgentState.RUNNING,
+                        data=chunk["data"],
+                        state=AgentState.RUNNING,
                     )
                 elif chunk["type"] == "tool_calls":
                     round_response["tool_calls"] = chunk["data"]
@@ -94,8 +96,7 @@ async def invoke_stream_with_revovery(
                     continuation_attempts += 1
                     accumulated_content += round_response["content"]
                     log.warning(
-                        "[Recovery] Output truncated, injecting continuation "
-                        "(attempt {}/{})",
+                        "[Recovery] Output truncated, injecting continuation (attempt {}/{})",
                         continuation_attempts,
                         agent_config.max_continuation_attempts,
                     )
@@ -107,8 +108,7 @@ async def invoke_stream_with_revovery(
                     messages.extend(continuation_messages)
                     continue
                 log.error(
-                    "[Recovery] Continuation exhausted ({} attempts), "
-                    "returning partial response",
+                    "[Recovery] Continuation exhausted ({} attempts), returning partial response",
                     continuation_attempts,
                 )
 
@@ -128,8 +128,7 @@ async def invoke_stream_with_revovery(
                 if compact_attempts < agent_config.max_compact_attempts:
                     compact_attempts += 1
                     log.warning(
-                        "[Recovery] Context too long, compacting history "
-                        "(attempt {}/{})",
+                        "[Recovery] Context too long, compacting history (attempt {}/{})",
                         compact_attempts,
                         agent_config.max_compact_attempts,
                     )
@@ -143,6 +142,7 @@ async def invoke_stream_with_revovery(
                 raise
 
             raise
+
 
 # 说明：原 _record_recovery 会写 turn_state.llm_recovery_count / last_recovery_kind，
 # 随单 agent 链路退役（ActivateTurn 字段删除）已移除；恢复次数由监控层

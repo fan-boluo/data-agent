@@ -10,6 +10,7 @@ Four tools that give the LLM full CRUD access to the persistent task board:
 任务看板按 request 维度存储：ids 中的归属信息由工具凭 session_id 自行解析，
 task_id 为 request 内局部 id，跨请求互不可见。
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -124,7 +125,10 @@ class TaskUpdateTool(BaseTool):
                     "enum": ["pending", "in_progress", "completed", "deleted"],
                     "description": "New status for the task.",
                 },
-                "executor_agent": {"type": "string", "description": "agent_name of the executor agent working on this task."},
+                "executor_agent": {
+                    "type": "string",
+                    "description": "agent_name of the executor agent working on this task.",
+                },
                 "subject": {"type": "string", "description": "Updated one-line subject."},
                 "description": {"type": "string", "description": "Updated description."},
             },
@@ -237,7 +241,7 @@ class TaskListTool(BaseTool):
             return ToolResult(
                 success=True,
                 data=str({"tasks": [t.model_dump(mode="json") for t in board_tasks], "board": board}),
-                render=f"任务列表: {len(board_tasks)} 个任务"
+                render=f"任务列表: {len(board_tasks)} 个任务",
             )
         except Exception as exc:
             log.error("[task_list] {}", exc)

@@ -2,6 +2,7 @@
 
 对外只产出 VO 或内部判定结果；入参统一接收 Request DTO。
 """
+
 from __future__ import annotations
 
 from db.postgres.tables import agent_params as m
@@ -13,6 +14,7 @@ from ..schema import AppGrantUpdateRequest, AppSkillGrantVO, PlatformSkillVO, Sk
 from . import repository as skill_repo
 
 # ---------------------- 平台技能 ----------------------
+
 
 async def list_platform_skills() -> list[PlatformSkillVO]:
     """平台技能列表（含包含的工具编码，关联表聚合）。"""
@@ -41,11 +43,14 @@ async def update_platform_skill(request: SkillUpdateRequest, operator_id: str | 
     ThrowUtils.throw_if(not updated, ErrorCode.NOT_FOUND_ERROR, "技能不存在")
     log.info(
         "resource-service update skill code={} enabled={} operator={}",
-        code, request.is_platform_enabled, operator_id,
+        code,
+        request.is_platform_enabled,
+        operator_id,
     )
 
 
 # ---------------------- 项目技能授权 ----------------------
+
 
 def _to_grant_vo(skill: m.Skill, grant: m.AppSkill | None) -> AppSkillGrantVO:
     """继承 + 覆写：未建项目授权记录默认继承平台开放，最终可用取两者与。"""
@@ -79,14 +84,16 @@ async def update_app_skill_grant(request: AppGrantUpdateRequest, operator_id: st
 
     ThrowUtils.throw_if(
         request.is_enabled and not skill.is_platform_enabled,
-        ErrorCode.PARAMS_ERROR, "该技能已被平台下线，无法在当前项目启用",
+        ErrorCode.PARAMS_ERROR,
+        "该技能已被平台下线，无法在当前项目启用",
     )
-    await skill_repo.upsert_app_skill(
-        request.app_id, code, request.is_enabled, request.remark, operator_id
-    )
+    await skill_repo.upsert_app_skill(request.app_id, code, request.is_enabled, request.remark, operator_id)
     log.info(
         "resource-service update app skill grant appId={} skillCode={} enabled={} operator={}",
-        request.app_id, code, request.is_enabled, operator_id,
+        request.app_id,
+        code,
+        request.is_enabled,
+        operator_id,
     )
 
 
@@ -104,6 +111,7 @@ async def clear_app_skill_grants(app_id: str) -> None:
 
 # ---------------------- skill ↔ tool 关联查询（跨子包展示用） ----------------------
 
+
 async def map_skills_to_tool_codes() -> dict[str, list[str]]:
     """skill_code → 包含的工具编码（平台技能列表展示）。"""
     _, skill_to_tools = await skill_repo.load_skill_tool_maps()
@@ -117,6 +125,7 @@ async def map_tools_to_skill_codes() -> dict[str, list[str]]:
 
 
 # ---------------------- 运行时：不可用技能集合 ----------------------
+
 
 async def get_disabled_skill_codes(app_id: str) -> set[str]:
     """返回该 app 运行时不可用的技能编码。

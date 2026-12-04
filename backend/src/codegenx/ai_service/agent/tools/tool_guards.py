@@ -35,8 +35,7 @@ async def tool_permission_guard(ctx: HookContext) -> HookDecision | None:
     if not decision.denied:
         return None
     ctx.data["error_class"] = decision.error_class or "permission_denied"
-    log.info("[tool_guard] 阻断 tool={} class={} reason={}",
-             tool_name, decision.error_class, decision.reason)
+    log.info("[tool_guard] 阻断 tool={} class={} reason={}", tool_name, decision.error_class, decision.reason)
     return HookDecision.block(decision.reason)
 
 
@@ -53,14 +52,16 @@ async def hitl_approval_guard(ctx: HookContext) -> HookDecision | None:
 
     decision = await get_approval_gate().request(
         session_state=session_state,
-        tool_call={"id": str((ctx.data.get("tool_call") or {}).get("id") or ""),
-                   "name": tool_name, "arguments": arguments},
+        tool_call={
+            "id": str((ctx.data.get("tool_call") or {}).get("id") or ""),
+            "name": tool_name,
+            "arguments": arguments,
+        },
         risk=risk,
     )
     if not decision.approved:
         ctx.data["error_class"] = "approval_rejected"
-        log.info("[hitl] 审批拒绝 tool={} reasons={} reason={}",
-                 tool_name, risk.reasons, decision.reason)
+        log.info("[hitl] 审批拒绝 tool={} reasons={} reason={}", tool_name, risk.reasons, decision.reason)
         reason = decision.reason or "用户拒绝了该操作。"
         if not reason.endswith(("。", "！", "？", ".", "!", "?")):
             reason += "。"

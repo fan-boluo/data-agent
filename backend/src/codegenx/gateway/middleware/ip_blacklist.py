@@ -7,12 +7,13 @@ from fastapi.responses import JSONResponse
 from redis.exceptions import RedisError
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from shared.utils.result_utils import error
-from shared.exceptions.error_code import ErrorCode
-from shared import log
-from db.redis.redis_client import redis_client
 from codegenx.gateway.services.blacklist_service import BlacklistService
+from db.redis.redis_client import redis_client
+from shared import log
+from shared.exceptions.error_code import ErrorCode
 from shared.utils.request import get_client_ip
+from shared.utils.result_utils import error
+
 
 class IpBlacklistMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):

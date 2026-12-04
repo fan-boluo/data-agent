@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from codegenx.ai_service.agent.action import ActOutput
 from codegenx.ai_service.agent.agents.agent import AgentMessage
@@ -58,7 +58,7 @@ class DateExploreAgent(BaseReActAgent):
     def __init__(self, context: CommonContext | None = None):
         super().__init__(context=context)
 
-    async def _prepare_prompt_params(self,request: UserAIRequest) -> dict:
+    async def _prepare_prompt_params(self, request: UserAIRequest) -> dict:
         """把语义层召回的候选表卡注入 prompt（只聚焦用户当前选择的数据集）。
 
         current_db 格式为 "datasource.schema"（如 business.dvdrental）；
@@ -69,12 +69,13 @@ class DateExploreAgent(BaseReActAgent):
         return {
             "type": settings.public_db_dialect,
             "database_info": await hybrid.build_context(
-                request.message, datasource=public_ds,
+                request.message,
+                datasource=public_ds,
             ),
         }
 
     async def _prepare_agent(self, request: UserAIRequest):
-        """ 准备agent所需的记忆，工具，skill，prompt 上下文等 """
+        """准备agent所需的记忆，工具，skill，prompt 上下文等"""
         # db 元信息查询是 async，须在 super() 之前完成
         await super()._prepare_agent(request)
 
@@ -97,7 +98,6 @@ class DateExploreAgent(BaseReActAgent):
         log.info("DataExploreAgent 完成 | 返回 {} | 答复长度={}", target, len(final_text))
         # 结论写进 result（回传跳 result 承载结果文本，task 保留原任务便于追溯）
         return self._reply(msg, target, final_text)
-
 
 
 if __name__ == "__main__":

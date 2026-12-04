@@ -2,6 +2,7 @@
 
 对外只产出 VO 或内部判定结果；入参统一接收 Request DTO。
 """
+
 from __future__ import annotations
 
 from db.postgres.tables import agent_params as m
@@ -14,6 +15,7 @@ from ..skill import service as skill_service
 from . import repository as tool_repo
 
 # ---------------------- 平台工具 ----------------------
+
 
 async def list_platform_tools() -> list[PlatformToolVO]:
     """平台工具列表（含所属技能编码，关联表聚合）。"""
@@ -42,11 +44,14 @@ async def update_platform_tool(request: ToolUpdateRequest, operator_id: str | No
     ThrowUtils.throw_if(not updated, ErrorCode.NOT_FOUND_ERROR, "工具不存在")
     log.info(
         "resource-service update tool code={} enabled={} operator={}",
-        code, request.is_platform_enabled, operator_id,
+        code,
+        request.is_platform_enabled,
+        operator_id,
     )
 
 
 # ---------------------- 项目工具授权 ----------------------
+
 
 def _to_grant_vo(tool: m.Tool, grant: m.AppTool | None) -> AppToolGrantVO:
     """继承 + 覆写：未建项目授权记录默认继承平台开放，最终可用取两者与。"""
@@ -81,14 +86,18 @@ async def update_app_tool_grant(request: AppGrantUpdateRequest, operator_id: str
         ThrowUtils.throw(ErrorCode.NOT_FOUND_ERROR, "工具不存在")
     ThrowUtils.throw_if(
         request.is_enabled and not tool.is_platform_enabled,
-        ErrorCode.PARAMS_ERROR, "该工具已被平台下线，无法在当前项目启用",
+        ErrorCode.PARAMS_ERROR,
+        "该工具已被平台下线，无法在当前项目启用",
     )
     await tool_repo.upsert_app_tool(
         request.app_id, code, request.is_enabled, request.override_config, request.remark, operator_id
     )
     log.info(
         "resource-service update app tool grant appId={} toolCode={} enabled={} operator={}",
-        request.app_id, code, request.is_enabled, operator_id,
+        request.app_id,
+        code,
+        request.is_enabled,
+        operator_id,
     )
 
 
@@ -105,6 +114,7 @@ async def clear_app_tool_grants(app_id: str) -> None:
 
 
 # ---------------------- 运行时：不可用工具集合 ----------------------
+
 
 async def get_disabled_tool_codes(app_id: str) -> set[str]:
     """返回该 app 运行时不可用的工具编码。

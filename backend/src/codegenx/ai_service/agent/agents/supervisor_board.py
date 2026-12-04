@@ -1,4 +1,4 @@
-﻿"""TaskBoardCoordinator —— 看板协调器
+"""TaskBoardCoordinator —— 看板协调器
 集中全部看板确定性操作（无 LLM 参与）。agent-as-tool 同步派发后看板语义收窄
 为「计划任务看板」：登记与闭环只服务计划链路（planner 登记的 depends_on DAG
 解锁握手）；普通派发不再登记看板（无隐式副作用），LLM 经 task_create/update/
@@ -19,7 +19,6 @@ get/list 工具显式管理（如亲自执行的计划任务完成后标记 comp
 按 request 单文件隔离，task_id 各自从 1 计数）。
 """
 
-from codegenx.ai_service.agent.agents.agent import AgentMessage
 from codegenx.ai_service.schema.ai_schema import UserAIRequest
 from codegenx.ai_service.system_app import get_app
 from codegenx.ai_service.task.task_manager import TaskRecord, TaskStatus
@@ -47,7 +46,7 @@ class TaskBoardCoordinator:
 
     # ── 计划登记（planner 侧调用）──
 
-    def register_plan(self, request:UserAIRequest, plan_dict: dict) -> dict | None:
+    def register_plan(self, request: UserAIRequest, plan_dict: dict) -> dict | None:
         """Planner 计划落板（planner observation 调用）。
 
         计划只做任务分解、不指派执行者（executor_agent 留空，由 lead agent
@@ -60,7 +59,7 @@ class TaskBoardCoordinator:
         if tasks is None or not (isinstance(plan_dict, dict) and plan_dict.get("steps")):
             return None
         ids = self._ids(request)
-        step_task_map: dict = {}   # step_id → task_id 依赖换算
+        step_task_map: dict = {}  # step_id → task_id 依赖换算
         record_ids: list = []
         for s in sorted(plan_dict.get("steps", []), key=lambda x: x.get("step_id", 0)):
             dep_ids = [step_task_map[d] for d in (s.get("depends_on") or []) if d in step_task_map]
@@ -75,8 +74,12 @@ class TaskBoardCoordinator:
             step_task_map[s.get("step_id")] = record.id
             record_ids.append(record.id)
         ready = sum(1 for t in tasks.list_all(**ids) if t.id in record_ids and tasks.is_ready(t))
-        log.info("Planner: 计划已登记任务看板 | goal={} | tasks={} | ready={}",
-                 str(plan_dict.get("goal", ""))[:80], len(record_ids), ready)
+        log.info(
+            "Planner: 计划已登记任务看板 | goal={} | tasks={} | ready={}",
+            str(plan_dict.get("goal", ""))[:80],
+            len(record_ids),
+            ready,
+        )
         return {
             "goal": str(plan_dict.get("goal", "")),
             "total": len(record_ids),
@@ -88,9 +91,7 @@ class TaskBoardCoordinator:
         tasks = self._service()
         if tasks is None:
             return False
-        return any(
-            t.source == "planner" for t in tasks.list_all(**self._ids(request))
-        )
+        return any(t.source == "planner" for t in tasks.list_all(**self._ids(request)))
 
     # ── 计划任务认领（lead 派发时复用） ──
 
@@ -107,18 +108,21 @@ class TaskBoardCoordinator:
         if not target:
             return None
         for t in tasks.list_all(**self._ids(request)):
-            if (t.source == "planner" and t.status is TaskStatus.PENDING
-                    and self._norm_subject(t.subject) == target and tasks.is_ready(t)):
+            if (
+                t.source == "planner"
+                and t.status is TaskStatus.PENDING
+                and self._norm_subject(t.subject) == target
+                and tasks.is_ready(t)
+            ):
                 return t
         return None
 
-    def claim_board_task(self, request:UserAIRequest, task_id: int, agent: str) -> None:
+    def claim_board_task(self, request: UserAIRequest, task_id: int, agent: str) -> None:
         """计划任务认领：写入本次派发的执行者并标记 in_progress
         （task_id 沿用看板任务，回传后 consume_child_result 闭环解锁下游）。"""
         tasks = self._service()
         if tasks is not None:
-            tasks.update(task_id, status="in_progress", executor_agent=agent,
-                         **self._ids(request))
+            tasks.update(task_id, status="in_progress", executor_agent=agent, **self._ids(request))
         log.info("lead: 认领看板计划任务 #{} → {}（in_progress）", task_id, agent)
 
     @staticmethod
@@ -128,7 +132,7 @@ class TaskBoardCoordinator:
 
     # ── 结果闭环 ──
 
-    def complete_task(self, task_id: str,executor:str, request:UserAIRequest) -> None:
+    def complete_task(self, task_id: str, executor: str, request: UserAIRequest) -> None:
         """子智能体回传 → 看板计划任务标记 completed（自动解锁下游 depends_on）。
 
         task_id 严格匹配（计划链路派发时 claim 的任务）：普通派发不登记看板、
@@ -142,8 +146,7 @@ class TaskBoardCoordinator:
         ids = self._ids(request)
         t = tasks.get(task_id, **ids)
         if t is None or t.status != TaskStatus.IN_PROGRESS:
-            log.warning("lead: 回传 task_id={} 无对应 in_progress 看板任务，跳过闭环 | executor={}",
-                        task_id, executor)
+            log.warning("lead: 回传 task_id={} 无对应 in_progress 看板任务，跳过闭环 | executor={}", task_id, executor)
             return
         tasks.complete(t.id, **ids)
         log.info("lead: 看板计划任务 #{} 已完成, execuotr： {}", t.id, executor)
@@ -161,4 +164,3 @@ class TaskBoardCoordinator:
             return "（暂无任务看板）"
         cm.refresh_task_prompt(str(getattr(session_state, "request_id", "") or ""))
         return cm.prompts.task_prompt or "（暂无任务看板）"
-

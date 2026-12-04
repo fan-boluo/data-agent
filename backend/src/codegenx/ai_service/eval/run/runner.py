@@ -36,7 +36,7 @@ from shared import log
 from shared.config.config import get_settings
 from shared.constants import EVAL_TENANT_USER_ID, PUBLIC_SCHEMAS
 
-EVAL_PREFIX = "eval"      # 重放 trace_id 前缀：eval-{case_id}-{随机}，score 据此关联
+EVAL_PREFIX = "eval"  # 重放 trace_id 前缀：eval-{case_id}-{随机}，score 据此关联
 INTERNAL_PATH = "/ai/internal/chat/gen"  # 内部重放端点（挂在 app_base_path=/api 下）
 
 # 评测提交制提示词（与 internal_router 里一致，挪出来让两条路径共用）
@@ -53,6 +53,7 @@ _worker: asyncio.Task | None = None
 
 # ============================================================= 重放 payload / 策略
 
+
 def internal_headers(token: str) -> dict[str, str]:
     """内部端点请求头（服务间静态凭证，替代用户 JWT 登录）。"""
     return {"X-Internal-Token": token}
@@ -62,19 +63,23 @@ def build_payload(case: dict[str, Any], app_id: str, client_version: str = "eval
     """构造 chat 请求（trace/session 编码 case，便于评分与回放关联）。"""
     trace_id = case["trace_id"]
     payload: dict[str, Any] = {
-        "appId": app_id, "message": case["question"],
+        "appId": app_id,
+        "message": case["question"],
         "userId": EVAL_TENANT_USER_ID,
         "sessionId": f"evalsess-{trace_id}",
-        "traceId": trace_id, "requestId": f"evalreq-{trace_id}",
+        "traceId": trace_id,
+        "requestId": f"evalreq-{trace_id}",
         "clientVersion": client_version,
     }
     db_name = case.get("db_name") or ""
     if db_name:
         payload["dbName"] = db_name
         # currentDb 需是白名单中完整的 datasource.schema 值；db_name 已是完整值直接用，否则反查
-        current_db = (db_name if db_name in PUBLIC_SCHEMAS
-                      else next((s for s in PUBLIC_SCHEMAS
-                                 if s.split(".", 1)[0] == db_name), None))
+        current_db = (
+            db_name
+            if db_name in PUBLIC_SCHEMAS
+            else next((s for s in PUBLIC_SCHEMAS if s.split(".", 1)[0] == db_name), None)
+        )
         if current_db:
             payload["currentDb"] = current_db
     return payload
@@ -102,8 +107,7 @@ def payload_to_request(payload: dict[str, Any]) -> UserAIRequest:
 class ReplayStrategy(Protocol):
     """重放策略协议：execute 接收 build_payload 的 payload，返回错误文本（成功=None）。"""
 
-    async def execute(self, payload: dict[str, Any]) -> str | None:
-        ...
+    async def execute(self, payload: dict[str, Any]) -> str | None: ...
 
 
 class InProcessReplay:
@@ -129,8 +133,7 @@ class HttpReplay:
         self._headers = headers
 
     async def execute(self, payload: dict[str, Any]) -> str | None:
-        async with self._client.stream(
-                "POST", INTERNAL_PATH, json=payload, headers=self._headers) as resp:
+        async with self._client.stream("POST", INTERNAL_PATH, json=payload, headers=self._headers) as resp:
             if resp.status_code != 200:
                 body = (await resp.aread())[:200].decode("utf-8", "replace")
                 return f"HTTP {resp.status_code}: {body}"
@@ -154,6 +157,7 @@ async def wait_trace(trace_id: str) -> bool:
 
 
 # ============================================================= worker
+
 
 def ensure_worker() -> None:
     """确保队列 worker 在跑（懒启动/重启恢复，幂等）。"""
@@ -182,8 +186,7 @@ async def _worker_loop() -> None:
 async def _load_cases(run: m.EvalRun) -> list[m.EvalCase] | list[m.EvalCaseVersion]:
     """取本轮待评题目：绑定版本读快照（可复现），否则读当前草稿题集。"""
     if run.dataset_version_id:
-        return await dataset_service.list_version_cases(
-            run.dataset_version_id, run.limit_count)
+        return await dataset_service.list_version_cases(run.dataset_version_id, run.limit_count)
     return await case_service.list_verified_cases(run.dataset_id, run.limit_count)
 
 
@@ -225,15 +228,14 @@ async def _execute(run_id: int, strategy: ReplayStrategy = DEFAULT_STRATEGY) -> 
         http_client: httpx.AsyncClient | None = None
         if isinstance(strategy, HttpReplay):
             base_url = cfg.base_url or f"http://127.0.0.1:{settings.app_port}"
-            http_client = httpx.AsyncClient(
-                base_url=base_url, timeout=cfg.timeout_seconds, trust_env=False)
+            http_client = httpx.AsyncClient(base_url=base_url, timeout=cfg.timeout_seconds, trust_env=False)
         try:
             for case in cases:
                 # 协作式取消：题目间隙检查标志，已完成题保留，余下题不再执行
                 if await run_repo.is_cancel_requested(run_id):
                     await run_repo.update_run(
-                        run_id, status=eval_constants.RUN_STATUS_CANCELLED,
-                        ended_at=datetime.now(UTC))
+                        run_id, status=eval_constants.RUN_STATUS_CANCELLED, ended_at=datetime.now(UTC)
+                    )
                     log.info("eval run {} 已取消，剩余题目不再执行", run_id)
                     return
                 await _run_case(run_id, case, strategy)
@@ -249,16 +251,19 @@ async def _execute(run_id: int, strategy: ReplayStrategy = DEFAULT_STRATEGY) -> 
         run_row = aggregate.run_row(run)
         run_row["status"] = eval_constants.RUN_STATUS_COMPLETED  # 报告按完成态渲染
         await run_repo.update_run(
-            run_id, status=eval_constants.RUN_STATUS_COMPLETED, metrics=metrics,
+            run_id,
+            status=eval_constants.RUN_STATUS_COMPLETED,
+            metrics=metrics,
             report_md=aggregate.render_report(run_row, items, metrics, reviews),
-            ended_at=datetime.now(UTC))
+            ended_at=datetime.now(UTC),
+        )
         log.info("eval run {} 完成: EX={}", run_id, metrics.get("ex"))
     except Exception as exc:  # noqa: BLE001 - run 级失败落库，前端可查原因
         log.error("eval run {} 异常终止: {}", run_id, exc)
         try:
             await run_repo.update_run(
-                run_id, status=eval_constants.RUN_STATUS_FAILED,
-                error=str(exc)[:2000], ended_at=datetime.now(UTC))
+                run_id, status=eval_constants.RUN_STATUS_FAILED, error=str(exc)[:2000], ended_at=datetime.now(UTC)
+            )
         except Exception as set_exc:  # noqa: BLE001 - 状态落库失败只记日志
             log.error("eval run {} 失败状态落库失败: {}", run_id, set_exc)
 
@@ -279,21 +284,27 @@ async def _run_case(run_id: int, case: dict, strategy: ReplayStrategy) -> None:
         await score_service.write_scores(trace_id, case["id"], result)
         stats = await trace_service.get_trace_stats(trace_id)
         await run_repo.save_item_result(
-            run_id, case["id"], status=eval_constants.ITEM_DONE,
-            ex=result.ex, valid_sql=result.valid, error_type=result.error_type,
+            run_id,
+            case["id"],
+            status=eval_constants.ITEM_DONE,
+            ex=result.ex,
+            valid_sql=result.valid,
+            error_type=result.error_type,
             detail=(result.detail or "")[:1000],
-            efficiency=result.efficiency, table_recall=result.table_recall,
-            steps=stats.steps, tool_calls=stats.tool_calls,
+            efficiency=result.efficiency,
+            table_recall=result.table_recall,
+            steps=stats.steps,
+            tool_calls=stats.tool_calls,
             tool_failures=stats.tool_failures,
-            context_usage=stats.context_usage, duration_ms=stats.duration_ms,
+            context_usage=stats.context_usage,
+            duration_ms=stats.duration_ms,
         )
         await run_repo.bump_progress(run_id, done=1)
         tag = result.error_type or ("PASS" if result.ex >= 0.5 else "-")
-        log.info("eval case {} {} EX={} {:.1f}s",
-                 case["id"], tag, result.ex, time.perf_counter() - started)
+        log.info("eval case {} {} EX={} {:.1f}s", case["id"], tag, result.ex, time.perf_counter() - started)
     except Exception as exc:  # noqa: BLE001 - 单题失败不中断整轮
         log.error("eval case {} 失败: {}", case["id"], exc)
         await run_repo.mark_item_failed(
-            run_id, case["id"], str(exc)[:1000],
-            round((time.perf_counter() - started) * 1000, 1))
+            run_id, case["id"], str(exc)[:1000], round((time.perf_counter() - started) * 1000, 1)
+        )
         await run_repo.bump_progress(run_id, failed=1)

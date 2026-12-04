@@ -20,6 +20,7 @@ from shared.exceptions.throw_utils import ThrowUtils
 
 # ============================================================= 公共 API（跨子包调用）
 
+
 async def require_dataset(dataset_id: int) -> DatasetResponse:
     """按 id 取题集，不存在抛 NOT_FOUND（供 case / run 复用）。"""
     row = await dataset_repo.get_dataset(dataset_id)
@@ -29,7 +30,8 @@ async def require_dataset(dataset_id: int) -> DatasetResponse:
 
 
 async def get_dataset_ref(
-    dataset_id: int | None, dataset_name: str | None,
+    dataset_id: int | None,
+    dataset_name: str | None,
 ) -> DatasetResponse:
     """按 id 或 name 取题集（run 创建用），不存在抛 NOT_FOUND。"""
     row = await dataset_repo.get_dataset(dataset_id, dataset_name)
@@ -53,12 +55,10 @@ async def list_version_cases(version_id: int, limit: int = 0) -> list[m.EvalCase
 
 # ============================================================= 题集管理
 
+
 async def list_datasets() -> list[DatasetResponse]:
     """题集列表 + 题数统计（一次分组查询按 dataset_id 合并）。"""
-    counts = {
-        dataset_id: (total, verified)
-        for dataset_id, total, verified in await dataset_repo.list_case_counts()
-    }
+    counts = {dataset_id: (total, verified) for dataset_id, total, verified in await dataset_repo.list_case_counts()}
     out: list[DatasetResponse] = []
     for dataset in await dataset_repo.list_datasets():
         item = DatasetResponse.model_validate(dataset)
@@ -77,8 +77,7 @@ async def create_dataset(payload: DatasetUpsertRequest) -> DatasetResponse:
 async def update_dataset(dataset_id: int, payload: DatasetUpsertRequest) -> DatasetResponse:
     if await dataset_repo.dataset_name_taken(payload.name.strip(), exclude_id=dataset_id):
         ThrowUtils.throw(ErrorCode.PARAMS_ERROR, "题集名称已存在")
-    row = await dataset_repo.update_dataset(
-        dataset_id, payload.name.strip(), payload.description.strip())
+    row = await dataset_repo.update_dataset(dataset_id, payload.name.strip(), payload.description.strip())
     if row is None:
         ThrowUtils.throw(ErrorCode.NOT_FOUND_ERROR, "题集不存在")
     return DatasetResponse.model_validate(row)
@@ -93,11 +92,11 @@ async def delete_dataset(dataset_id: int) -> None:
 
 # ============================================================= 题集版本
 
+
 async def publish_version(dataset_id: int, payload: VersionPublishRequest) -> DatasetVersionResponse:
     """发布版本：行级快照当前全部题目，历史 run 绑定后不受题集修订影响。"""
     await require_dataset(dataset_id)
-    row = await dataset_repo.publish_version(
-        dataset_id, payload.remark.strip(), payload.source.strip() or "manual")
+    row = await dataset_repo.publish_version(dataset_id, payload.remark.strip(), payload.source.strip() or "manual")
     if row is None:
         ThrowUtils.throw(ErrorCode.PARAMS_ERROR, "题集暂无题目，无法发布版本")
     return DatasetVersionResponse.model_validate(row)
@@ -105,10 +104,7 @@ async def publish_version(dataset_id: int, payload: VersionPublishRequest) -> Da
 
 async def list_versions(dataset_id: int) -> list[DatasetVersionResponse]:
     await require_dataset(dataset_id)
-    return [
-        DatasetVersionResponse.model_validate(r)
-        for r in await dataset_repo.list_versions(dataset_id)
-    ]
+    return [DatasetVersionResponse.model_validate(r) for r in await dataset_repo.list_versions(dataset_id)]
 
 
 async def get_version(version_id: int) -> DatasetVersionResponse:
@@ -129,24 +125,38 @@ async def diff_version(version_id: int, against_id: int | None) -> VersionDiffRe
         target_cases = _case_map(await dataset_repo.draft_case_rows(base.dataset_id))
     base_cases = _case_map(await dataset_repo.version_case_rows(version_id))
 
-    added = [{"caseCode": k, "question": v.question, "status": v.status}
-             for k, v in target_cases.items() if k not in base_cases]
-    removed = [{"caseCode": k, "question": v.question, "status": v.status}
-               for k, v in base_cases.items() if k not in target_cases]
+    added = [
+        {"caseCode": k, "question": v.question, "status": v.status}
+        for k, v in target_cases.items()
+        if k not in base_cases
+    ]
+    removed = [
+        {"caseCode": k, "question": v.question, "status": v.status}
+        for k, v in base_cases.items()
+        if k not in target_cases
+    ]
     changed = []
     for key, new in target_cases.items():
         old = base_cases.get(key)
         if old is None:
             continue
-        fields = {f: {"base": getattr(old, f), "target": getattr(new, f)}
-                  for f in VERSION_DIFF_FIELDS if getattr(old, f) != getattr(new, f)}
+        fields = {
+            f: {"base": getattr(old, f), "target": getattr(new, f)}
+            for f in VERSION_DIFF_FIELDS
+            if getattr(old, f) != getattr(new, f)
+        }
         if fields:
             changed.append({"caseCode": key, "question": new.question, "fields": fields})
     return VersionDiffResponse(
-        base=base.model_dump(), target=target_meta,
-        added=added, removed=removed, changed=changed,
+        base=base.model_dump(),
+        target=target_meta,
+        added=added,
+        removed=removed,
+        changed=changed,
         summary=VersionDiffSummary(
-            added=len(added), removed=len(removed), changed=len(changed),
+            added=len(added),
+            removed=len(removed),
+            changed=len(changed),
             unchanged=len(set(base_cases) & set(target_cases)) - len(changed),
         ),
     )

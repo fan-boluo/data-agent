@@ -27,11 +27,11 @@ class HookDecision:
     message: str = ""
 
     @classmethod
-    def block(cls, message: str = "") -> "HookDecision":
+    def block(cls, message: str = "") -> HookDecision:
         return cls(action=HookAction.BLOCKED, message=message)
 
     @classmethod
-    def inject(cls, message: str = "") -> "HookDecision":
+    def inject(cls, message: str = "") -> HookDecision:
         return cls(action=HookAction.INJECT, message=message)
 
 
@@ -40,7 +40,7 @@ class Span:
     """洋葱模型的一环：session → turn → step → (llm_invoke | tool_call)。"""
 
     name: str
-    parent: "Span | None" = None
+    parent: Span | None = None
     started_at: float = field(default_factory=time.perf_counter)
     duration_ms: float = 0.0
     status: str = "ok"  # ok / error
@@ -62,11 +62,11 @@ class HookContext:
     """一次事件分发的上下文，监听器只读约定载荷、按需写决策字段。"""
 
     event: str
-    session: Any = None                 # RuntimeSessionState
-    turn: Any = None                    # ActivateTurn
-    data: dict[str, Any] = field(default_factory=dict)   # 事件专属载荷
-    action: str = HookAction.CONTINUE   # 分发器按决策回填：continue/blocked/inject
-    message: str = ""                   # blocked/inject 附带消息
+    session: Any = None  # RuntimeSessionState
+    turn: Any = None  # ActivateTurn
+    data: dict[str, Any] = field(default_factory=dict)  # 事件专属载荷
+    action: str = HookAction.CONTINUE  # 分发器按决策回填：continue/blocked/inject
+    message: str = ""  # blocked/inject 附带消息
     patches: dict[str, Any] = field(default_factory=dict)  # waterfall hook 回写产物
     errors: list[str] = field(default_factory=list)
     _span_stack: list[Span] = field(default_factory=list, repr=False)

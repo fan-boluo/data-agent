@@ -10,6 +10,7 @@ from shared.schema.common import CamelBaseModel
 
 class CaseListItem(CamelBaseModel):
     """题目列表项（不含 expected_result，防大结果集撑爆列表）。"""
+
     id: int
     dataset_id: int
     case_code: str = ""
@@ -35,17 +36,20 @@ class CaseListItem(CamelBaseModel):
 
 class CaseDetail(CaseListItem):
     """题目全量（含 expected_result）。"""
+
     expected_result: dict[str, Any] | None = None
 
 
 class CasePageResponse(CamelBaseModel):
     """题目分页列表。"""
+
     total: int = 0
     items: list[CaseListItem] = []
 
 
 class ImportResultResponse(CamelBaseModel):
     """题集导入结果（失败时 dataset_id 为空）。"""
+
     ok: bool
     dataset_id: int | None = None
     inserted: int = 0
@@ -57,6 +61,7 @@ class ImportResultResponse(CamelBaseModel):
 
 class VerifyResultResponse(CamelBaseModel):
     """单题校验结果（ok=True 时 status 应为 verified）。"""
+
     ok: bool
     status: str = ""
     warnings: list[str] = []

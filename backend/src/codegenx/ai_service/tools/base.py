@@ -1,13 +1,14 @@
 import asyncio
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Any
+from typing import Any
 
 from pydantic import BaseModel
 
-from shared import log
 from codegenx.ai_service.hook import HookContext, HookDecision, HookEvent, on
+from shared import log
 
 
 class Tool(BaseModel):
@@ -21,9 +22,9 @@ class Tool(BaseModel):
 
 class ToolResult(BaseModel):
     success: bool  # 工具执行成果的标志
-    data: str=""  # 返回给llm的数据
-    message:str = ""  # 失败原因
-    render:str= ""  # 展示用
+    data: str = ""  # 返回给llm的数据
+    message: str = ""  # 失败原因
+    render: str = ""  # 展示用
     extras: dict[str, Any] = {}  # 追踪/观测用附加数据（不进 LLM 上下文，由 hook 消费）
     error_class: str = ""  # 失败分类（执行器透传给监控指标；空=按消息自动判定）
 
@@ -83,7 +84,6 @@ class ToolSession:
 
 
 class BaseTool(ABC):
-
     @property
     @abstractmethod
     def label(self) -> str:
@@ -94,8 +94,7 @@ class BaseTool(ABC):
 
     @property
     @abstractmethod
-    def name(self) -> str:
-        ...
+    def name(self) -> str: ...
 
     @property
     def obs_category(self) -> str:
@@ -104,8 +103,7 @@ class BaseTool(ABC):
 
     @property
     @abstractmethod
-    def description(self) -> str:
-        ...
+    def description(self) -> str: ...
 
     @property
     @abstractmethod
@@ -114,10 +112,10 @@ class BaseTool(ABC):
 
     @abstractmethod
     async def execute(
-            self,
-            params: dict,
-            signal: asyncio.Event | None = None,
-            # on_update: Callable[[AgentToolResult[TDetails]], None] | None = None,
+        self,
+        params: dict,
+        signal: asyncio.Event | None = None,
+        # on_update: Callable[[AgentToolResult[TDetails]], None] | None = None,
     ) -> ToolResult:
         """
         params:入参
@@ -188,13 +186,13 @@ async def file_tool_param_guard(ctx: "HookContext") -> "HookDecision | None":
     if not path:
         return HookDecision.block(
             f"❌ {tool_name} 调用失败: path 参数为空。\n"
-            f"必须提供有效的文件路径，例如: path=\"train_model.py\"\n"
+            f'必须提供有效的文件路径，例如: path="train_model.py"\n'
             f"如果需要了解目录结构，请先用 list_directory 查看。"
         )
     if tool_name == "write_file" and not content:
         return HookDecision.block(
-            f"❌ write_file 调用失败: content 参数为空。\n"
-            f"write_file 需要同时提供 path 和 content 两个参数。\n"
-            f"请将完整的文件源代码填入 content 参数后重新调用 write_file。"
+            "❌ write_file 调用失败: content 参数为空。\n"
+            "write_file 需要同时提供 path 和 content 两个参数。\n"
+            "请将完整的文件源代码填入 content 参数后重新调用 write_file。"
         )
     return None

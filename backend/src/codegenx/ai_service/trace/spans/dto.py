@@ -5,6 +5,7 @@
   - RecordingDTO：写入器队列元素的联合类型
   - TraceSpanDTO / TraceDetailDTO / TraceStatsDTO / ToolCallDTO：评测只读展示契约
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -12,6 +13,7 @@ from datetime import datetime
 from typing import Any
 
 # ── 写入侧：持久化记录快照 ──────────────────────────────────────────────────
+
 
 @dataclass(slots=True)
 class TraceDTO:
@@ -75,9 +77,11 @@ RecordingDTO = TraceDTO | SpanDTO | ToolSemanticDTO
 
 # ── 读取侧：评测展示契约 ────────────────────────────────────────────────────
 
+
 @dataclass(frozen=True, slots=True)
 class TraceSpanDTO:
     """span 骨架（外部 trace payload 原样字段，供评测详情展示）。"""
+
     span_id: str
     parent_span_id: str | None
     op_type: str
@@ -96,6 +100,7 @@ class TraceSpanDTO:
 @dataclass(frozen=True, slots=True)
 class TraceDetailDTO:
     """单 trace 明细：span 骨架 + 工具语义。"""
+
     spans: list[TraceSpanDTO]
     semantics: list[ToolSemanticDTO]
 
@@ -103,6 +108,7 @@ class TraceDetailDTO:
 @dataclass(frozen=True, slots=True)
 class TraceStatsDTO:
     """trace 派生指标：决策步数、工具调用/失败数、上下文占用、耗时。"""
+
     steps: int
     tool_calls: int
     tool_failures: int
@@ -113,5 +119,6 @@ class TraceStatsDTO:
 @dataclass(frozen=True, slots=True)
 class ToolCallDTO:
     """单次工具调用的原始入参与执行结果状态。"""
+
     tool_args: Any
     success: bool

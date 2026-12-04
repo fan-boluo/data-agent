@@ -33,6 +33,7 @@ _TABLE_COUNT_SQL = (
 # 8. guess_analysis_task
 # ═══════════════════════════════════════════════════════════
 
+
 def _infer_task_suggestions(
     columns: list[tuple[str, str]],
     n_rows: int = 0,
@@ -40,7 +41,7 @@ def _infer_task_suggestions(
 ) -> list[str]:
     """根据列名和类型推断分析方向。columns: [(name, data_type), ...]"""
     suggestions = []
-    col_names_lower = [c[0].lower() for c in columns]
+    [c[0].lower() for c in columns]
 
     has_time = any(_is_time_type(dt) for _, dt in columns)
     has_numeric = any(_is_numeric_type(dt) for _, dt in columns)
@@ -102,7 +103,6 @@ def _is_text_type(dtype: str) -> bool:
 
 
 class GuessAnalysisTaskTool(BaseTool):
-
     @property
     def name(self) -> str:
         return "guess_analysis_task"
@@ -137,7 +137,9 @@ class GuessAnalysisTaskTool(BaseTool):
         }
 
     async def execute(
-        self, params: dict, signal: asyncio.Event | None = None,
+        self,
+        params: dict,
+        signal: asyncio.Event | None = None,
     ) -> ToolResult:
         try:
             return await self._do_execute(params, signal)
@@ -148,7 +150,9 @@ class GuessAnalysisTaskTool(BaseTool):
             return ToolResult(success=False, message=f"推断分析任务失败: {exc}")
 
     async def _do_execute(
-        self, params: dict, signal: asyncio.Event | None = None,
+        self,
+        params: dict,
+        signal: asyncio.Event | None = None,
     ) -> ToolResult:
         table_ref = str(params.get("table_name") or "").strip()
         file_path = params.get("file_path")
@@ -187,20 +191,26 @@ class GuessAnalysisTaskTool(BaseTool):
                 return ToolResult(success=False, message=f"schema 含非法字符: {schema}")
 
             from codegenx.ai_service.agent.db import postgres_manager
+
             # 只查信息架构（列类型 + 行数估算 + 表数），走只读连接池
             schema_filter = (
-                f"AND table_schema = '{schema}'" if schema
+                f"AND table_schema = '{schema}'"
+                if schema
                 else "AND table_schema NOT IN ('pg_catalog', 'information_schema')"
             )
             try:
                 col_rows = await postgres_manager.query(
-                    db_name, _COLUMNS_SQL.format(table=table, schema_filter=schema_filter), schema=schema,
+                    db_name,
+                    _COLUMNS_SQL.format(table=table, schema_filter=schema_filter),
+                    schema=schema,
                 )
                 columns = [(r["column_name"], r["data_type"]) for r in col_rows]
                 n_rows = await postgres_manager.get_table_rows_estimate(db_name, table, schema=schema)
                 if schema:
                     cnt_rows = await postgres_manager.query(
-                        db_name, _TABLE_COUNT_SQL.format(schema=schema), schema=schema,
+                        db_name,
+                        _TABLE_COUNT_SQL.format(schema=schema),
+                        schema=schema,
                     )
                     n_tables = int(cnt_rows[0]["n"]) if cnt_rows else 1
             except Exception as exc:
@@ -208,6 +218,7 @@ class GuessAnalysisTaskTool(BaseTool):
 
         elif file_path:
             from codegenx.ai_service.data_analysis.csv_manager import CsvManager
+
             _csv_mgr = CsvManager()
             info = _csv_mgr.read_info(file_path)
             columns = [(c, "unknown") for c in info["columns"]]
@@ -218,9 +229,7 @@ class GuessAnalysisTaskTool(BaseTool):
 
         suggestions = _infer_task_suggestions(columns, n_rows, n_tables)
 
-        col_summary = ", ".join(
-            f"{name}({dtype})" for name, dtype in columns[:20]
-        )
+        col_summary = ", ".join(f"{name}({dtype})" for name, dtype in columns[:20])
         if len(columns) > 20:
             col_summary += f"... 共 {len(columns)} 列"
 

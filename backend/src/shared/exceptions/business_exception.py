@@ -22,4 +22,3 @@ class BusinessException(Exception):
 
     def get_message(self) -> str:
         return self.message
-

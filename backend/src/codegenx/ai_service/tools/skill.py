@@ -1,10 +1,11 @@
 """
 skill　暂时没有加，这个工具就先不注册了　取消继承　ＢａｓｅＴｏｏｌ
 """
+
 import asyncio
 from typing import Any
 
-from codegenx.ai_service.tools.base import BaseTool, ToolResult
+from codegenx.ai_service.tools.base import ToolResult
 from shared import log
 
 
@@ -25,9 +26,7 @@ class LoadSkillTool:
     def parameters(self) -> dict[str, Any]:
         return {
             "type": "object",
-            "properties": {
-                "name": {"type": "string", "description": "Skill name from the available skill catalog."}
-            },
+            "properties": {"name": {"type": "string", "description": "Skill name from the available skill catalog."}},
             "required": ["name"],
         }
 

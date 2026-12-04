@@ -25,14 +25,23 @@ from shared.models.orm_utils import utcnow
 
 
 async def create_run(
-    dataset_id: int, name: str, dataset_version_id: int | None = None,
-    baseline_run_id: int | None = None, limit_count: int = 0, source: str = "api",
+    dataset_id: int,
+    name: str,
+    dataset_version_id: int | None = None,
+    baseline_run_id: int | None = None,
+    limit_count: int = 0,
+    source: str = "api",
 ) -> m.EvalRun:
     """建 run（pending）。dataset_version_id 为空表示按当前草稿题集执行。"""
     async with session_scope() as session:
         run = m.EvalRun(
-            dataset_id=dataset_id, name=name, dataset_version_id=dataset_version_id,
-            baseline_run_id=baseline_run_id, limit_count=limit_count, source=source)
+            dataset_id=dataset_id,
+            name=name,
+            dataset_version_id=dataset_version_id,
+            baseline_run_id=baseline_run_id,
+            limit_count=limit_count,
+            source=source,
+        )
         session.add(run)
         await session.flush()
         await session.refresh(run)  # 取回 status/created_at 等库端默认值
@@ -45,7 +54,9 @@ async def get_run(run_id: int) -> m.EvalRun | None:
 
 
 async def list_runs(
-    dataset_id: int | None = None, limit: int = 20, status: str = "",
+    dataset_id: int | None = None,
+    limit: int = 20,
+    status: str = "",
 ) -> list[m.EvalRun]:
     """历史 run 列表（按创建时间倒序），用于任务列表/榜单/对比入口。"""
     stmt = select(m.EvalRun)
@@ -84,8 +95,7 @@ async def next_pending_run() -> m.EvalRun | None:
 async def is_cancel_requested(run_id: int) -> bool:
     """run 是否被请求取消（worker 在题目间隙协作式检查）。"""
     async with session_scope() as session:
-        return bool(await session.scalar(
-            select(m.EvalRun.cancel_requested).where(m.EvalRun.id == run_id)))
+        return bool(await session.scalar(select(m.EvalRun.cancel_requested).where(m.EvalRun.id == run_id)))
 
 
 async def start_run(run_id: int, case_total: int) -> bool:
@@ -102,16 +112,25 @@ async def start_run(run_id: int, case_total: int) -> bool:
 
 
 async def update_run(
-    run_id: int, *, status: str | None = None, metrics: dict[str, Any] | None = None,
-    report_md: str | None = None, error: str | None = None,
+    run_id: int,
+    *,
+    status: str | None = None,
+    metrics: dict[str, Any] | None = None,
+    report_md: str | None = None,
+    error: str | None = None,
     ended_at: datetime | None = None,
 ) -> bool:
     """按列更新 run；入参 None 表示不修改，run 不存在返回 False。"""
     edits: dict[str, Any] = {
-        field: value for field, value in (
-            ("status", status), ("metrics", metrics), ("report_md", report_md),
-            ("error", error), ("ended_at", ended_at),
-        ) if value is not None
+        field: value
+        for field, value in (
+            ("status", status),
+            ("metrics", metrics),
+            ("report_md", report_md),
+            ("error", error),
+            ("ended_at", ended_at),
+        )
+        if value is not None
     }
     if not edits:
         return False
@@ -154,6 +173,7 @@ async def bump_progress(run_id: int, done: int = 0, failed: int = 0) -> None:
 
 # ---- run_items ----
 
+
 async def ensure_items(run_id: int, case_ids: list[int]) -> None:
     """为本次要跑的题建 pending 行（重复触发幂等）。"""
     if not case_ids:
@@ -170,8 +190,9 @@ async def ensure_items(run_id: int, case_ids: list[int]) -> None:
 async def mark_item_running(run_id: int, case_id: int, trace_id: str) -> bool:
     """逐题开始：置 running 并记录本轮 trace。"""
     async with session_scope() as session:
-        item = await session.scalar(select(m.EvalRunItem).where(
-            m.EvalRunItem.run_id == run_id, m.EvalRunItem.case_id == case_id))
+        item = await session.scalar(
+            select(m.EvalRunItem).where(m.EvalRunItem.run_id == run_id, m.EvalRunItem.case_id == case_id)
+        )
         if item is None:
             return False
         item.status = ITEM_RUNNING
@@ -181,15 +202,27 @@ async def mark_item_running(run_id: int, case_id: int, trace_id: str) -> bool:
 
 
 async def save_item_result(
-    run_id: int, case_id: int, *, status: str, ex: float | None, valid_sql: float | None,
-    error_type: str, detail: str | None, steps: int | None, tool_calls: int | None,
-    tool_failures: int | None, context_usage: float | None, duration_ms: float | None,
-    efficiency: dict[str, Any] | None, table_recall: dict[str, Any] | None,
+    run_id: int,
+    case_id: int,
+    *,
+    status: str,
+    ex: float | None,
+    valid_sql: float | None,
+    error_type: str,
+    detail: str | None,
+    steps: int | None,
+    tool_calls: int | None,
+    tool_failures: int | None,
+    context_usage: float | None,
+    duration_ms: float | None,
+    efficiency: dict[str, Any] | None,
+    table_recall: dict[str, Any] | None,
 ) -> bool:
     """回写单题评分与 trace 派生指标。"""
     async with session_scope() as session:
-        item = await session.scalar(select(m.EvalRunItem).where(
-            m.EvalRunItem.run_id == run_id, m.EvalRunItem.case_id == case_id))
+        item = await session.scalar(
+            select(m.EvalRunItem).where(m.EvalRunItem.run_id == run_id, m.EvalRunItem.case_id == case_id)
+        )
         if item is None:
             return False
         item.status, item.ex, item.valid_sql = status, ex, valid_sql
@@ -204,8 +237,9 @@ async def save_item_result(
 async def mark_item_failed(run_id: int, case_id: int, error: str, duration_ms: float | None) -> bool:
     """逐题失败：置 failed 并落错误原因（不影响整轮）。"""
     async with session_scope() as session:
-        item = await session.scalar(select(m.EvalRunItem).where(
-            m.EvalRunItem.run_id == run_id, m.EvalRunItem.case_id == case_id))
+        item = await session.scalar(
+            select(m.EvalRunItem).where(m.EvalRunItem.run_id == run_id, m.EvalRunItem.case_id == case_id)
+        )
         if item is None:
             return False
         item.status = ITEM_FAILED
@@ -221,14 +255,16 @@ def _case_source(
     """逐题结果的题面来源：绑定版本读快照，否则读当前草稿题集。"""
     if dataset_version_id:
         return (
-            m.EvalCaseVersion, m.EvalCaseVersion.case_id,
+            m.EvalCaseVersion,
+            m.EvalCaseVersion.case_id,
             [m.EvalCaseVersion.version_id == dataset_version_id],
         )
     return m.EvalCase, m.EvalCase.id, []
 
 
 async def list_items(
-    run_id: int, limit: int = 500,
+    run_id: int,
+    limit: int = 500,
 ) -> list[tuple[m.EvalRunItem, m.EvalCase | m.EvalCaseVersion]]:
     """run 内逐题结果 + 题面实体（前端结果表与服务端汇总共用）。"""
     run = await get_run(run_id)
@@ -246,7 +282,8 @@ async def list_items(
 
 
 async def get_item_detail(
-    run_id: int, case_id: int,
+    run_id: int,
+    case_id: int,
 ) -> tuple[m.EvalRunItem, m.EvalCase | m.EvalCaseVersion] | None:
     """单题结果 + 题面实体，单题详情页数据主体。"""
     run = await get_run(run_id)

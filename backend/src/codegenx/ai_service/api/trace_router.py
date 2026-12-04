@@ -1,4 +1,5 @@
 """trace 管理端与 Prometheus 路由；业务逻辑均在 monitoring service。"""
+
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query
@@ -23,7 +24,9 @@ from shared.schema.common import BaseResponse, PageData
 from shared.utils.result_utils import success
 
 monitor_router = APIRouter(
-    prefix="/stats/admin", tags=["monitor"], dependencies=[Depends(require_role(UserRole.ADMIN))],
+    prefix="/stats/admin",
+    tags=["monitor"],
+    dependencies=[Depends(require_role(UserRole.ADMIN))],
 )
 
 
@@ -47,14 +50,16 @@ async def internal_list_monitor_sessions(
 
 
 @monitor_router.get(
-    "/monitor/sessions/{session_id}", response_model=BaseResponse[list[MonitorTurnSummary]],
+    "/monitor/sessions/{session_id}",
+    response_model=BaseResponse[list[MonitorTurnSummary]],
 )
 async def internal_get_monitor_session_detail(session_id: str) -> BaseResponse[list[MonitorTurnSummary]]:
     return success(await get_monitor_service().get_session_detail(session_id))
 
 
 @monitor_router.get(
-    "/monitor/sessions/{session_id}/turns/{turn_id}/spans", response_model=BaseResponse[TurnSpanTree],
+    "/monitor/sessions/{session_id}/turns/{turn_id}/spans",
+    response_model=BaseResponse[TurnSpanTree],
 )
 async def internal_get_monitor_turn_spans(session_id: str, turn_id: str) -> BaseResponse[TurnSpanTree]:
     return success(await get_monitor_service().get_turn_spans(session_id, turn_id))

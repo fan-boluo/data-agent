@@ -1,13 +1,12 @@
 """Async message queue for decoupled channel-agent communication."""
 
 import asyncio
+import json
 from collections import defaultdict
 from typing import Any
 
-from codegenx.ai_service.agent.agent_schema import AgentEventType, AgentEvent, MessageType
+from codegenx.ai_service.agent.agent_schema import AgentEvent, AgentEventType, AgentState, MessageType
 from codegenx.ai_service.component import BaseComponent, ComponentType
-from codegenx.ai_service.agent.agent_schema import  AgentState
-import json
 
 
 class MessageBus(BaseComponent):
@@ -17,6 +16,7 @@ class MessageBus(BaseComponent):
     Channels push messages to the inbound queue, and the agent processes
     them and pushes responses to the outbound queue.
     """
+
     name = ComponentType.MESSAGE_BUS
 
     def __init__(self, system_app=None) -> None:
@@ -125,27 +125,28 @@ class MessageBus(BaseComponent):
 
     async def publish_runtime_event(
         self,
-        publish_context:dict,
+        publish_context: dict,
         event_type: AgentEventType,
         state: AgentState,
         data=None,
-        message_type=MessageType.TEXT
+        message_type=MessageType.TEXT,
     ) -> None:
         # event结果整理后记录、发布
         if data is None:
             data = {}
-        self._sanitize_event_data(event_type,data)
+        self._sanitize_event_data(event_type, data)
         await self.publish_outbound(
             AgentEvent(
                 session_id=publish_context["session_id"],
-                request_id=publish_context['request_id'],
-                round_counter=publish_context['round_counter'],
+                request_id=publish_context["request_id"],
+                round_counter=publish_context["round_counter"],
                 event_type=event_type,
                 state=state,
                 data=data,
-                message_type=message_type
+                message_type=message_type,
             )
         )
+
 
 def initialize_message_bus(system_app) -> MessageBus:
     """注册聊天消息存储组件（system_app.initialize_components 调用）。"""

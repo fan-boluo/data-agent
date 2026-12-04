@@ -3,6 +3,7 @@
 读取侧（eval 消费）：exists / detail / stats / tool_calls / latest_tool_calls
 写入侧（后台写入器调用）：write_batch（单事务批量 upsert，自持短事务）
 """
+
 from __future__ import annotations
 
 import json
@@ -18,6 +19,7 @@ from db.postgres.tables import telemetry as m
 from .dto import RecordingDTO, SpanDTO, ToolSemanticDTO, TraceDTO
 
 # ── 写入侧：批量 upsert ────────────────────────────────────────────────────
+
 
 def _jsonable(value: Any) -> Any:
     """JSONB 绑定只接受可序列化对象，非标准类型降级为字符串。"""
@@ -48,7 +50,8 @@ def _prepare_rows(
     for record in span_records:
         row = asdict(record)
         row.update(
-            input=_jsonable(record.input), output=_jsonable(record.output),
+            input=_jsonable(record.input),
+            output=_jsonable(record.output),
             attributes=_jsonable(record.attributes),
         )
         span_rows.append(row)
@@ -56,7 +59,8 @@ def _prepare_rows(
     for record in semantic_records.values():
         row = asdict(record)
         row.update(
-            tool_args=_jsonable(record.tool_args), tool_result=_jsonable(record.tool_result),
+            tool_args=_jsonable(record.tool_args),
+            tool_result=_jsonable(record.tool_result),
         )
         semantic_rows.append(row)
     return trace_rows, span_rows, semantic_rows
@@ -93,8 +97,12 @@ def _upsert_traces(rows: list[dict[str, Any]]) -> Any:
 
 
 def _insert_spans(rows: list[dict[str, Any]]) -> Any:
-    return pg_insert(m.TraceSpan).values(rows).on_conflict_do_nothing(
-        index_elements=["span_id"],
+    return (
+        pg_insert(m.TraceSpan)
+        .values(rows)
+        .on_conflict_do_nothing(
+            index_elements=["span_id"],
+        )
     )
 
 
@@ -113,6 +121,7 @@ def _upsert_semantics(rows: list[dict[str, Any]]) -> Any:
 
 # ── 读取侧：评测消费查询 ────────────────────────────────────────────────────
 
+
 async def exists(trace_id: str) -> bool:
     """trace 是否已落库（重放后轮询用，trace 异步 flush）。"""
     if not trace_id:
@@ -126,14 +135,18 @@ async def detail(trace_id: str) -> tuple[list[m.TraceSpan], list[m.ToolSemantic]
     if not trace_id:
         return [], []
     async with session_scope() as session:
-        spans = (await session.scalars(
-            select(m.TraceSpan)
-            .where(m.TraceSpan.trace_id == trace_id)
-            .order_by(m.TraceSpan.seq, m.TraceSpan.started_at))).all()
-        semantics = (await session.scalars(
-            select(m.ToolSemantic)
-            .where(m.ToolSemantic.trace_id == trace_id)
-            .order_by(m.ToolSemantic.created_at))).all()
+        spans = (
+            await session.scalars(
+                select(m.TraceSpan)
+                .where(m.TraceSpan.trace_id == trace_id)
+                .order_by(m.TraceSpan.seq, m.TraceSpan.started_at)
+            )
+        ).all()
+        semantics = (
+            await session.scalars(
+                select(m.ToolSemantic).where(m.ToolSemantic.trace_id == trace_id).order_by(m.ToolSemantic.created_at)
+            )
+        ).all()
     return list(spans), list(semantics)
 
 
@@ -145,13 +158,22 @@ async def stats(trace_id: str) -> tuple[int, int, int, float, float]:
         trace = await session.get(m.Trace, trace_id)
         if trace is None:
             return 0, 0, 0, 0.0, 0.0
-        steps = await session.scalar(
-            select(func.count()).select_from(m.TraceSpan).where(
-                m.TraceSpan.trace_id == trace_id, m.TraceSpan.op_type == "llm")) or 0
-        failures = await session.scalar(
-            select(func.count()).select_from(m.TraceSpan).where(
-                m.TraceSpan.trace_id == trace_id, m.TraceSpan.op_type == "tool",
-                m.TraceSpan.status == "error")) or 0
+        steps = (
+            await session.scalar(
+                select(func.count())
+                .select_from(m.TraceSpan)
+                .where(m.TraceSpan.trace_id == trace_id, m.TraceSpan.op_type == "llm")
+            )
+            or 0
+        )
+        failures = (
+            await session.scalar(
+                select(func.count())
+                .select_from(m.TraceSpan)
+                .where(m.TraceSpan.trace_id == trace_id, m.TraceSpan.op_type == "tool", m.TraceSpan.status == "error")
+            )
+            or 0
+        )
         tags = trace.tags or {}
         return (
             int(steps),

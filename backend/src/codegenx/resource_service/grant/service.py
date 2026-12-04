@@ -2,6 +2,7 @@
 
 本身没有数据表与 repository，只组合 tool / skill 两个子包的用例。
 """
+
 from __future__ import annotations
 
 from shared import log
@@ -25,7 +26,9 @@ async def init_app_grants(app_id: str) -> None:
     skill_count = await skill_service.init_app_skill_grants(app_id)
     log.info(
         "resource-service init app grants appId={} tools={} skills={}",
-        app_id, tool_count, skill_count,
+        app_id,
+        tool_count,
+        skill_count,
     )
 
 

@@ -7,6 +7,7 @@
 - 告警评估由 Prometheus alert rules 承接（infra/monitoring/prometheus_alerts.yml），
   本模块只维护需要跨事件状态的 streak gauge
 """
+
 from __future__ import annotations
 
 import time
@@ -247,8 +248,12 @@ def classify_embedding_error(exc: Exception) -> str:
     if "ratelimit" in name or "rate limit" in text or "429" in text:
         return "rate_limit"
     if (
-        "authentication" in name or "permission" in name or "apikey" in name
-        or "api key" in text or "401" in text or "403" in text
+        "authentication" in name
+        or "permission" in name
+        or "apikey" in name
+        or "api key" in text
+        or "401" in text
+        or "403" in text
     ):
         return "auth"
     if "connect" in name or "connect" in text or "network" in text:
@@ -257,7 +262,10 @@ def classify_embedding_error(exc: Exception) -> str:
 
 
 def feed_embedding_call(
-    *, model: str, latency_s: float, error_class: str = "",
+    *,
+    model: str,
+    latency_s: float,
+    error_class: str = "",
 ) -> None:
     """单批 embedding 收口：成功计数+延迟；失败计数+最近失败时间戳（按错误分类）。"""
     if error_class:
@@ -306,14 +314,15 @@ class StreakTracker:
 
     def __init__(self) -> None:
         self._lock = Lock()
-        self._tool_failure: dict[str, int] = {}      # tool_name → streak（全局，跨会话）
-        self._tool_failure_since: dict[str, float] = {}   # tool_name → 本轮 streak 起点 ts
-        self._tool_failure_last: dict[str, float] = {}    # tool_name → 本轮最近失败 ts
+        self._tool_failure: dict[str, int] = {}  # tool_name → streak（全局，跨会话）
+        self._tool_failure_since: dict[str, float] = {}  # tool_name → 本轮 streak 起点 ts
+        self._tool_failure_last: dict[str, float] = {}  # tool_name → 本轮最近失败 ts
         self._tool_failure_info: dict[str, tuple[str, str]] = {}  # tool_name → (trace_id, error_class)
-        self._context_breach: dict[str, int] = {}    # session_id → streak
+        self._context_breach: dict[str, int] = {}  # session_id → streak
 
-    def track_tool_outcome(self, *, session_id: str, tool_name: str, is_error: bool,
-                           trace_id: str = "", error_class: str = "") -> None:
+    def track_tool_outcome(
+        self, *, session_id: str, tool_name: str, is_error: bool, trace_id: str = "", error_class: str = ""
+    ) -> None:
         """同一工具全局连续失败 streak（告警规则 ToolConsecutiveFailures 消费）。
 
         按工具计数、跨会话：该工具任一次成功即清零；session_id 仅用于日志定位。
@@ -348,21 +357,27 @@ class StreakTracker:
 
         tool_failure_streak.labels(tool_name=tool_name).set(streak)
         tool_failure_streak_since_seconds.labels(tool_name=tool_name).set(since)
-        tool_failure_last_seconds.labels(tool_name=tool_name).set(
-            self._tool_failure_last.get(tool_name, 0.0)
-        )
+        tool_failure_last_seconds.labels(tool_name=tool_name).set(self._tool_failure_last.get(tool_name, 0.0))
         # info 序列只保留当前这一条：归因变化或恢复成功时移除旧 label，避免序列累积
         if old_info and old_info != new_info:
             with suppress(KeyError):
                 tool_last_failure_info.remove(tool_name, *old_info)
         if new_info:
             tool_last_failure_info.labels(
-                tool_name=tool_name, trace_id=new_info[0], error_class=new_info[1],
+                tool_name=tool_name,
+                trace_id=new_info[0],
+                error_class=new_info[1],
             ).set(1)
 
         if streak >= 3:
-            log.warning("Tool failure streak={} tool={} session={} trace_id={} since={}",
-                        streak, tool_name, session_id, new_info[0] if new_info else "-", int(since))
+            log.warning(
+                "Tool failure streak={} tool={} session={} trace_id={} since={}",
+                streak,
+                tool_name,
+                session_id,
+                new_info[0] if new_info else "-",
+                int(since),
+            )
 
     def track_context_breach(self, *, session_id: str, token_usage: float, is_compress: bool) -> None:
         """上下文连续超阈值未压缩 streak（report_context_usage 每 step 喂入）。
@@ -411,6 +426,7 @@ def get_streak_tracker() -> StreakTracker:
 # recording service 喂入 helper（载荷来自流程点与 hook ctx）
 # ---------------------------------------------------------------------------
 
+
 def feed_session_start() -> None:
     """session 建立：总数 +1、活跃 +1（全局单值，不分 app）。"""
     sessions_total.inc()
@@ -429,8 +445,13 @@ def feed_turn_end(*, app_id: str, status: str, duration_ms: float) -> None:
 
 
 def feed_llm_attempt(
-    *, app_id: str, model: str, trigger: str, outcome: str,
-    total_ms: float = 0, first_token_ms: float = 0,
+    *,
+    app_id: str,
+    model: str,
+    trigger: str,
+    outcome: str,
+    total_ms: float = 0,
+    first_token_ms: float = 0,
 ) -> None:
     """单次 LLM 调用 attempt：计数（含失败分类）+ 成功时延迟/首 token + streak。
 
@@ -451,8 +472,7 @@ def feed_llm_attempt(
         _set_failure_attr(llm_last_failure_info, _llm_failure_attr, model, cls)
 
 
-def _set_failure_attr(gauge: Gauge, store: dict[str, tuple[str, str]],
-                      model: str, error_class: str) -> None:
+def _set_failure_attr(gauge: Gauge, store: dict[str, tuple[str, str]], model: str, error_class: str) -> None:
     """记录"最近一次失败的 trace_id + 分类"。
 
     每模型只保留一条序列：换 trace 时先 remove 旧 label，否则每次失败都会新增时间序列。
@@ -478,8 +498,9 @@ def _current_trace_id() -> str:
         return ""
 
 
-def feed_tool_call(*, app_id: str, session_id: str, tool_name: str, is_error: bool,
-                   latency_ms: float, error_class: str = "") -> None:
+def feed_tool_call(
+    *, app_id: str, session_id: str, tool_name: str, is_error: bool, latency_ms: float, error_class: str = ""
+) -> None:
     """单次工具调用：延迟 + 连续失败 streak（含起点/最近失败时间与 trace_id）。
 
     分类口径：arg_invalid=LLM 传入参数/SQL 有问题（业务失败，不计熔断）、
@@ -488,12 +509,13 @@ def feed_tool_call(*, app_id: str, session_id: str, tool_name: str, is_error: bo
     circuit_open 是熔断的结果而非失败原因，同样计入连续失败（该工具确实在快速失败）。
     """
     if tool_name not in _LATENCY_EXCLUDED_TOOLS:
-        tool_latency_seconds.labels(app_id=app_id, tool_name=tool_name).observe(
-            max(0.0, latency_ms) / 1000
-        )
+        tool_latency_seconds.labels(app_id=app_id, tool_name=tool_name).observe(max(0.0, latency_ms) / 1000)
     get_streak_tracker().track_tool_outcome(
-        session_id=session_id, tool_name=tool_name, is_error=is_error,
-        trace_id=_current_trace_id(), error_class=error_class,
+        session_id=session_id,
+        tool_name=tool_name,
+        is_error=is_error,
+        trace_id=_current_trace_id(),
+        error_class=error_class,
     )
 
 

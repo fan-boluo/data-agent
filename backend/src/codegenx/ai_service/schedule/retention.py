@@ -14,20 +14,21 @@
 memory 的 decay/consolidate 有独立 scheduler（memory_scheduler），不在此列。
 调度形态：每 interval_seconds 检查一次，按"每天一次"执行（启动后首个 tick 即跑）。
 """
+
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import shutil
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from shared import log
-from shared.constants import DATA_ROOT_DIR
-
 from codegenx.ai_service.component import BaseComponent, ComponentType
 from codegenx.ai_service.system_app import SystemApp
 from codegenx.ai_service.utils.config import config
+from shared import log
+from shared.constants import DATA_ROOT_DIR
 
 
 class RetentionScheduler(BaseComponent):
@@ -61,10 +62,8 @@ class RetentionScheduler(BaseComponent):
     async def async_before_stop(self) -> None:
         if self._task is not None and not self._task.done():
             self._task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await self._task
-            except asyncio.CancelledError:
-                pass
             self._task = None
             log.info("RetentionScheduler stopped")
 
@@ -93,7 +92,8 @@ class RetentionScheduler(BaseComponent):
 
         log.info(
             "retention 清理完成 | chat_messages={} telemetry={} session_dirs={}",
-            summary.get("chat_messages", 0), summary.get("telemetry", 0),
+            summary.get("chat_messages", 0),
+            summary.get("telemetry", 0),
             summary.get("session_dirs", 0),
         )
         return summary
@@ -103,9 +103,7 @@ class RetentionScheduler(BaseComponent):
     async def _cleanup_chat_messages(self) -> int:
         from codegenx.ai_service.chat_message import get_chat_message_store
 
-        cutoff = datetime.now(UTC).replace(tzinfo=None) - timedelta(
-            days=max(self.chat_message_days, 1)
-        )
+        cutoff = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=max(self.chat_message_days, 1))
         try:
             deleted = await get_chat_message_store().delete_extracted_before(cutoff)
         except Exception as exc:
@@ -122,7 +120,8 @@ class RetentionScheduler(BaseComponent):
 
         try:
             result = await get_monitor_maintenance_service().cleanup_history(
-                retention_days=max(self.telemetry_days, 1), dry_run=False,
+                retention_days=max(self.telemetry_days, 1),
+                dry_run=False,
             )
             return int(result.deleted_rows or 0)
         except Exception as exc:

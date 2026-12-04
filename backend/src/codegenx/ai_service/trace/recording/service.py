@@ -1,4 +1,5 @@
 """链路记录公共用例：模块级函数委托给进程级 TraceRecorder 组件。"""
+
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
@@ -49,22 +50,39 @@ async def session_end(session: Any) -> None:
 
 @asynccontextmanager
 async def start_span(
-    op_type: str, name: str, *, root: bool = False,
-    attributes: dict[str, Any] | None = None, input_data: Any = None,
+    op_type: str,
+    name: str,
+    *,
+    root: bool = False,
+    attributes: dict[str, Any] | None = None,
+    input_data: Any = None,
 ) -> AsyncIterator[SpanHandler]:
     async with get_recorder().start_span(
-        op_type, name, root=root, attributes=attributes, input_data=input_data,
+        op_type,
+        name,
+        root=root,
+        attributes=attributes,
+        input_data=input_data,
     ) as handle:
         yield handle
 
 
 @asynccontextmanager
 async def background_trace(
-    trigger: str, *, session_id: str, app_id: str, user_id: str = "", note: str = "",
+    trigger: str,
+    *,
+    session_id: str,
+    app_id: str,
+    user_id: str = "",
+    note: str = "",
     trigger_event: str = "turn_end",
 ) -> AsyncIterator[TurnBuffer | None]:
     async with get_recorder().background_trace(
-        trigger, session_id=session_id, app_id=app_id, user_id=user_id, note=note,
+        trigger,
+        session_id=session_id,
+        app_id=app_id,
+        user_id=user_id,
+        note=note,
         trigger_event=trigger_event,
     ) as record:
         yield record
@@ -83,10 +101,21 @@ def current_app_id() -> str:
 
 
 def record_tool_semantics(
-    *, tool_call_id: str, trace_id: str, span_id: str | None, tool_name: str,
-    success: bool, tool_args: dict[str, Any], tool_result: dict[str, Any],
+    *,
+    tool_call_id: str,
+    trace_id: str,
+    span_id: str | None,
+    tool_name: str,
+    success: bool,
+    tool_args: dict[str, Any],
+    tool_result: dict[str, Any],
 ) -> None:
     get_recorder().record_tool_semantics(
-        tool_call_id=tool_call_id, trace_id=trace_id, span_id=span_id, tool_name=tool_name,
-        success=success, tool_args=tool_args, tool_result=tool_result,
+        tool_call_id=tool_call_id,
+        trace_id=trace_id,
+        span_id=span_id,
+        tool_name=tool_name,
+        success=success,
+        tool_args=tool_args,
+        tool_result=tool_result,
     )

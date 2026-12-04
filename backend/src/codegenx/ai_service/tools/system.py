@@ -2,6 +2,7 @@
 BashTool — 预留工具，暂不注册（不继承 BaseTool）。
 后续如需启用，改为继承 BaseTool 并恢复执行逻辑即可。
 """
+
 from __future__ import annotations
 
 from typing import Any

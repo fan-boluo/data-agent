@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from enum import StrEnum
-
 BLACKLIST_IP_KEY = "blacklist:ip"
 RATE_LIMIT_IP_PREFIX = "rate_limit:ip:"
 RATE_LIMIT_API_PREFIX = "rate_limit:api:"

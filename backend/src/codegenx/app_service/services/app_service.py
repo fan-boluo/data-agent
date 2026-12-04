@@ -2,21 +2,17 @@ from __future__ import annotations
 
 import asyncio
 import json
-from math import ceil
 import os
-from pathlib import Path
 import shutil
 import tempfile
+from collections.abc import AsyncGenerator
 from contextlib import suppress
-from typing import AsyncGenerator
+from math import ceil
+from pathlib import Path
 
 from sqlalchemy import delete, desc, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from shared import log
-from shared.constants import MAX_DOWNLOAD_FILE_SIZE, PYTHON_ENV, get_code_dir
-from shared.exceptions.error_code import ErrorCode
-from shared.exceptions.throw_utils import ThrowUtils
 from codegenx.app_service.orm.app import App
 from codegenx.app_service.orm.app_member import AppMember
 from codegenx.app_service.schema.app import (
@@ -29,17 +25,21 @@ from codegenx.app_service.schema.app import (
     AppUpdateRequest,
     AppVO,
 )
-from shared.schema.common import PageData
-from shared.utils.id_utils import generate_app_id
 from codegenx.app_service.services.access import (
     get_active_member,
     require_manager,
     require_participant,
 )
-from codegenx.gateway.middleware.jwt_auth import JWTUser
-from codegenx.user_service.models.user import User
 from codegenx.app_service.services.db_manager import create_project_database, list_database_tables
+from codegenx.gateway.middleware.jwt_auth import JWTUser
 from codegenx.resource_service.grant import service as grant_service
+from codegenx.user_service.models.user import User
+from shared import log
+from shared.constants import MAX_DOWNLOAD_FILE_SIZE, PYTHON_ENV, get_code_dir
+from shared.exceptions.error_code import ErrorCode
+from shared.exceptions.throw_utils import ThrowUtils
+from shared.schema.common import PageData
+from shared.utils.id_utils import generate_app_id
 
 
 class AppService:
@@ -75,7 +75,9 @@ class AppService:
             # 项目 schema：CREATE SCHEMA IF NOT EXISTS，幂等
             if db_name:
                 await create_project_database(db_name)
-                log.info("app-service create app schema created traceId={} appId={} dbName={}", trace_id, app.id, db_name)
+                log.info(
+                    "app-service create app schema created traceId={} appId={} dbName={}", trace_id, app.id, db_name
+                )
 
             # 每个用户的项目目录相互隔离：.data/{userId}/{appId}/code
             code_dir = get_code_dir(login_user.user_id, app.id)
@@ -91,7 +93,10 @@ class AppService:
 
         log.info(
             "app-service create app completed traceId={} userId={} appId={} codeDir={}",
-            trace_id, login_user.user_id, app.id, code_dir,
+            trace_id,
+            login_user.user_id,
+            app.id,
+            code_dir,
         )
         return app.id
 
@@ -174,9 +179,7 @@ class AppService:
         await require_manager(self.db, app, login_user)
         # 邀请对象：优先按用户账号解析，否则按 userId
         if request.user_account and str(request.user_account).strip():
-            result = await self.db.execute(
-                select(User).where(User.user_account == str(request.user_account).strip())
-            )
+            result = await self.db.execute(select(User).where(User.user_account == str(request.user_account).strip()))
             target_user = result.scalars().first()
             ThrowUtils.throw_if(target_user is None, ErrorCode.NOT_FOUND_ERROR, "用户不存在")
         else:
@@ -205,7 +208,9 @@ class AppService:
         await self.db.commit()
         log.info(
             "app-service add member appId={} userId={} operator={}",
-            request.app_id, member_user_id, login_user.user_id,
+            request.app_id,
+            member_user_id,
+            login_user.user_id,
         )
         return True
 
@@ -219,7 +224,9 @@ class AppService:
         await self.db.commit()
         log.info(
             "app-service remove member appId={} userId={} operator={}",
-            request.app_id, request.user_id, login_user.user_id,
+            request.app_id,
+            request.user_id,
+            login_user.user_id,
         )
         return True
 
@@ -381,7 +388,8 @@ class AppService:
             return
 
         process = await asyncio.create_subprocess_exec(
-            python_exe, str(target),
+            python_exe,
+            str(target),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             cwd=str(code_dir),
@@ -426,18 +434,22 @@ class AppService:
             for item in items:
                 rel = str(item.relative_to(base_dir)).replace("\\", "/")
                 if item.is_dir():
-                    result.append({
-                        "name": item.name,
-                        "path": rel,
-                        "type": "dir",
-                        "children": AppService._build_file_tree(base_dir, item),
-                    })
+                    result.append(
+                        {
+                            "name": item.name,
+                            "path": rel,
+                            "type": "dir",
+                            "children": AppService._build_file_tree(base_dir, item),
+                        }
+                    )
                 else:
-                    result.append({
-                        "name": item.name,
-                        "path": rel,
-                        "type": "file",
-                    })
+                    result.append(
+                        {
+                            "name": item.name,
+                            "path": rel,
+                            "type": "file",
+                        }
+                    )
         except PermissionError:
             pass
         return result
@@ -468,12 +480,12 @@ class AppService:
         """删除项目：物理删 app 记录；成员记录逻辑删除。"""
         await self._get_existing_app(app_id)
         await self.db.execute(delete(App).where(App.id == app_id))
-        await self.db.execute(
-            update(AppMember).where(AppMember.app_id == app_id).values(is_delete=1)
-        )
+        await self.db.execute(update(AppMember).where(AppMember.app_id == app_id).values(is_delete=1))
         await self.db.commit()
 
-    async def _list_app_vo_by_page(self, query_request: AppQueryRequest, login_user: JWTUser | None = None) -> PageData[AppVO]:
+    async def _list_app_vo_by_page(
+        self, query_request: AppQueryRequest, login_user: JWTUser | None = None
+    ) -> PageData[AppVO]:
         page_num = query_request.page_num if query_request.page_num > 0 else 1
         page_size = query_request.page_size if 0 < query_request.page_size <= 20 else 10
         stmt = self._build_query(query_request, login_user)

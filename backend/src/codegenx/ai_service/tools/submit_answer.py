@@ -17,7 +17,6 @@ from shared import log
 
 
 class SubmitAnswerTool(BaseTool):
-
     @property
     def name(self) -> str:
         return "submit_answer"
@@ -52,7 +51,9 @@ class SubmitAnswerTool(BaseTool):
         }
 
     async def execute(
-        self, params: dict, signal: asyncio.Event | None = None,
+        self,
+        params: dict,
+        signal: asyncio.Event | None = None,
     ) -> ToolResult:
         sql = str(params.get("sql") or "").strip()
         answer = str(params.get("answer") or "").strip()
@@ -66,6 +67,6 @@ class SubmitAnswerTool(BaseTool):
         log.info("submit_answer 收到提交: kind={} len={}", kind, len(sql or answer))
         return ToolResult(
             success=True,
-            data=f"答案已提交，评测以此为准。",
+            data="答案已提交，评测以此为准。",
             render=f"已提交{kind}答案",
         )

@@ -29,8 +29,4 @@ class ErrorCode(ErrorCodeBase):
     OPERATION_ERROR = (50001, "操作失败")
 
 
-
-ERROR_MESSAGE_MAP: dict[int, str] = {
-    item.get_code(): item.get_message()
-    for item in ErrorCode
-}
+ERROR_MESSAGE_MAP: dict[int, str] = {item.get_code(): item.get_message() for item in ErrorCode}

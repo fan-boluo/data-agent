@@ -4,6 +4,7 @@
 方法保留，实例消失，ids 进签名（user_id=/app_id=/session_id= 关键字传参，防维度错配）。
 会话目录仍是 .data/{userId}/{appId}/session/{sessionId}，按用户隔离。
 """
+
 import asyncio
 import json
 from datetime import UTC, datetime
@@ -12,11 +13,10 @@ from typing import Any
 
 import aiofiles
 
-from shared import log
-from shared.constants import get_current_session_dir
 from codegenx.ai_service.component import BaseComponent, ComponentType
 from codegenx.ai_service.hook import HookContext, HookEvent, on
-
+from shared import log
+from shared.constants import get_current_session_dir
 
 PROJECT_DIR = Path(__file__).parent.parent
 
@@ -39,7 +39,6 @@ class SessionPersistence(BaseComponent):
 
     def init_app(self, system_app) -> None:
         self.system_app = system_app
-
 
     def _lock(self, user_id: str, app_id: str, session_id: str) -> asyncio.Lock:
         key = (user_id, app_id, session_id)
@@ -68,15 +67,12 @@ class SessionPersistence(BaseComponent):
     ) -> str:
         """保留最后一轮的chat_message，给会话重新打开时，直接从此chat_message直接继续输入给大模型"""
         snapshot_file = self._turn_chat_message_snapshot_file(user_id, app_id, session_id)
-        async with self._lock(user_id, app_id, session_id):
-            async with aiofiles.open(snapshot_file, "w", encoding="utf-8") as file:
-                await file.write(json.dumps(turn_chat_message, ensure_ascii=False, indent=2))
+        async with self._lock(user_id, app_id, session_id), aiofiles.open(snapshot_file, "w", encoding="utf-8") as file:
+            await file.write(json.dumps(turn_chat_message, ensure_ascii=False, indent=2))
 
         return str(snapshot_file)
 
-    async def get_turn_chat_message_snapshot(
-        self, *, user_id: str, app_id: str, session_id: str
-    ) -> list:
+    async def get_turn_chat_message_snapshot(self, *, user_id: str, app_id: str, session_id: str) -> list:
         snapshot_file = Path(self._turn_chat_message_snapshot_file(user_id, app_id, session_id))
         chat_message = []
         async with self._lock(user_id, app_id, session_id):
@@ -84,19 +80,17 @@ class SessionPersistence(BaseComponent):
                 return chat_message  # 文件不存在直接返回空
 
             try:
-                async with aiofiles.open(snapshot_file, "r", encoding="utf-8") as file:
+                async with aiofiles.open(snapshot_file, encoding="utf-8") as file:
                     content = await file.read()
                     if content.strip():  # 防止空文件
                         chat_message = json.loads(content)
             except (json.JSONDecodeError, Exception):
                 # 文件损坏 → 返回空列表
                 chat_message = []
-        log.debug("从上一轮快照加载聊天历史上下文：{} 条",len(chat_message))
+        log.debug("从上一轮快照加载聊天历史上下文：{} 条", len(chat_message))
         return chat_message
 
-    async def append_tool_log(
-        self, entry: dict[str, Any], *, user_id: str, app_id: str, session_id: str
-    ) -> None:
+    async def append_tool_log(self, entry: dict[str, Any], *, user_id: str, app_id: str, session_id: str) -> None:
         """追加一条工具调用记录到 tool_log_{session_id}.jsonl。"""
         serialized = json.dumps(entry, ensure_ascii=False, default=str) + "\n"
         async with self._lock(user_id, app_id, session_id):
@@ -128,10 +122,7 @@ async def persist_tool_log(ctx: "HookContext") -> None:
 
         # 过滤掉运行时注入的不可序列化对象
         tool_input = dict(tool_call.get("arguments", {}) or {})
-        loggable_input = {
-            k: v for k, v in tool_input.items()
-            if k not in {"context", "context_compactor"}
-        }
+        loggable_input = {k: v for k, v in tool_input.items() if k not in {"context", "context_compactor"}}
         snapshot: dict[str, Any] = {
             "request_id": session.request.request_id,
             "ts": datetime.now(UTC).isoformat(),

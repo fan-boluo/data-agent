@@ -20,12 +20,12 @@ Key concepts
 
 磁盘格式一律为当前结构，不做旧格式（task_{id}.json / _counter.json）兼容。
 """
+
 from __future__ import annotations
 
 import json
-from enum import Enum
+from enum import StrEnum
 from pathlib import Path
-from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -36,8 +36,9 @@ from shared.constants import get_current_session_dir
 # ------------------------------------------------------------------ constants
 
 
-class TaskStatus(str, Enum):
+class TaskStatus(StrEnum):
     """任务状态（落盘为字符串值）。"""
+
     PENDING = "pending"
     IN_PROGRESS = "in_progress"
     COMPLETED = "completed"
@@ -62,6 +63,7 @@ class TaskRecord(BaseModel):
     - step_id：计划模式关联的 plan step_id（direct 模式为 None）
     - source：派发来源 direct（自主编排）/ planner（计划落板）
     """
+
     id: int
     subject: str
     description: str = ""
@@ -232,8 +234,12 @@ class TaskBoardService(BaseComponent):
     ) -> TaskRecord:
         """Convenience wrapper — marks task completed and unlocks dependents."""
         return self.update(
-            task_id, status="completed",
-            user_id=user_id, app_id=app_id, session_id=session_id, request_id=request_id,
+            task_id,
+            status="completed",
+            user_id=user_id,
+            app_id=app_id,
+            session_id=session_id,
+            request_id=request_id,
         )
 
     def get(
@@ -242,16 +248,20 @@ class TaskBoardService(BaseComponent):
         return self._load(_request_file(user_id, app_id, session_id, request_id), task_id)
 
     def list_all(
-        self, status: str | None = None, *, user_id: str = "", app_id: str = "", session_id: str = "", request_id: str = ""
+        self,
+        status: str | None = None,
+        *,
+        user_id: str = "",
+        app_id: str = "",
+        session_id: str = "",
+        request_id: str = "",
     ) -> list[TaskRecord]:
         tasks = self._all_tasks(_request_file(user_id, app_id, session_id, request_id))
         if status:
             tasks = [t for t in tasks if t.status == status]
         return tasks
 
-    def get_board(
-        self, *, user_id: str = "", app_id: str = "", session_id: str = "", request_id: str = ""
-    ) -> str:
+    def get_board(self, *, user_id: str = "", app_id: str = "", session_id: str = "", request_id: str = "") -> str:
         """Render a compact text board for the system prompt（仅当前 request 的任务）。
 
         request_id 缺失时无请求上下文，直接返回空板（不读盘、不落盘）。
@@ -259,7 +269,8 @@ class TaskBoardService(BaseComponent):
         if not str(request_id or "").strip():
             return "No active tasks."
         tasks = [
-            t for t in self._all_tasks(_request_file(user_id, app_id, session_id, request_id))
+            t
+            for t in self._all_tasks(_request_file(user_id, app_id, session_id, request_id))
             if t.status is not TaskStatus.DELETED
         ]
         if not tasks:
@@ -271,9 +282,7 @@ class TaskBoardService(BaseComponent):
             ready_tag = " ✓ready" if self.is_ready(t) else ""
             blocked_tag = f" ← blocked by {t.blocked_by}" if t.blocked_by else ""
             owner_tag = f" @{t.executor_agent}" if t.executor_agent else ""
-            lines.append(
-                f"{marker} [{t.id}] {t.subject}{owner_tag}{ready_tag}{blocked_tag}"
-            )
+            lines.append(f"{marker} [{t.id}] {t.subject}{owner_tag}{ready_tag}{blocked_tag}")
             if t.description:
                 lines.append(f"      {t.description}")
 

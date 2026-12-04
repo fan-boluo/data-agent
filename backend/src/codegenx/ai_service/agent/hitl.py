@@ -39,9 +39,7 @@ _LIMIT_RE = re.compile(r"\bLIMIT\s+(\d+)", re.IGNORECASE)
 _TABLE_REF_RE = re.compile(r"\b(?:FROM|JOIN)\s+([A-Za-z_][\w$]*)\.([A-Za-z_][\w$]*)", re.IGNORECASE)
 _SYSTEM_SCHEMAS = {"pg_catalog", "information_schema"}
 # run_python 代码里的导出痕迹
-_EXPORT_CODE_RE = re.compile(
-    r"(to_csv|to_excel|to_parquet|open\s*\([^)]*['\"]w|savetxt|savefig)", re.IGNORECASE
-)
+_EXPORT_CODE_RE = re.compile(r"(to_csv|to_excel|to_parquet|open\s*\([^)]*['\"]w|savetxt|savefig)", re.IGNORECASE)
 
 
 @dataclass
@@ -108,7 +106,9 @@ def _cross_schema_refs(sql: str, session_state: RuntimeSessionState | None) -> l
 
 
 def assess_tool_call(
-    tool_name: str, arguments: dict[str, Any], session_state: RuntimeSessionState | None = None,
+    tool_name: str,
+    arguments: dict[str, Any],
+    session_state: RuntimeSessionState | None = None,
 ) -> RiskAssessment | None:
     """按 hitl 配置判定风险；None 表示放行（无需审批）。"""
     cfg = config.hitl
@@ -118,43 +118,47 @@ def assess_tool_call(
     sql = str(arguments.get("sql") or "").strip()
     code = str(arguments.get("code") or arguments.get("script") or "")
     args_preview = {
-        k: (v if not isinstance(v, str) or len(v) <= 2000 else v[:2000] + "...")
-        for k, v in arguments.items()
+        k: (v if not isinstance(v, str) or len(v) <= 2000 else v[:2000] + "...") for k, v in arguments.items()
     }
 
     # 1) 写操作：写文件/执行命令，或 SQL 命中写关键字
     if cfg.require_write:
         if tool_name in WRITE_TOOL_NAMES:
-            return RiskAssessment("high", ["写操作"], f"{tool_name}：写文件/执行命令",
-                                  arguments=args_preview)
+            return RiskAssessment("high", ["写操作"], f"{tool_name}：写文件/执行命令", arguments=args_preview)
         if sql and _WRITE_SQL_RE.search(sql):
-            return RiskAssessment("high", ["写操作"], f"{tool_name}：SQL 含写操作/DDL",
-                                  sql=sql, arguments=args_preview)
+            return RiskAssessment("high", ["写操作"], f"{tool_name}：SQL 含写操作/DDL", sql=sql, arguments=args_preview)
 
     # 2) 跨 schema 访问：可能导致越权读取其他数据集
     if cfg.require_cross_schema and sql:
         cross = _cross_schema_refs(sql, session_state)
         if cross:
-            return RiskAssessment("high", ["跨 schema 访问"],
-                                  f"{tool_name}：访问了当前数据集之外的 schema",
-                                  sql=sql, arguments=args_preview)
+            return RiskAssessment(
+                "high",
+                ["跨 schema 访问"],
+                f"{tool_name}：访问了当前数据集之外的 schema",
+                sql=sql,
+                arguments=args_preview,
+            )
 
     # 3) 导出/落盘：文件写入与 python 代码中的导出调用
-    if cfg.require_export:
-        if tool_name in EXPORT_TOOL_NAMES or (code and _EXPORT_CODE_RE.search(code)):
-            return RiskAssessment("medium", ["导出/落盘"], f"{tool_name}：结果写入磁盘",
-                                  sql=sql, arguments=args_preview)
+    if cfg.require_export and (tool_name in EXPORT_TOOL_NAMES or (code and _EXPORT_CODE_RE.search(code))):
+        return RiskAssessment("medium", ["导出/落盘"], f"{tool_name}：结果写入磁盘", sql=sql, arguments=args_preview)
 
     # 4) 大范围扫描：无 WHERE 且无 LIMIT，或 LIMIT 超过行数阈值
     if cfg.require_full_scan and sql:
         limit_match = _LIMIT_RE.search(sql)
         if limit_match and int(limit_match.group(1)) > cfg.max_scan_rows:
-            return RiskAssessment("medium", ["扫描行数超阈值"],
-                                  f"{tool_name}：LIMIT {limit_match.group(1)} 超过 {cfg.max_scan_rows}",
-                                  sql=sql, arguments=args_preview)
+            return RiskAssessment(
+                "medium",
+                ["扫描行数超阈值"],
+                f"{tool_name}：LIMIT {limit_match.group(1)} 超过 {cfg.max_scan_rows}",
+                sql=sql,
+                arguments=args_preview,
+            )
         if not _WHERE_RE.search(sql) and not limit_match:
-            return RiskAssessment("medium", ["全表扫描"], f"{tool_name}：SQL 无 WHERE 且无 LIMIT",
-                                  sql=sql, arguments=args_preview)
+            return RiskAssessment(
+                "medium", ["全表扫描"], f"{tool_name}：SQL 无 WHERE 且无 LIMIT", sql=sql, arguments=args_preview
+            )
     return None
 
 
@@ -199,33 +203,46 @@ class ApprovalGate:
         }
         try:
             await self._publish(session_state, pending, cfg.timeout_seconds)
-            log.info("[hitl] 等待审批 approval_id={} tool={} risk={} reasons={}",
-                     approval_id, pending.tool_name, risk.level, risk.reasons)
+            log.info(
+                "[hitl] 等待审批 approval_id={} tool={} risk={} reasons={}",
+                approval_id,
+                pending.tool_name,
+                risk.level,
+                risk.reasons,
+            )
             return await self._wait(pending, session_state, cfg.timeout_seconds)
         finally:
             self._pending.pop(approval_id, None)
             session_state.pending_approvals.pop(approval_id, None)
 
     async def _wait(
-        self, pending: PendingApproval, session_state: RuntimeSessionState, timeout: float,
+        self,
+        pending: PendingApproval,
+        session_state: RuntimeSessionState,
+        timeout: float,
     ) -> ApprovalDecision:
         stop_task = asyncio.create_task(session_state.stop_signal.wait())
         try:
             done, _ = await asyncio.wait(
-                {pending.future, stop_task}, timeout=timeout,
+                {pending.future, stop_task},
+                timeout=timeout,
                 return_when=asyncio.FIRST_COMPLETED,
             )
             if stop_task in done and stop_task.result():
                 raise TurnStoppedError(session_state.stop_reason or "user-stop")
             if pending.future in done:
                 decision = pending.future.result()
-                log.info("[hitl] 收到审批结果 approval_id={} approved={} reason={}",
-                         pending.approval_id, decision.approved, decision.reason)
+                log.info(
+                    "[hitl] 收到审批结果 approval_id={} approved={} reason={}",
+                    pending.approval_id,
+                    decision.approved,
+                    decision.reason,
+                )
                 return decision
-            log.warning("[hitl] 审批超时自动拒绝 approval_id={} timeout={}s",
-                        pending.approval_id, timeout)
+            log.warning("[hitl] 审批超时自动拒绝 approval_id={} timeout={}s", pending.approval_id, timeout)
             return ApprovalDecision(
-                approved=False, reason=f"审批超时（{timeout:.0f}s）未响应，已自动拒绝",
+                approved=False,
+                reason=f"审批超时（{timeout:.0f}s）未响应，已自动拒绝",
             )
         finally:
             stop_task.cancel()
@@ -233,7 +250,10 @@ class ApprovalGate:
                 await stop_task
 
     async def _publish(
-        self, session_state: RuntimeSessionState, pending: PendingApproval, timeout: float,
+        self,
+        session_state: RuntimeSessionState,
+        pending: PendingApproval,
+        timeout: float,
     ) -> None:
         from codegenx.ai_service.system_app import get_app
 
@@ -253,8 +273,7 @@ class ApprovalGate:
                 },
             )
         except Exception as exc:  # 推不出去也要让前端能通过 GET 查询（记录日志即可）
-            log.warning("[hitl] ApprovalRequired 事件推送失败 approval_id={}: {}",
-                        pending.approval_id, exc)
+            log.warning("[hitl] ApprovalRequired 事件推送失败 approval_id={}: {}", pending.approval_id, exc)
 
     # ── 恢复 ──────────────────────────────────────────────
     def resolve(
@@ -268,9 +287,7 @@ class ApprovalGate:
         pending = self._pending.get(str(approval_id))
         if pending is None or pending.future.done():
             return False
-        pending.future.set_result(
-            ApprovalDecision(approved=approved, reason=reason, edited_arguments=edited_arguments)
-        )
+        pending.future.set_result(ApprovalDecision(approved=approved, reason=reason, edited_arguments=edited_arguments))
         return True
 
     def pending_of_request(self, request_id: str) -> list[dict[str, Any]]:

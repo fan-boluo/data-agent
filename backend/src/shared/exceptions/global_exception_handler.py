@@ -53,11 +53,7 @@ async def handle_sse_error(request: Request, code: int, msg: str) -> bool:
         request.state.sse_response = StreamingResponse(
             sse_error_generator(),
             media_type="text/event-stream",
-            headers={
-                "Cache-Control": "no-cache",
-                "Connection": "keep-alive",
-                "X-Accel-Buffering": "no"
-            }
+            headers={"Cache-Control": "no-cache", "Connection": "keep-alive", "X-Accel-Buffering": "no"},
         )
         return True
 
@@ -65,6 +61,7 @@ async def handle_sse_error(request: Request, code: int, msg: str) -> bool:
         # 即使写入失败，也表示这是SSE请求
         log.error("SSE 错误处理失败", exc_info=e)
         return True
+
 
 def empty_sse_response():
     return StreamingResponse(iter([]), media_type="text/event-stream")

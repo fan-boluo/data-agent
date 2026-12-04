@@ -37,17 +37,18 @@ from shared.constants import get_code_dir
 
 class LeaderAgent(BaseReActAgent):
     """lead agent：① 直答 / ② 自干 / ③ 派发子智能体（含 planner），统一工具面。"""
+
     # name 必须与 config.json agents[].name 一致（resolve_agent_config 按此匹配配置：
     # 模型链、max_steps、tools 白名单）；注册规格名取 profile.name（"leader"）
     name = "leader"
     # 类属性：register() 经 cls.profile 构建注册规格
-    #（actions 为空：决策走 tool_calls 分支，JSON Action 链已随工具化退役）
-    profile: PromptConfig =PromptConfig(
+    # （actions 为空：决策走 tool_calls 分支，JSON Action 链已随工具化退役）
+    profile: PromptConfig = PromptConfig(
         role="leader",
         name="leader",
         goal="你是数据分析系统的 lead agent（首席执行与编排智能体）：既能直接调用工具完成操作，"
-             "也能派发子智能体并行处理任务，还能把复杂请求交给 planner 拆解为分步计划。"
-             "根据用户请求与执行结果自主判断推进方式，多轮推进直至给出最终答复。",
+        "也能派发子智能体并行处理任务，还能把复杂请求交给 planner 拆解为分步计划。"
+        "根据用户请求与执行结果自主判断推进方式，多轮推进直至给出最终答复。",
         desc="lead agent：直接执行任务，编排派发子智能体，复杂任务先规划",
         is_retry_chat=False,
         retry_goal="",
@@ -79,14 +80,12 @@ class LeaderAgent(BaseReActAgent):
             "拿到回传的报告路径+图表清单+结论后汇总作答。只报数字不给图表与结论视为未完成分析。",
         ],
         resource_prompt="可用资源如下：\n 有权限文件夹:{{available_file_path}}\n数据集:{{available_db}}",
-        expand_prompt=(
-            "可用的智能体如下：\n{{agents_list_desc}}\n\n"
-        ),
+        expand_prompt=("可用的智能体如下：\n{{agents_list_desc}}\n\n"),
         examples="",
         out_schema="",
-        memory_prompt= "{{memory_prompt}}",
-        taskbord_prompt= "{{board_desc}}",
-        skill_prompt = "{{skill_prompt}}",
+        memory_prompt="{{memory_prompt}}",
+        taskbord_prompt="{{board_desc}}",
+        skill_prompt="{{skill_prompt}}",
     )
 
     def __init__(self, context: CommonContext | None = None):
@@ -129,7 +128,7 @@ class LeaderAgent(BaseReActAgent):
             return f"（用户未选择数据集；如需查询数据，必须先反问用户选择其中一个: {', '.join(available)}）"
         return "（无可用公共数据集）"
 
-    async def _prepare_prompt_params(self,request) -> dict:
+    async def _prepare_prompt_params(self, request) -> dict:
         """统一 prompt 变量：智能体清单（含 planner）+ 任务看板 + 记忆/摘要注入。
 
         skill_prompt 由基类统一加载（按 agents[].skills allowlist），避免重复实现；
@@ -155,13 +154,15 @@ class LeaderAgent(BaseReActAgent):
             session_id=request.session_id,
         )
 
-        params.update({
-            "available_file_path":get_code_dir(request.user_id,request.app_id),
-            "available_db": self._db_hint(request),
-            "agents_list_desc": await self.agents_list_desc(),
-            "board_desc": self._context.get_task_bord(),
-            "memory_prompt": _memory_prompt or "（暂无相关记忆）",
-        })
+        params.update(
+            {
+                "available_file_path": get_code_dir(request.user_id, request.app_id),
+                "available_db": self._db_hint(request),
+                "agents_list_desc": await self.agents_list_desc(),
+                "board_desc": self._context.get_task_bord(),
+                "memory_prompt": _memory_prompt or "（暂无相关记忆）",
+            }
+        )
         return params
 
     # ── observation：终答跳（派发已在工具执行内完成，无派发跳组装） ──

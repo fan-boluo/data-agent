@@ -11,12 +11,14 @@ from shared.schema.common import CamelBaseModel
 
 class MetricDiff(CamelBaseModel):
     """单指标对比（None 表示该侧无数据，不参与比较）。"""
+
     current: float | None = None
     compare: float | None = None
 
 
 class CaseComparePair(CamelBaseModel):
     """同题双 run 对照（修复/回归清单项）。"""
+
     case_id: int = Field(alias="caseId")
     question: str = ""
     compare_ex: float | None = Field(default=None, alias="compareEx")
@@ -29,6 +31,7 @@ class CaseComparePair(CamelBaseModel):
 
 class CaseUnchangedItem(CamelBaseModel):
     """结果不变的题。"""
+
     case_id: int = Field(alias="caseId")
     question: str = ""
     ex: float | None = None
@@ -36,6 +39,7 @@ class CaseUnchangedItem(CamelBaseModel):
 
 class CompareSummary(CamelBaseModel):
     """对比统计。"""
+
     fixed: int = 0
     broken: int = 0
     unchanged: int = 0
@@ -43,6 +47,7 @@ class CompareSummary(CamelBaseModel):
 
 class CompareResponse(CamelBaseModel):
     """双 run 对比结果：指标 diff + 逐题修复/回归 + 提交内容对照。"""
+
     run_id: int = Field(alias="runId")
     run_name: str = Field(default="", alias="runName")
     compare_run_id: int = Field(alias="compareRunId")

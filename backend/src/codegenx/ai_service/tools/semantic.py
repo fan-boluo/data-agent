@@ -10,6 +10,7 @@
 
 参数约定：datasource 省略时取当前会话 db_name；语义层元数据来自 PostgreSQL semantic schema。
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -85,7 +86,6 @@ async def _failure(exc: Exception) -> ToolResult:
 
 
 class SearchTablesTool(SemanticTool):
-
     @property
     def name(self) -> str:
         return "search_tables"
@@ -116,7 +116,10 @@ class SearchTablesTool(SemanticTool):
         }
 
     async def execute(
-        self, params: dict, signal: asyncio.Event | None = None, session_state: Any = None,
+        self,
+        params: dict,
+        signal: asyncio.Event | None = None,
+        session_state: Any = None,
     ) -> ToolResult:
         try:
             rows = await hybrid.search_tables(
@@ -138,16 +141,16 @@ class SearchTablesTool(SemanticTool):
         text = "\n".join(fmt_table_card(r, r.get("score")) for r in rows)
         # extras.tables：结构化表名（trace recalled_tables → 评测归因"SQL 错因召回缺表"）
         return ToolResult(
-            success=True, data=text, render=f"召回 {len(rows)} 张表",
-            extras={"tables": [
-                f"{r.get('datasource', '')}.{r.get('schema_name', '')}.{r.get('name', '')}"
-                for r in rows
-            ]},
+            success=True,
+            data=text,
+            render=f"召回 {len(rows)} 张表",
+            extras={
+                "tables": [f"{r.get('datasource', '')}.{r.get('schema_name', '')}.{r.get('name', '')}" for r in rows]
+            },
         )
 
 
 class DescribeTableCardTool(SemanticTool):
-
     @property
     def name(self) -> str:
         return "describe_table_card"
@@ -172,7 +175,8 @@ class DescribeTableCardTool(SemanticTool):
                 "schema": {"type": "string", "description": "schema 名，可省略"},
                 "datasource": {"type": "string", "description": "数据源名称，省略则用当前会话库"},
                 "detail": {
-                    "type": "string", "enum": ["summary", "full"],
+                    "type": "string",
+                    "enum": ["summary", "full"],
                     "description": "summary=仅表卡；full=含列清单（默认 full）",
                 },
             },
@@ -180,7 +184,10 @@ class DescribeTableCardTool(SemanticTool):
         }
 
     async def execute(
-        self, params: dict, signal: asyncio.Event | None = None, session_state: Any = None,
+        self,
+        params: dict,
+        signal: asyncio.Event | None = None,
+        session_state: Any = None,
     ) -> ToolResult:
         table = (params.get("table") or "").strip()
         schema = (params.get("schema") or "").strip() or None
@@ -214,7 +221,6 @@ class DescribeTableCardTool(SemanticTool):
 
 
 class FindJoinPathTool(SemanticTool):
-
     @property
     def name(self) -> str:
         return "find_join_path"
@@ -244,7 +250,10 @@ class FindJoinPathTool(SemanticTool):
         }
 
     async def execute(
-        self, params: dict, signal: asyncio.Event | None = None, session_state: Any = None,
+        self,
+        params: dict,
+        signal: asyncio.Event | None = None,
+        session_state: Any = None,
     ) -> ToolResult:
         max_hops = min(_clamp(params.get("max_hops"), config.semantic.max_join_hops, upper=5), 5)
         from_ds, from_schema, from_name = _split_table_ref(params["from_table"])
@@ -254,7 +263,10 @@ class FindJoinPathTool(SemanticTool):
         to_ref = f"{to_schema}.{to_name}" if to_schema else to_name
         try:
             paths = await pg_store.find_join_path(
-                datasource, from_ref, to_ref, max_hops=max_hops,
+                datasource,
+                from_ref,
+                to_ref,
+                max_hops=max_hops,
             )
         except Exception as exc:
             log.warning("find_join_path 失败: {}", exc)
@@ -268,7 +280,6 @@ class FindJoinPathTool(SemanticTool):
 
 
 class SearchMetricsTool(SemanticTool):
-
     @property
     def name(self) -> str:
         return "search_metrics"
@@ -297,7 +308,10 @@ class SearchMetricsTool(SemanticTool):
         }
 
     async def execute(
-        self, params: dict, signal: asyncio.Event | None = None, session_state: Any = None,
+        self,
+        params: dict,
+        signal: asyncio.Event | None = None,
+        session_state: Any = None,
     ) -> ToolResult:
         try:
             rows = await hybrid.search_metrics(
@@ -316,7 +330,6 @@ class SearchMetricsTool(SemanticTool):
 
 
 class FindVerifiedQueriesTool(SemanticTool):
-
     @property
     def name(self) -> str:
         return "find_verified_queries"
@@ -345,7 +358,10 @@ class FindVerifiedQueriesTool(SemanticTool):
         }
 
     async def execute(
-        self, params: dict, signal: asyncio.Event | None = None, session_state: Any = None,
+        self,
+        params: dict,
+        signal: asyncio.Event | None = None,
+        session_state: Any = None,
     ) -> ToolResult:
         try:
             rows = await hybrid.search_verified_queries(

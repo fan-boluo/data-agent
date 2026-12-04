@@ -9,10 +9,11 @@
 非 SDK 异常（兼容端点的普通 Exception、自研流级超时）按异常类型 + 文本兜底分类，
 关键词集合沿用原 llm_recovery 的行为。
 """
+
 from __future__ import annotations
 
 import asyncio
-from enum import Enum
+from enum import StrEnum
 
 import httpx
 from openai import (
@@ -28,7 +29,7 @@ from openai import (
 )
 
 
-class LLMErrorClass(str, Enum):
+class LLMErrorClass(StrEnum):
     RETRYABLE = "retryable"
     CONTEXT_OVERFLOW = "context_overflow"
     FATAL = "fatal"

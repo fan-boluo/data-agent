@@ -1,4 +1,5 @@
 """span 句柄：单 span 的父级解析、内容裁剪、状态维护与收口。"""
+
 from __future__ import annotations
 
 import time
@@ -36,14 +37,19 @@ class SpanHandler:
 
     @classmethod
     def start(
-        cls, buffer: TurnBuffer, binding: TurnBinding, *, op_type: str, name: str,
-        root: bool = False, attributes: dict[str, Any] | None = None, input_data: Any = None,
+        cls,
+        buffer: TurnBuffer,
+        binding: TurnBinding,
+        *,
+        op_type: str,
+        name: str,
+        root: bool = False,
+        attributes: dict[str, Any] | None = None,
+        input_data: Any = None,
     ) -> SpanHandler:
         """按当前 parent 栈创建 span，并压入自身的 parent/agent 上下文。"""
         cfg = config.trace
-        parent = binding.turn_span_id if root else (
-            get_current_parent() or binding.turn_span_id
-        )
+        parent = binding.turn_span_id if root else (get_current_parent() or binding.turn_span_id)
         span_attributes = dict(attributes or {})
         captured: Any = None
         if input_data is not None:
@@ -54,10 +60,17 @@ class SpanHandler:
             else:
                 span_attributes["input_captured"] = False
         span = SpanDTO(
-            span_id=uuid.uuid4().hex, trace_id=buffer.trace_id, parent_span_id=parent,
-            session_id=buffer.session_id, turn_id=buffer.turn_id, op_type=op_type, name=name,
+            span_id=uuid.uuid4().hex,
+            trace_id=buffer.trace_id,
+            parent_span_id=parent,
+            session_id=buffer.session_id,
+            turn_id=buffer.turn_id,
+            op_type=op_type,
+            name=name,
             agent=get_current_agent() or (name if op_type == "agent" else ""),
-            seq=buffer.next_seq(), started_at=datetime.now(UTC), input=captured,
+            seq=buffer.next_seq(),
+            started_at=datetime.now(UTC),
+            input=captured,
             attributes=span_attributes,
         )
         return cls(span, op_type=op_type)

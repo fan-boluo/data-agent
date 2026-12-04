@@ -24,15 +24,23 @@ Constants:
   CLEARED_MARKER                      — text inserted when a result is cleared
 """
 
-from codegenx.ai_service.compact.thresholds import (
-    AUTOCOMPACT_THRESHOLD,
-    EFFECTIVE_CONTEXT_WINDOW,
-    MAX_OUTPUT_TOKENS_FOR_SUMMARY,
-    estimate_tokens,
-    should_auto_compact,
-    calculate_warning_state,
+from codegenx.ai_service.compact.budget import (
+    BudgetReport,
+    enforce_budget_inplace,
 )
-
+from codegenx.ai_service.compact.compact import (
+    MAX_TOKENS_AFTER,
+    MIN_TEXT_MESSAGES,
+    CompactionService,
+    CompactResult,
+    ContextBudgetResult,
+)
+from codegenx.ai_service.compact.micro import (
+    CLEARED_MARKER,
+    COMPACTABLE_TOOLS,
+    microcompact_messages,
+    microcompact_stats,
+)
 from codegenx.ai_service.compact.prompt import (
     BASE_COMPACT_PROMPT,
     PARTIAL_COMPACT_PROMPT,
@@ -40,25 +48,13 @@ from codegenx.ai_service.compact.prompt import (
     get_compact_prompt,
     get_compact_user_summary_message,
 )
-
-from codegenx.ai_service.compact.micro import (
-    COMPACTABLE_TOOLS,
-    CLEARED_MARKER,
-    microcompact_messages,
-    microcompact_stats,
-)
-
-from codegenx.ai_service.compact.compact import (
-    CompactResult,
-    CompactionService,
-    ContextBudgetResult,
-    MAX_TOKENS_AFTER,
-    MIN_TEXT_MESSAGES,
-)
-
-from codegenx.ai_service.compact.budget import (
-    BudgetReport,
-    enforce_budget_inplace,
+from codegenx.ai_service.compact.thresholds import (
+    AUTOCOMPACT_THRESHOLD,
+    EFFECTIVE_CONTEXT_WINDOW,
+    MAX_OUTPUT_TOKENS_FOR_SUMMARY,
+    calculate_warning_state,
+    estimate_tokens,
+    should_auto_compact,
 )
 
 __all__ = [

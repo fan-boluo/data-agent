@@ -25,18 +25,32 @@ async def get_trace_detail(trace_id: str) -> TraceDetailDTO:
     return TraceDetailDTO(
         spans=[
             TraceSpanDTO(
-                span_id=s.span_id, parent_span_id=s.parent_span_id, op_type=s.op_type,
-                name=s.name, agent=s.agent, seq=s.seq, status=s.status, error=s.error,
-                duration_ms=s.duration_ms, started_at=s.started_at,
-                input=s.input, output=s.output, attributes=s.attributes,
+                span_id=s.span_id,
+                parent_span_id=s.parent_span_id,
+                op_type=s.op_type,
+                name=s.name,
+                agent=s.agent,
+                seq=s.seq,
+                status=s.status,
+                error=s.error,
+                duration_ms=s.duration_ms,
+                started_at=s.started_at,
+                input=s.input,
+                output=s.output,
+                attributes=s.attributes,
             )
             for s in spans
         ],
         semantics=[
             ToolSemanticDTO(
-                tool_call_id=s.tool_call_id, trace_id=s.trace_id, span_id=s.span_id,
-                tool_name=s.tool_name, success=s.success, tool_args=s.tool_args,
-                tool_result=s.tool_result, created_at=s.created_at,
+                tool_call_id=s.tool_call_id,
+                trace_id=s.trace_id,
+                span_id=s.span_id,
+                tool_name=s.tool_name,
+                success=s.success,
+                tool_args=s.tool_args,
+                tool_result=s.tool_result,
+                created_at=s.created_at,
             )
             for s in semantics
         ],
@@ -45,11 +59,13 @@ async def get_trace_detail(trace_id: str) -> TraceDetailDTO:
 
 async def get_trace_stats(trace_id: str) -> TraceStatsDTO:
     """trace 派生指标（决策步数/工具调用与失败数/上下文占用/耗时）。"""
-    steps, tool_calls, tool_failures, context_usage, duration_ms = \
-        await trace_repo.stats(trace_id)
+    steps, tool_calls, tool_failures, context_usage, duration_ms = await trace_repo.stats(trace_id)
     return TraceStatsDTO(
-        steps=steps, tool_calls=tool_calls, tool_failures=tool_failures,
-        context_usage=context_usage, duration_ms=duration_ms,
+        steps=steps,
+        tool_calls=tool_calls,
+        tool_failures=tool_failures,
+        context_usage=context_usage,
+        duration_ms=duration_ms,
     )
 
 

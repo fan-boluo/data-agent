@@ -6,6 +6,7 @@
 
 配置：config.qa.enabled 为总开关；默认关闭时 build 工具直接返回提示。
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -96,10 +97,7 @@ class BuildQueryContractTool(BaseTool):
         if not qa.enabled:
             return ToolResult(
                 success=False,
-                message=(
-                    "契约问数未启用（config.qa.enabled=false）。"
-                    "请改用 execute_postgresql 直接执行只读 SQL。"
-                ),
+                message=("契约问数未启用（config.qa.enabled=false）。请改用 execute_postgresql 直接执行只读 SQL。"),
             )
 
         payload = params.get("intent")
@@ -174,7 +172,8 @@ class BuildQueryContractTool(BaseTool):
                     "end": resolved.time.end.isoformat(),
                     "preset": resolved.time.preset,
                 }
-                if resolved.time else None
+                if resolved.time
+                else None
             ),
             "gate_report": report.to_list(),
             "clarifications": [],
@@ -184,10 +183,7 @@ class BuildQueryContractTool(BaseTool):
         return ToolResult(
             success=True,
             data=json.dumps(data, ensure_ascii=False),
-            render=(
-                f"契约已生成 #{contract_id}"
-                f"（{len(resolved.metrics)} 指标 / {len(resolved.dimensions)} 维度）"
-            ),
+            render=(f"契约已生成 #{contract_id}（{len(resolved.metrics)} 指标 / {len(resolved.dimensions)} 维度）"),
             extras={
                 "contract_id": contract_id,
                 "sql": sql,
@@ -317,6 +313,7 @@ class ExecuteQueryTool(BaseTool):
         schema = str(contract.get("schema") or "").strip()
 
         from codegenx.ai_service.agent.db import postgres_manager
+
         rows = await postgres_manager.query(db_name, sql, schema=schema, params=sql_params)
         row_count = len(rows)
         fingerprint = _result_fingerprint(rows)

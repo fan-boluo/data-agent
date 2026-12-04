@@ -12,10 +12,11 @@ UPDATE agent_memory → DEL 键。代价是 last_hit_at 最多 5 分钟延迟，
 Redis 不可用：当场回落 MySQL 直写（batch_touch_hit），不丢命中。
 Redis 只做缓冲绝不做真源：缓冲丢失只是少计几次命中，无正确性影响。
 """
+
 from __future__ import annotations
 
-from shared import log
 from codegenx.ai_service.memory import metrics
+from shared import log
 
 HIT_KEY_PREFIX = "mem:hit:"
 HIT_TTL_SECONDS = 7 * 86400  # 7d
@@ -23,6 +24,7 @@ HIT_TTL_SECONDS = 7 * 86400  # 7d
 
 def _redis():
     from db.redis.redis_client import redis_client
+
     return redis_client
 
 
@@ -31,6 +33,7 @@ async def record_hits(app_id: str, user_id: str, memory_ids: list[str]) -> None:
     if not memory_ids:
         return
     import time
+
     key = f"{HIT_KEY_PREFIX}{app_id}:{user_id}"
     try:
         pipe = _redis().pipeline(transaction=False)
@@ -49,12 +52,14 @@ async def record_hits(app_id: str, user_id: str, memory_ids: list[str]) -> None:
 async def _fallback_direct(app_id: str, user_id: str, memory_ids: list[str]) -> None:
     """Redis 不可用兜底：按 memory_id 查 id 后走原 DB 直写。"""
     try:
-        from db.postgres.postgres_client import memory_fetch
         from codegenx.ai_service.memory.memory_store import batch_touch_hit
+        from db.postgres.postgres_client import memory_fetch
+
         rows = await memory_fetch(
-            "SELECT id FROM agent.agent_memory "
-            "WHERE app_id = $1 AND user_id = $2 AND memory_id = ANY($3::text[])",
-            str(app_id), str(user_id), list(memory_ids),
+            "SELECT id FROM agent.agent_memory WHERE app_id = $1 AND user_id = $2 AND memory_id = ANY($3::text[])",
+            str(app_id),
+            str(user_id),
+            list(memory_ids),
         )
         await batch_touch_hit(app_id, user_id, [int(r[0]) for r in rows])
     except Exception as exc:  # noqa: BLE001 — 命中登记失败不影响检索
@@ -73,9 +78,7 @@ async def flush_all() -> int:
         cursor = 0
         keys: list[str] = []
         while True:
-            cursor, batch = await _redis().scan(
-                cursor=cursor, match=f"{HIT_KEY_PREFIX}*", count=200
-            )
+            cursor, batch = await _redis().scan(cursor=cursor, match=f"{HIT_KEY_PREFIX}*", count=200)
             keys.extend(batch)
             if cursor == 0:
                 break
@@ -105,6 +108,7 @@ async def flush_all() -> int:
             per_tenant[(app_id, user_id)] = hits
 
     from codegenx.ai_service.memory.memory_store import apply_hit_flush
+
     for (app_id, user_id), hits in per_tenant.items():
         try:
             done = await apply_hit_flush(app_id, user_id, hits)

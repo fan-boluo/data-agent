@@ -27,7 +27,6 @@ def _submitted_text(args: Any) -> str:
     return str(args.get("sql") or args.get("answer") or "").strip()
 
 
-
 async def compare_runs(run_id: int, target_id: int | None) -> CompareResponse:
     """对比：缺省比基线 run，传 target 即自由双 run 对比。"""
     run = await run_service.require_run(run_id)
@@ -41,19 +40,14 @@ async def compare_runs(run_id: int, target_id: int | None) -> CompareResponse:
     cur_metrics = run.metrics or {}
     other_metrics = other.metrics or {}
     metrics = {
-        key: MetricDiff(current=cur_metrics.get(key), compare=other_metrics.get(key))
-        for key in _COMPARE_METRICS
+        key: MetricDiff(current=cur_metrics.get(key), compare=other_metrics.get(key)) for key in _COMPARE_METRICS
     }
     cur_items = {i.case_id: i for i in await run_service.list_run_items(run_id)}
     other_items = {i.case_id: i for i in await run_service.list_run_items(other_id)}
-    trace_ids = (
-        [i.trace_id or "" for i in cur_items.values()]
-        + [i.trace_id or "" for i in other_items.values()]
-    )
+    trace_ids = [i.trace_id or "" for i in cur_items.values()] + [i.trace_id or "" for i in other_items.values()]
     submissions = {
         trace_id: _submitted_text(args)
-        for trace_id, args in (await trace_service.latest_tool_calls(
-            trace_ids, "submit_answer")).items()
+        for trace_id, args in (await trace_service.latest_tool_calls(trace_ids, "submit_answer")).items()
     }
 
     fixed: list[CaseComparePair] = []
@@ -64,9 +58,12 @@ async def compare_runs(run_id: int, target_id: int | None) -> CompareResponse:
         if old is None or old.ex is None or item.ex is None:
             continue
         pair = CaseComparePair(
-            case_id=case_id, question=item.question,
-            compare_ex=old.ex, current_ex=item.ex,
-            compare_error_type=old.error_type or "", current_error_type=item.error_type or "",
+            case_id=case_id,
+            question=item.question,
+            compare_ex=old.ex,
+            current_ex=item.ex,
+            compare_error_type=old.error_type or "",
+            current_error_type=item.error_type or "",
             compare_submission=submissions.get(old.trace_id or "", ""),
             current_submission=submissions.get(item.trace_id or "", ""),
         )
@@ -75,14 +72,18 @@ async def compare_runs(run_id: int, target_id: int | None) -> CompareResponse:
         elif old.ex == 1 and item.ex == 0:
             broken.append(pair)
         else:
-            unchanged.append(CaseUnchangedItem(
-                case_id=case_id, question=item.question, ex=item.ex))
+            unchanged.append(CaseUnchangedItem(case_id=case_id, question=item.question, ex=item.ex))
     return CompareResponse(
-        run_id=run_id, run_name=run.name or "",
-        compare_run_id=other_id, compare_run_name=other.name or "",
+        run_id=run_id,
+        run_name=run.name or "",
+        compare_run_id=other_id,
+        compare_run_name=other.name or "",
         compare_source="target" if target_id else "baseline",
         dataset_version_id=run.dataset_version_id,
         compare_dataset_version_id=other.dataset_version_id,
-        metrics=metrics, fixed=fixed, broken=broken, unchanged=unchanged[:200],
+        metrics=metrics,
+        fixed=fixed,
+        broken=broken,
+        unchanged=unchanged[:200],
         summary=CompareSummary(fixed=len(fixed), broken=len(broken), unchanged=len(unchanged)),
     )

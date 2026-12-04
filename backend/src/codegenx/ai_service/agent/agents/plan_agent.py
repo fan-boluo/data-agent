@@ -1,30 +1,32 @@
 import json as _json
+from typing import Any
 
 from pydantic import BaseModel
-from typing import Any
+
 from codegenx.ai_service.agent.action import Action, ActOutput
-from codegenx.ai_service.schema.ai_schema import UserAIRequest
+from codegenx.ai_service.agent.agents.agent import AgentMessage
 from codegenx.ai_service.agent.agents.base_react_agent import BaseReActAgent
 from codegenx.ai_service.agent.agents.supervisor_board import TaskBoardCoordinator
 from codegenx.ai_service.context.common_context import CommonContext
 from codegenx.ai_service.prompt.prompt_manager import PromptConfig
-from codegenx.ai_service.system_app import get_app
-from codegenx.ai_service.agent.agents.agent import AgentMessage
+from codegenx.ai_service.schema.ai_schema import UserAIRequest
 from shared import log
 
 
 class PlanStep(BaseModel):
     """任务规划中的单个步骤（纯任务分解：不指派执行者，由 lead agent 逐任务决定）。"""
-    step_id: int = 0                 # 步骤序号
-    task: str = ""                   # 该步骤目标（需清晰完整、可独立完成）
-    depends_on: list[int] = []       # 依赖的前置 step_id（无依赖为空）
+
+    step_id: int = 0  # 步骤序号
+    task: str = ""  # 该步骤目标（需清晰完整、可独立完成）
+    depends_on: list[int] = []  # 依赖的前置 step_id（无依赖为空）
     resource: list[str] = []
 
 
 class PlanOutput(BaseModel):
     """任务规划输出（LLM 返回内容的解析结果）。"""
-    goal: str = ""                   # 用户目标概述
-    steps: list[PlanStep] = []       # 任务步骤列表
+
+    goal: str = ""  # 用户目标概述
+    steps: list[PlanStep] = []  # 任务步骤列表
 
 
 class PlanAction(Action[PlanOutput]):
@@ -42,7 +44,8 @@ class PlanAction(Action[PlanOutput]):
 
 
 class PlannerAgent(BaseReActAgent):
-    """ 计划 """
+    """计划"""
+
     name = "planner"
 
     profile: PromptConfig = PromptConfig(
@@ -92,11 +95,10 @@ class PlannerAgent(BaseReActAgent):
         self._request = None
 
     async def _prepare_agent(self, request: UserAIRequest):
-        """ 准备agent所需的记忆，工具，skill，prompt 上下文等 """
+        """准备agent所需的记忆，工具，skill，prompt 上下文等"""
         await super()._prepare_agent(request)
         # 落板所需会话状态（observation 阶段 register_plan 使用）
         self._request = request
-
 
     async def observation(self, msg: AgentMessage, act_output: ActOutput, llm_response: dict[Any, Any]) -> AgentMessage:
         """观察 PlanAction 结果，决定重试还是登记看板后返回调用方。
@@ -114,14 +116,16 @@ class PlannerAgent(BaseReActAgent):
         if not act_output.success:
             # ── 规划失败：让 LLM 重试（最多 max_steps 次） ──
             log.warning("Planner observation: 规划失败，让 LLM 重试：{}", act_output.message)
-            self._context.chat_messages.append({
-                "role": "user",
-                "content": (
-                    f"上一次生成的任务规划无效，请重新输出正确的 JSON。\n"
-                    f"失败原因：{act_output.message}\n"
-                    f"请确保 goal 和 steps 完整，steps 不能为空列表。"
-                ),
-            })
+            self._context.chat_messages.append(
+                {
+                    "role": "user",
+                    "content": (
+                        f"上一次生成的任务规划无效，请重新输出正确的 JSON。\n"
+                        f"失败原因：{act_output.message}\n"
+                        f"请确保 goal 和 steps 完整，steps 不能为空列表。"
+                    ),
+                }
+            )
             msg.success = False
             return msg
 
@@ -135,13 +139,17 @@ class PlannerAgent(BaseReActAgent):
         if summary is None:
             # 落板失败（看板服务未就绪/上下文缺失）：回传计划原文供 lead agent 观测处置
             log.warning("Planner: 计划落板失败，回传计划原文 | goal={}", str(plan_dict.get("goal", ""))[:80])
-            msg.result = (
-                "计划已生成，但任务看板登记失败（计划原文如下，请基于对话继续处置）：\n"
-                + _json.dumps(plan_dict, ensure_ascii=False)
+            msg.result = "计划已生成，但任务看板登记失败（计划原文如下，请基于对话继续处置）：\n" + _json.dumps(
+                plan_dict, ensure_ascii=False
             )
             return msg
-        log.info("Planner: 计划已登记并回传 {} | goal={} | tasks={} | ready={}",
-                 caller, summary["goal"][:80], summary["total"], summary["ready"])
+        log.info(
+            "Planner: 计划已登记并回传 {} | goal={} | tasks={} | ready={}",
+            caller,
+            summary["goal"][:80],
+            summary["total"],
+            summary["ready"],
+        )
         msg.result = (
             f"已制定任务分解计划并登记至任务看板：goal={summary['goal']}。"
             f"共 {summary['total']} 个任务，当前 {summary['ready']} 个已就绪可执行。"

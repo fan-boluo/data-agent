@@ -5,6 +5,7 @@
   - 时区默认 Asia/Shanghai，Windows 缺少 tzdata 时回落固定 +08:00；
   - 同环比基期：yoy 取去年同区间（2/29 回退 2/28），mom/wow 取上一相邻周期。
 """
+
 from __future__ import annotations
 
 import calendar

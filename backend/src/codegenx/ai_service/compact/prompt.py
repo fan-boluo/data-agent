@@ -8,6 +8,7 @@ The prompts instruct the summarizer to:
 The 9 required sections are identical to production so the resulting
 summaries can be fed back to a real Claude model unchanged.
 """
+
 from __future__ import annotations
 
 import re
@@ -129,6 +130,7 @@ Your summary should include the following sections inside <summary> tags:
 
 # ── Summary extraction ─────────────────────────────────────────────────────────
 
+
 def format_compact_summary(raw_response: str) -> str:
     """
     Extract the content of the <summary> block from the LLM response,
@@ -154,9 +156,7 @@ def get_compact_prompt(custom_instructions: str | None = None) -> str:
     """
     prompt = BASE_COMPACT_PROMPT
     if custom_instructions:
-        prompt += (
-            f"\n\n## Additional Instructions\n{custom_instructions}"
-        )
+        prompt += f"\n\n## Additional Instructions\n{custom_instructions}"
     return prompt
 
 
@@ -168,7 +168,5 @@ def get_compact_user_summary_message(summary: str) -> str:
     return (
         "<task>\nThis session is being continued from a previous conversation "
         "that ran out of context. The summary of the previous session is provided "
-        "below.\n</task>\n\n<previous_session_summary>\n"
-        + summary
-        + "\n</previous_session_summary>"
+        "below.\n</task>\n\n<previous_session_summary>\n" + summary + "\n</previous_session_summary>"
     )

@@ -37,6 +37,7 @@ semantic_admin_router = APIRouter(
 # 请求体
 # ═══════════════════════════════════════════════════════════
 
+
 class TableUpdateRequest(BaseModel):
     """表级字段：注释/业务描述由管理员维护，保存即生效；status 保留兼容。"""
 
@@ -95,6 +96,7 @@ class CrawlRequest(BaseModel):
 # 参数校验
 # ═══════════════════════════════════════════════════════════
 
+
 def _check_status(status: str) -> str:
     if status not in admin_store.STATUSES:
         raise BusinessException(ErrorCode.PARAMS_ERROR, f"非法状态: {status}")
@@ -123,6 +125,7 @@ def _has_annotation(fields: dict) -> bool:
 # 数据源 / 就绪
 # ═══════════════════════════════════════════════════════════
 
+
 @semantic_admin_router.get("/datasources")
 async def list_datasources():
     """数据源概览：计数与就绪等级，管理端首屏。"""
@@ -132,6 +135,7 @@ async def list_datasources():
 # ═══════════════════════════════════════════════════════════
 # 表与列
 # ═══════════════════════════════════════════════════════════
+
 
 @semantic_admin_router.get("/tables")
 async def list_tables(
@@ -192,6 +196,7 @@ async def update_column(column_id: int, payload: ColumnUpdateRequest):
 # 指标卡
 # ═══════════════════════════════════════════════════════════
 
+
 @semantic_admin_router.get("/metrics")
 async def list_metrics(datasource_id: int = Query(alias="datasourceId")):
     return success(data=await admin_store.list_metrics(datasource_id))
@@ -233,6 +238,7 @@ async def update_metric(metric_id: int, payload: MetricUpdateRequest):
 # 关系边
 # ═══════════════════════════════════════════════════════════
 
+
 @semantic_admin_router.get("/relations")
 async def list_relations(datasource_id: int = Query(alias="datasourceId")):
     return success(data=await admin_store.list_relations(datasource_id))
@@ -250,6 +256,7 @@ async def update_relation(relation_id: int, payload: RelationUpdateRequest):
 # ═══════════════════════════════════════════════════════════
 # 采集
 # ═══════════════════════════════════════════════════════════
+
 
 @semantic_admin_router.post("/crawl")
 async def crawl(payload: CrawlRequest):
@@ -269,7 +276,9 @@ async def crawl(payload: CrawlRequest):
     from codegenx.ai_service.semantic.catalog.pg_crawler import crawl as run_crawl
 
     summary = await run_crawl(
-        str(ds["name"]), dsn,
-        description=str(ds["description"] or ""), embed=payload.embed,
+        str(ds["name"]),
+        dsn,
+        description=str(ds["description"] or ""),
+        embed=payload.embed,
     )
     return success(data=summary)

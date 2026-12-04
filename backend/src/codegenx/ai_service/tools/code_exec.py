@@ -81,20 +81,22 @@ class RunPythonTool(BaseTool):
                 "code": {
                     "type": "string",
                     "description": f"完整可运行的 Python 代码，读取 csv 路径用 {CSV_DIR_PLACEHOLDER} 占位符，"
-                                   f"保存图表用 {OUTPUT_DIR_PLACEHOLDER} 占位符",
+                    f"保存图表用 {OUTPUT_DIR_PLACEHOLDER} 占位符",
                 },
             },
             "required": ["code"],
         }
 
     async def execute(
-        self, params: dict, signal: asyncio.Event | None = None,
+        self,
+        params: dict,
+        signal: asyncio.Event | None = None,
     ) -> ToolResult:
         try:
             return await self._do_execute(params)
         except asyncio.CancelledError:
             raise
-        except asyncio.TimeoutError:
+        except TimeoutError:
             return ToolResult(success=False, message=f"代码执行超时（>{EXEC_TIMEOUT_SECONDS}s）")
         except Exception as exc:
             log.error("run_python 执行异常: {}", exc)
@@ -123,6 +125,7 @@ class RunPythonTool(BaseTool):
         t0 = time.time()
 
         from shared import settings
+
         if settings.env == "dev":
             # 本地：占位符替换为宿主机绝对路径（windows 含反斜杠，用 raw 字符串）
             final_code = final_code.replace(CSV_DIR_PLACEHOLDER, f"r'{code_dir}'")
@@ -153,8 +156,7 @@ class RunPythonTool(BaseTool):
 
         # ── 收集本次新生成的图表（render/extras 承载展示元数据，不进 LLM 上下文） ──
         images = self._collect_new_images(out_dir, t0)
-        log.info("RunPythonTool 执行成功 | env={} | stdout_len={} | images={}",
-                 settings.env, len(stdout), len(images))
+        log.info("RunPythonTool 执行成功 | env={} | stdout_len={} | images={}", settings.env, len(stdout), len(images))
         return ToolResult(
             success=True,
             data=data,
@@ -187,6 +189,7 @@ class RunPythonTool(BaseTool):
         约定：宿主机 DATA_ROOT_DIR 整个挂载到容器的 settings.docker_data_root。
         """
         from shared import settings
+
         rel = host_dir.relative_to(DATA_ROOT_DIR.resolve())
         return f"{settings.docker_data_root.rstrip('/')}/{rel.as_posix()}"
 
@@ -200,21 +203,18 @@ class RunPythonTool(BaseTool):
 
         tmp_path: str | None = None
         try:
-            with tempfile.NamedTemporaryFile(
-                mode="w", suffix=".py", delete=False, encoding="utf-8"
-            ) as fp:
+            with tempfile.NamedTemporaryFile(mode="w", suffix=".py", delete=False, encoding="utf-8") as fp:
                 fp.write(code)
                 tmp_path = fp.name
 
             proc = await asyncio.create_subprocess_exec(
-                python_exe, tmp_path,
+                python_exe,
+                tmp_path,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 cwd=str(cwd),
             )
-            stdout_b, stderr_b = await asyncio.wait_for(
-                proc.communicate(), timeout=EXEC_TIMEOUT_SECONDS
-            )
+            stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=EXEC_TIMEOUT_SECONDS)
             stdout = stdout_b.decode("utf-8", errors="replace")
             stderr = stderr_b.decode("utf-8", errors="replace")
             return stdout, stderr, proc.returncode or 0
@@ -229,6 +229,7 @@ class RunPythonTool(BaseTool):
         """非 dev 环境：docker exec 在容器内执行 python，返回 (stdout, stderr, returncode)。"""
         from codegenx.ai_service.agent.db.docker_exec import execute_python_in_docker
         from shared import settings
+
         result = await execute_python_in_docker(
             container=settings.sql_exec_docker_container,
             code=code,

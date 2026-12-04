@@ -3,6 +3,7 @@ Find files by glob pattern tool.
 Uses fd (fdfind) when available, falls back to os.walk.
 Mirrors packages/coding-agent/src/core/tools/find.ts
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -11,13 +12,11 @@ import os
 import shutil
 import subprocess
 import sys
-from dataclasses import dataclass
 from typing import Any
 
 from codegenx.ai_service.tools.base import BaseTool, ToolResult
 from codegenx.ai_service.tools.truncate_utils import (
     DEFAULT_MAX_BYTES,
-    TruncationResult,
     format_size,
     truncate_head,
 )
@@ -78,7 +77,6 @@ def _glob_files(pattern: str, search_path: str, limit: int) -> list[str]:
 
 
 class FindTool(BaseTool):
-
     @property
     def name(self) -> str:
         return "find"
@@ -128,7 +126,9 @@ class FindTool(BaseTool):
             raise
         except Exception as exc:
             log.warning("find 执行异常: {}", exc)
-            return ToolResult(success=False, message=f"查找文件失败: {exc}", render=f"查找失败: {params.get('pattern', '')}")
+            return ToolResult(
+                success=False, message=f"查找文件失败: {exc}", render=f"查找失败: {params.get('pattern', '')}"
+            )
 
     async def _do_execute(
         self,
@@ -159,7 +159,8 @@ class FindTool(BaseTool):
                 "--glob",
                 "--color=never",
                 "--hidden",
-                "--max-results", str(effective_limit),
+                "--max-results",
+                str(effective_limit),
                 pattern,
                 search_path,
             ]
@@ -177,7 +178,7 @@ class FindTool(BaseTool):
                     if not line:
                         continue
                     if line.startswith(search_path):
-                        rel = line[len(search_path):].lstrip(os.sep)
+                        rel = line[len(search_path) :].lstrip(os.sep)
                     else:
                         rel = os.path.relpath(line, search_path)
                     relativized.append(rel)
@@ -205,8 +206,7 @@ class FindTool(BaseTool):
 
         if result_limit_reached:
             notices.append(
-                f"{effective_limit} results limit reached. "
-                f"Use limit={effective_limit * 2} for more, or refine pattern"
+                f"{effective_limit} results limit reached. Use limit={effective_limit * 2} for more, or refine pattern"
             )
         if truncation.truncated:
             notices.append(f"{format_size(DEFAULT_MAX_BYTES)} limit reached")

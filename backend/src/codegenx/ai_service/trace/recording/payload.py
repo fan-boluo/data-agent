@@ -1,4 +1,5 @@
 """记录内容采集策略：内容开关、递归截断与工具语义载荷归一。"""
+
 from __future__ import annotations
 
 from typing import Any
@@ -30,7 +31,8 @@ def clip_payload(value: Any, max_chars: int) -> tuple[Any, bool]:
 
 
 def build_tool_payload(
-    tool_args: dict[str, Any], tool_result: dict[str, Any],
+    tool_args: dict[str, Any],
+    tool_result: dict[str, Any],
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """按内容开关与预览上限生成工具入参与结果，并显式标记截断。"""
     cfg = config.trace
@@ -38,7 +40,7 @@ def build_tool_payload(
     preview = result.get("rows_preview")
     preview_truncated = isinstance(preview, list) and len(preview) > cfg.rows_preview_limit
     if isinstance(preview, list):
-        result["rows_preview"] = preview[:cfg.rows_preview_limit]
+        result["rows_preview"] = preview[: cfg.rows_preview_limit]
     if not cfg.capture_content:
         result_payload: dict[str, Any] = {"_content_captured": False}
         if "row_count" in result:

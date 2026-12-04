@@ -20,12 +20,11 @@
 （SystemApp/BaseComponent/ComponentType）或 component.py 框架本体；本模块
 **只在 initialize_components()/访问器内部延迟 import 组件实现类**。
 """
+
 from __future__ import annotations
 
 from contextlib import suppress
 from typing import TYPE_CHECKING
-
-from shared import log
 
 # 框架层再导出：组件模块统一 `from codegenx.ai_service.system_app import ...` 或
 # 直接 `from codegenx.ai_service.component import ...`，两者等价。
@@ -35,6 +34,27 @@ from codegenx.ai_service.component import (  # noqa: F401
     LifeCycle,
 )
 from codegenx.ai_service.component import SystemApp as ComponentSystemApp
+from shared import log
+
+# 访问器返回类型只在类型检查期解析，运行期仍走下方惰性 import（避免循环导入）
+if TYPE_CHECKING:
+    from codegenx.ai_service.agent.agent_registry import AgentRegistry
+    from codegenx.ai_service.agent.tools.tool_executor import ToolExecutor
+    from codegenx.ai_service.agent.tools.tool_handler import ToolRegistry
+    from codegenx.ai_service.bus.queue import MessageBus
+    from codegenx.ai_service.chat_message.persist import SessionPersistence
+    from codegenx.ai_service.chat_message.store import ChatMessageStore
+    from codegenx.ai_service.compact.compact import CompactionService
+    from codegenx.ai_service.compact.session_summary import SessionSummaryService
+    from codegenx.ai_service.llm.facade import LLMFacade
+    from codegenx.ai_service.memory.memory_manager import MemoryFacade
+    from codegenx.ai_service.schedule.memory import MemoryScheduler
+    from codegenx.ai_service.services.chat_service import ChatService
+    from codegenx.ai_service.session.session_pool import SessionPool
+    from codegenx.ai_service.skill.skill_loader import SkillManager
+    from codegenx.ai_service.task.task_manager import TaskBoardService
+    from codegenx.ai_service.trace.maintenance import MonitorMaintenanceService
+    from codegenx.ai_service.trace.recording.trace_recorder import TraceRecorder
 
 
 class SystemApp(ComponentSystemApp):
@@ -52,103 +72,103 @@ class SystemApp(ComponentSystemApp):
     # ── 类型化访问器：惰性 import + 按组件名查表（注册清单见 initialize_components）──
 
     @property
-    def llm(self) -> "LLMFacade":
+    def llm(self) -> LLMFacade:
         from codegenx.ai_service.llm.facade import LLMFacade
 
         return self.get_component(ComponentType.LLM_FACADE, LLMFacade)
 
     @property
-    def tool_registry(self) -> "ToolRegistry":
+    def tool_registry(self) -> ToolRegistry:
         from codegenx.ai_service.agent.tools.tool_handler import ToolRegistry
 
         return self.get_component(ComponentType.TOOL_REGISTRY, ToolRegistry)
 
     @property
-    def tools_executor(self) -> "ToolExecutor":
+    def tools_executor(self) -> ToolExecutor:
         from codegenx.ai_service.agent.tools.tool_executor import ToolExecutor
 
         return self.get_component(ComponentType.Tool_EXECUTOR, ToolExecutor)
 
     @property
-    def skill_manager(self) -> "SkillManager":
+    def skill_manager(self) -> SkillManager:
         from codegenx.ai_service.skill.skill_loader import SkillManager
 
         return self.get_component(ComponentType.SKILL_MANAGER, SkillManager)
 
     @property
-    def agents(self) -> "AgentRegistry":
+    def agents(self) -> AgentRegistry:
         from codegenx.ai_service.agent.agent_registry import AgentRegistry
 
         return self.get_component(ComponentType.AGENT_REGISTRY, AgentRegistry)
 
     @property
-    def session_pool(self) -> "SessionPool":
+    def session_pool(self) -> SessionPool:
         from codegenx.ai_service.session.session_pool import SessionPool
 
         return self.get_component(ComponentType.SESSION_POOL, SessionPool)
 
     @property
-    def session_io(self) -> "SessionPersistence":
+    def session_io(self) -> SessionPersistence:
         from codegenx.ai_service.chat_message.persist import SessionPersistence
 
         return self.get_component(ComponentType.SESSION_PERSISTENCE, SessionPersistence)
 
     @property
-    def tasks(self) -> "TaskBoardService":
+    def tasks(self) -> TaskBoardService:
         from codegenx.ai_service.task.task_manager import TaskBoardService
 
         return self.get_component(ComponentType.TASK_BOARD, TaskBoardService)
 
     @property
-    def memory(self) -> "MemoryFacade":
+    def memory(self) -> MemoryFacade:
         from codegenx.ai_service.memory.memory_manager import MemoryFacade
 
         return self.get_component(ComponentType.MEMORY_MANAGER, MemoryFacade)
 
     @property
-    def summary(self) -> "SessionSummaryService":
+    def summary(self) -> SessionSummaryService:
         from codegenx.ai_service.compact.session_summary import SessionSummaryService
 
         return self.get_component(ComponentType.SESSION_SUMMARY, SessionSummaryService)
 
     @property
-    def compaction(self) -> "CompactionService":
+    def compaction(self) -> CompactionService:
         from codegenx.ai_service.compact.compact import CompactionService
 
         return self.get_component(ComponentType.COMPACTION, CompactionService)
 
     @property
-    def chat_messages(self) -> "ChatMessageStore":
+    def chat_messages(self) -> ChatMessageStore:
         from codegenx.ai_service.chat_message.store import ChatMessageStore
 
         return self.get_component(ComponentType.CHAT_MESSAGE_STORE, ChatMessageStore)
 
     @property
-    def message_bus(self) -> "MessageBus":
+    def message_bus(self) -> MessageBus:
         from codegenx.ai_service.bus.queue import MessageBus
 
         return self.get_component(ComponentType.MESSAGE_BUS, MessageBus)
 
     @property
-    def trace_recorder(self) -> "TraceRecorder":
+    def trace_recorder(self) -> TraceRecorder:
         from codegenx.ai_service.trace.recording.trace_recorder import TraceRecorder
 
         return self.get_component(ComponentType.TRACE_RECORDER, TraceRecorder)
 
     @property
-    def monitor_maintenance(self) -> "MonitorMaintenanceService":
+    def monitor_maintenance(self) -> MonitorMaintenanceService:
         from codegenx.ai_service.trace.maintenance import MonitorMaintenanceService
 
         return self.get_component(ComponentType.TRACE_MAINTENANCE, MonitorMaintenanceService)
 
     @property
-    def memory_scheduler(self) -> "MemoryScheduler":
+    def memory_scheduler(self) -> MemoryScheduler:
         from codegenx.ai_service.schedule.memory import MemoryScheduler
 
         return self.get_component(ComponentType.MEMORY_SCHEDULER, MemoryScheduler)
 
     @property
-    def chat_service(self) -> "ChatService":
+    def chat_service(self) -> ChatService:
         from codegenx.ai_service.services.chat_service import ChatService
 
         return self.get_component(ComponentType.CHAT_SERVICE, ChatService)
@@ -162,9 +182,7 @@ _app: SystemApp | None = None
 def get_app() -> SystemApp:
     """进程内任意处获取容器。未初始化时抛错（宁可 fail fast 也不静默兜底）。"""
     if _app is None:
-        raise RuntimeError(
-            "SystemApp 未初始化：请在应用启动入口调用 init_app()/start_app()"
-        )
+        raise RuntimeError("SystemApp 未初始化：请在应用启动入口调用 init_app()/start_app()")
     return _app
 
 
@@ -182,63 +200,82 @@ def initialize_components(app: SystemApp) -> None:
 
     # 链路记录先注册：关闭时逆序执行，其他组件收尾产生的链路仍能写入
     from codegenx.ai_service.trace.recording import initialize_trace_recording
+
     initialize_trace_recording(app)
 
     from codegenx.ai_service.llm.facade import initialize_llm
+
     initialize_llm(app)
 
     from codegenx.ai_service.agent.tools.tool_handler import initialize_tools
+
     initialize_tools(app)
 
     from codegenx.ai_service.agent.tools.tool_executor import initialize_tool_executor
+
     initialize_tool_executor(app)
 
     from codegenx.ai_service.skill.skill_loader import initialize_skill
+
     initialize_skill(app)
 
     from codegenx.ai_service.agent.agent_registry import initialize_agents
+
     initialize_agents(app)
 
     from codegenx.ai_service.chat_message.persist import initialize_session_io
+
     initialize_session_io(app)
 
     from codegenx.ai_service.task.task_manager import initialize_tasks
+
     initialize_tasks(app)
 
     from codegenx.ai_service.memory.memory_manager import initialize_memory
+
     initialize_memory(app)
 
     from codegenx.ai_service.compact.session_summary import initialize_summary
+
     initialize_summary(app)
 
     from codegenx.ai_service.compact.compact import initialize_compaction
+
     initialize_compaction(app)
 
     from codegenx.ai_service.chat_message.store import initialize_chat_messages
+
     initialize_chat_messages(app)
 
     from codegenx.ai_service.bus.queue import initialize_message_bus
+
     initialize_message_bus(app)
 
     from codegenx.ai_service.trace.maintenance import initialize_trace_maintenance
+
     initialize_trace_maintenance(app)
 
     # 过期数据统一清理（对话/链路/工具大输出/图表），每日执行
     from codegenx.ai_service.schedule.retention import initialize_retention_scheduler
+
     initialize_retention_scheduler(app)
 
     from codegenx.ai_service.schedule.memory import initialize_memory_scheduler
+
     initialize_memory_scheduler(app)
 
     from codegenx.ai_service.session.session_pool import initialize_session_pool
+
     initialize_session_pool(app)
 
     from codegenx.ai_service.services.chat_service import initialize_chat_service
+
     initialize_chat_service(app)
 
     # 智能体实例化与规格注册：所有组件已就绪（尤其 message_bus / tool_registry / skill_manager），
     # 各 Agent 在构造时读取自身 AgentConfig 并注册 AgentSpec 到 AgentRegistry。
     from codegenx.ai_service.agent.agent_instances import initialize_agent_instances
+
     initialize_agent_instances(app)
 
     # hook 注册表冻结：@on 监听器随组件模块的 import 链（模块加载即注册）收集完毕，

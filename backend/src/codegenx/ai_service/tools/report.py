@@ -7,12 +7,12 @@
 - 未纳入 HITL 写操作名单（写操作仅限 write_file/edit_file/delete_file 等通用写）：
   报告固定落在系统产物目录下，风险可控，免审批避免打断分析流。
 """
+
 from __future__ import annotations
 
 import asyncio
 import re
 import time
-from pathlib import Path
 from typing import Any
 
 from codegenx.ai_service.tools.base import BaseTool, ToolResult, ToolSession
@@ -59,7 +59,9 @@ class GenerateReportTool(BaseTool):
         }
 
     async def execute(
-        self, params: dict, signal: asyncio.Event | None = None,
+        self,
+        params: dict,
+        signal: asyncio.Event | None = None,
     ) -> ToolResult:
         title = str(params.get("title") or "").strip()
         markdown = str(params.get("markdown") or "").strip()
@@ -92,8 +94,10 @@ class GenerateReportTool(BaseTool):
         log.info("GenerateReportTool 报告已落盘 | path={} | chars={}", file_path, len(markdown))
         return ToolResult(
             success=True,
-            data=(f"报告已保存：{file_path.name}（{len(markdown)} 字符，位于系统产物目录 reports/）。"
-                  "请把报告路径告知用户。"),
+            data=(
+                f"报告已保存：{file_path.name}（{len(markdown)} 字符，位于系统产物目录 reports/）。"
+                "请把报告路径告知用户。"
+            ),
             render=f"分析报告：{title}",
             # 展示元数据：前端经 SSE extras 渲染，不进 LLM 上下文
             extras={

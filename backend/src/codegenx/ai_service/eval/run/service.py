@@ -33,6 +33,7 @@ from shared.models.orm_utils import utcnow
 
 # ============================================================= 公共 API（跨子包调用）
 
+
 async def require_run(run_id: int) -> RunInfo:
     """取 run，不存在抛 NOT_FOUND（供 review / compare 复用）。"""
     row = await run_repo.get_run(run_id)
@@ -69,6 +70,7 @@ async def get_run_item_row(run_id: int, case_id: int) -> RunItemInfo:
 
 # ============================================================= 评测任务
 
+
 async def create_run(payload: RunCreateRequest) -> RunCreateResponse:
     """建 run（pending）→ 队列 worker 串行消费，返回 runId/name/datasetId 供前端轮询。"""
     if not config.eval_config.enabled:
@@ -81,13 +83,14 @@ async def create_run(payload: RunCreateRequest) -> RunCreateResponse:
     run = await run_repo.create_run(
         dataset_id=dataset.id,
         name=payload.name.strip() or f"{dataset.name}-{utcnow():%Y%m%d-%H%M%S}",
-        baseline_run_id=payload.baseline_run_id, limit_count=payload.limit,
+        baseline_run_id=payload.baseline_run_id,
+        limit_count=payload.limit,
         dataset_version_id=payload.dataset_version_id,
     )
     _runner.ensure_worker()  # 入队后拉起 worker（常驻轮询，服务重启自动恢复遗留任务）
     return RunCreateResponse(
-        run_id=run.id, name=run.name, dataset_id=dataset.id,
-        dataset_version_id=run.dataset_version_id)
+        run_id=run.id, name=run.name, dataset_id=dataset.id, dataset_version_id=run.dataset_version_id
+    )
 
 
 async def list_runs(dataset_id: int | None, status: str, limit: int) -> list[RunInfo]:
@@ -105,8 +108,7 @@ async def cancel_run(run_id: int) -> CancelRunResponse:
     """取消任务：待执行/排队中直接置已取消；执行中协作式终止（已完成题保留）。"""
     run = await require_run(run_id)
     if run.status in (RUN_STATUS_PENDING, RUN_STATUS_QUEUED):
-        await run_repo.update_run(
-            run_id, status=RUN_STATUS_CANCELLED, ended_at=utcnow())
+        await run_repo.update_run(run_id, status=RUN_STATUS_CANCELLED, ended_at=utcnow())
         return CancelRunResponse(run_id=str(run_id), status=RUN_STATUS_CANCELLED)
     if run.status == RUN_STATUS_RUNNING:
         await run_repo.set_cancel_requested(run_id, True)
@@ -119,12 +121,14 @@ async def get_run_item(run_id: int, case_id: int) -> RunItemDetailResponse:
     item = await get_run_item_row(run_id, case_id)
     detail = await trace_service.get_trace_detail(item.trace_id or "")
     reviews = await review_service.list_case_reviews(run_id, case_id)
-    return RunItemDetailResponse.model_validate({
-        **item.model_dump(),
-        "spans": [asdict(span) for span in detail.spans],
-        "semantics": [asdict(semantic) for semantic in detail.semantics],
-        "reviews": [r.model_dump() for r in reviews],
-    })
+    return RunItemDetailResponse.model_validate(
+        {
+            **item.model_dump(),
+            "spans": [asdict(span) for span in detail.spans],
+            "semantics": [asdict(semantic) for semantic in detail.semantics],
+            "reviews": [r.model_dump() for r in reviews],
+        }
+    )
 
 
 async def get_run_report_md(run_id: int) -> str:

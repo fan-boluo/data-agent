@@ -8,6 +8,7 @@
 ULID（memory_id 业务主键）：48bit 毫秒时间戳 + 80bit 随机，字典序即时间序，
 仅用于排序/断点比较；行定位用自增 id。
 """
+
 from __future__ import annotations
 
 import json
@@ -17,19 +18,19 @@ import time
 from dataclasses import asdict, dataclass, field
 
 # ── 分层（agent_memory.memory_layer）──────────────────────────────────────────
-LAYER_HOT = 1   # 结构化语义记忆：每轮全量注入，embedding 恒 NULL，无时间衰减
+LAYER_HOT = 1  # 结构化语义记忆：每轮全量注入，embedding 恒 NULL，无时间衰减
 LAYER_WARM = 2  # 情景记忆：append-only，走 pgvector 语义召回，参与时间衰减
 
 # ── 状态（agent_memory.status）────────────────────────────────────────────────
-STATUS_ACTIVE = 1      # 正常生效
+STATUS_ACTIVE = 1  # 正常生效
 STATUS_SUPERSEDED = 2  # 被 uk_slot 同槽位新记录取代（hot 专属语义）
-STATUS_REVOKED = 3     # 撤销（提炼出错/幻觉/用户要求/合规删除-软删）
-STATUS_ARCHIVED = 4    # 衰减软删（30 天未命中）；归档（90 天）后置 valid_to，不再参与召回
+STATUS_REVOKED = 3  # 撤销（提炼出错/幻觉/用户要求/合规删除-软删）
+STATUS_ARCHIVED = 4  # 衰减软删（30 天未命中）；归档（90 天）后置 valid_to，不再参与召回
 
 # ── 来源（agent_memory.source_type）──────────────────────────────────────────
-SOURCE_USER = 1      # 用户明说（可进 hot 层）
+SOURCE_USER = 1  # 用户明说（可进 hot 层）
 SOURCE_INFERRED = 2  # 模型推断：confidence 必须 <0.70，且不得进 hot 层（设计 §4.3）
-SOURCE_MANUAL = 3    # 人工录入/系统迁移
+SOURCE_MANUAL = 3  # 人工录入/系统迁移
 
 
 # ── 内置记忆类型 ────────────────────────────────────────────────────────────────
@@ -39,16 +40,16 @@ SOURCE_MANUAL = 3    # 人工录入/系统迁移
 # half_life_d：衰减半衰期（天），None=不衰减（hot 层一律不衰减）。
 BUILTIN_MEMORY_TYPES: dict[str, dict] = {
     # hot 层（确定性全量生效，不进向量库）
-    "hard_constraint":    {"layer": LAYER_HOT,  "weight": 1.0, "half_life_d": None},
-    "system_rule":        {"layer": LAYER_HOT,  "weight": 1.0, "half_life_d": None},
-    "user_preference":    {"layer": LAYER_HOT,  "weight": 0.9, "half_life_d": None},
-    "identity_fact":      {"layer": LAYER_HOT,  "weight": 0.8, "half_life_d": None},
-    "external_resource":  {"layer": LAYER_HOT,  "weight": 0.7, "half_life_d": None},
+    "hard_constraint": {"layer": LAYER_HOT, "weight": 1.0, "half_life_d": None},
+    "system_rule": {"layer": LAYER_HOT, "weight": 1.0, "half_life_d": None},
+    "user_preference": {"layer": LAYER_HOT, "weight": 0.9, "half_life_d": None},
+    "identity_fact": {"layer": LAYER_HOT, "weight": 0.8, "half_life_d": None},
+    "external_resource": {"layer": LAYER_HOT, "weight": 0.7, "half_life_d": None},
     # warm 层（情景记忆，append-only）
-    "user_correction":    {"layer": LAYER_WARM, "weight": 1.0, "half_life_d": 60},
-    "task_experience":    {"layer": LAYER_WARM, "weight": 0.8, "half_life_d": 90},
+    "user_correction": {"layer": LAYER_WARM, "weight": 1.0, "half_life_d": 60},
+    "task_experience": {"layer": LAYER_WARM, "weight": 0.8, "half_life_d": 90},
     "project_background": {"layer": LAYER_WARM, "weight": 0.6, "half_life_d": 30},
-    "interaction_habit":  {"layer": LAYER_WARM, "weight": 0.5, "half_life_d": 30},
+    "interaction_habit": {"layer": LAYER_WARM, "weight": 0.5, "half_life_d": 30},
 }
 
 # hot 层裁剪优先级（溢出兜底排序用，设计 §5.4）
@@ -56,7 +57,7 @@ HOT_TYPE_PRIORITY: dict[str, float] = {
     t: m["weight"] for t, m in BUILTIN_MEMORY_TYPES.items() if m["layer"] == LAYER_HOT
 }
 
-DEFAULT_TYPE_WEIGHT = 0.3      # 字典外类型的兜底权重
+DEFAULT_TYPE_WEIGHT = 0.3  # 字典外类型的兜底权重
 DEFAULT_HALF_LIFE_DAYS = 30
 
 
@@ -116,11 +117,13 @@ def new_ulid(ts_ms: int | None = None) -> str:
 
 # ── 行结构 ────────────────────────────────────────────────────────────────────
 
+
 @dataclass
 class MemoryEntry:
     """agent_memory 一行（v2.1）。写入侧构造后交 memory_store 落库；
     读取侧由 DB 行经 from_row 还原。"""
-    id: int = 0                            # agent_memory.id（自增主键）
+
+    id: int = 0  # agent_memory.id（自增主键）
     memory_id: str = field(default_factory=new_ulid)
     app_id: str = ""
     user_id: str = ""
@@ -128,27 +131,27 @@ class MemoryEntry:
     memory_layer: int = LAYER_WARM
     memory_type: str = "project_background"
     subject: str = "self"
-    slot_key: str = ""                     # hot=属性名（预定义/规整化）；warm=memory_id
-    active_slot: int | None = 1            # active 时=1，失效置 NULL（uk_slot 依赖）
+    slot_key: str = ""  # hot=属性名（预定义/规整化）；warm=memory_id
+    active_slot: int | None = 1  # active 时=1，失效置 NULL（uk_slot 依赖）
 
-    summary: str = ""                      # 注入 prompt 的一句话摘要
-    content: str = ""                      # 记忆原文（content 列存 {"text","topic"} JSON）
-    topic: str = ""                        # 话题标签（存 content JSON 内，展示用）
-    token_cost: int = 0                    # 注入占用 token，写入时算好
+    summary: str = ""  # 注入 prompt 的一句话摘要
+    content: str = ""  # 记忆原文（content 列存 {"text","topic"} JSON）
+    topic: str = ""  # 话题标签（存 content JSON 内，展示用）
+    token_cost: int = 0  # 注入占用 token，写入时算好
 
     source_type: int = SOURCE_USER
-    confidence: float = 1.00               # 模型推断必须 <0.70 且不进 hot
+    confidence: float = 1.00  # 模型推断必须 <0.70 且不进 hot
     status: int = STATUS_ACTIVE
-    superseded_by: str = ""                # 被哪条 memory_id 取代
+    superseded_by: str = ""  # 被哪条 memory_id 取代
 
-    session_id: str = ""                   # 来源会话
+    session_id: str = ""  # 来源会话
     source_msg_ids: list[str] = field(default_factory=list)  # 溯源（合规级联删除依赖）
-    task_id: int | None = None             # 产生本条的 memory_task.id
-    source_agent: str = ""                 # 产生本条的智能体名（偏差①写门控配套溯源）
+    task_id: int | None = None  # 产生本条的 memory_task.id
+    source_agent: str = ""  # 产生本条的智能体名（偏差①写门控配套溯源）
 
     hit_count: int = 0
-    last_hit_at: str = ""                  # ISO；空=未命中过（衰减用 COALESCE 回退 created_at）
-    vector_synced: bool = False            # 兼容字段：warm 行向量与行同事务写入，恒 True
+    last_hit_at: str = ""  # ISO；空=未命中过（衰减用 COALESCE 回退 created_at）
+    vector_synced: bool = False  # 兼容字段：warm 行向量与行同事务写入，恒 True
 
     created_at: str = field(default_factory=_now_iso)
     updated_at: str = field(default_factory=_now_iso)
@@ -174,7 +177,7 @@ class MemoryEntry:
     # ── DB 行还原 ─────────────────────────────────────────────────────────────
 
     @classmethod
-    def from_row(cls, row: dict) -> "MemoryEntry":
+    def from_row(cls, row: dict) -> MemoryEntry:
         """DB 行 → MemoryEntry。content/source_msg_ids 兼容 jsonb 两种返回形态：
         asyncpg 默认返回 JSON 文本（str），驱动注册 codec 时返回 dict/list。"""
         content_raw = row.get("content")

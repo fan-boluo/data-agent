@@ -9,6 +9,7 @@
 CompactionService/SessionSummaryService/MemoryScheduler）在各自启动钩子中预热
 自己需要的模型客户端与熔断器，随组件生命周期启停。
 """
+
 from __future__ import annotations
 
 from contextlib import suppress
@@ -37,7 +38,7 @@ class LLMFacade(BaseComponent):
         self.log_circuit_snapshot("startup")
 
     def circuit_snapshot(self) -> dict[str, str]:
-        """ 熔断器快照 """
+        """熔断器快照"""
         from codegenx.ai_service.llm.resilience import circuit_snapshot
 
         return circuit_snapshot()

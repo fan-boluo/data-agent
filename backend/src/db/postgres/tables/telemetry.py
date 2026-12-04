@@ -51,7 +51,8 @@ class EvalDataset(TelemetryBase):
     name: Mapped[str] = mapped_column(sa.Text, nullable=False, comment="题集名（唯一）")
     description: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="", comment="题集说明")
     created_at: Mapped[datetime] = mapped_column(
-        tstz_column(), nullable=False, server_default=now_default(), comment="创建时间")
+        tstz_column(), nullable=False, server_default=now_default(), comment="创建时间"
+    )
 
 
 # ------------------------------------------------------------
@@ -67,41 +68,49 @@ class EvalCase(TelemetryBase):
 
     id: Mapped[int] = mapped_column(sa.BigInteger, primary_key=True, comment="自增主键")
     dataset_id: Mapped[int] = mapped_column(
-        sa.BigInteger, sa.ForeignKey("telemetry.eval_datasets.id"), nullable=False, comment="所属题集")
+        sa.BigInteger, sa.ForeignKey("telemetry.eval_datasets.id"), nullable=False, comment="所属题集"
+    )
     case_code: Mapped[str] = mapped_column(
-        sa.Text, nullable=False, server_default="", comment="题目 ID（JSON id，如 car_biz_001）")
+        sa.Text, nullable=False, server_default="", comment="题目 ID（JSON id，如 car_biz_001）"
+    )
     question: Mapped[str] = mapped_column(sa.Text, nullable=False, comment="题面")
     answer_type: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="sql", comment="sql / text")
-    db_name: Mapped[str] = mapped_column(
-        sa.Text, nullable=False, server_default="", comment="目标业务库（JSON db）")
-    difficulty: Mapped[str] = mapped_column(
-        sa.Text, nullable=False, server_default="", comment="easy / medium / hard")
+    db_name: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="", comment="目标业务库（JSON db）")
+    difficulty: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="", comment="easy / medium / hard")
     domain: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="", comment="业务域")
     biz_intention: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="", comment="业务意图")
     # JSONB 列注解统一用 Any，避免运行期无关的类型争议
     category: Mapped[Any] = mapped_column(
-        JSONB, nullable=False, server_default=jsonb_default("[]"), comment="SQL 技术标签数组")
+        JSONB, nullable=False, server_default=jsonb_default("[]"), comment="SQL 技术标签数组"
+    )
     knowledge_id: Mapped[Any] = mapped_column(
-        JSONB, nullable=False, server_default=jsonb_default("[]"), comment="关联知识点")
+        JSONB, nullable=False, server_default=jsonb_default("[]"), comment="关联知识点"
+    )
     business_tags: Mapped[Any] = mapped_column(
-        JSONB, nullable=False, server_default=jsonb_default("[]"), comment="业务标签")
+        JSONB, nullable=False, server_default=jsonb_default("[]"), comment="业务标签"
+    )
     tables_used: Mapped[Any] = mapped_column(
-        JSONB, nullable=False, server_default=jsonb_default("[]"), comment="正确回答必须引用的表（表召回率校验）")
+        JSONB, nullable=False, server_default=jsonb_default("[]"), comment="正确回答必须引用的表（表召回率校验）"
+    )
     split: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="dev", comment="dev / test")
     status: Mapped[str] = mapped_column(
-        sa.Text, nullable=False, server_default="draft", comment="draft（待校验）/ verified（可评测）")
+        sa.Text, nullable=False, server_default="draft", comment="draft（待校验）/ verified（可评测）"
+    )
     sql_query: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="", comment="SQL 题参考 SQL")
     sql_compare: Mapped[Any | None] = mapped_column(JSONB, comment="比对配置 {columns,rows,values}")
     efficiency: Mapped[bool] = mapped_column(
-        sa.Boolean, nullable=False, server_default=sa.text("false"), comment="是否计计划成本指标")
+        sa.Boolean, nullable=False, server_default=sa.text("false"), comment="是否计计划成本指标"
+    )
     expected_result: Mapped[Any | None] = mapped_column(
-        JSONB, comment="{columns,rows,row_count}；null=未完成入库（评测跳过告警）；文本题恒 null")
-    text_config: Mapped[Any | None] = mapped_column(
-        JSONB, comment="文本题判定要点 {expectation,must_mention,must_not}")
+        JSONB, comment="{columns,rows,row_count}；null=未完成入库（评测跳过告警）；文本题恒 null"
+    )
+    text_config: Mapped[Any | None] = mapped_column(JSONB, comment="文本题判定要点 {expectation,must_mention,must_not}")
     created_at: Mapped[datetime] = mapped_column(
-        tstz_column(), nullable=False, server_default=now_default(), comment="创建时间")
+        tstz_column(), nullable=False, server_default=now_default(), comment="创建时间"
+    )
     updated_at: Mapped[datetime] = mapped_column(
-        tstz_column(), nullable=False, server_default=now_default(), comment="更新时间")
+        tstz_column(), nullable=False, server_default=now_default(), comment="更新时间"
+    )
 
 
 # ------------------------------------------------------------
@@ -116,15 +125,19 @@ class EvalDatasetVersion(TelemetryBase):
 
     id: Mapped[int] = mapped_column(sa.BigInteger, primary_key=True, comment="自增主键")
     dataset_id: Mapped[int] = mapped_column(
-        sa.BigInteger, sa.ForeignKey("telemetry.eval_datasets.id"), nullable=False, comment="所属题集")
+        sa.BigInteger, sa.ForeignKey("telemetry.eval_datasets.id"), nullable=False, comment="所属题集"
+    )
     version_no: Mapped[int] = mapped_column(sa.Integer, nullable=False, comment="题集内版本号（从 1 递增）")
     case_count: Mapped[int] = mapped_column(
-        sa.Integer, nullable=False, server_default=sa.text("0"), comment="快照题目数（含 draft）")
+        sa.Integer, nullable=False, server_default=sa.text("0"), comment="快照题目数（含 draft）"
+    )
     source: Mapped[str] = mapped_column(
-        sa.Text, nullable=False, server_default="manual", comment="发布来源：manual / import")
+        sa.Text, nullable=False, server_default="manual", comment="发布来源：manual / import"
+    )
     remark: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="", comment="发布说明")
     created_at: Mapped[datetime] = mapped_column(
-        tstz_column(), nullable=False, server_default=now_default(), comment="发布时间")
+        tstz_column(), nullable=False, server_default=now_default(), comment="发布时间"
+    )
 
 
 # ------------------------------------------------------------
@@ -139,38 +152,46 @@ class EvalCaseVersion(TelemetryBase):
 
     id: Mapped[int] = mapped_column(sa.BigInteger, primary_key=True, comment="自增主键")
     version_id: Mapped[int] = mapped_column(
-        sa.BigInteger, sa.ForeignKey("telemetry.eval_dataset_versions.id", ondelete="CASCADE"),
-        nullable=False, comment="所属版本（级联删除）")
+        sa.BigInteger,
+        sa.ForeignKey("telemetry.eval_dataset_versions.id", ondelete="CASCADE"),
+        nullable=False,
+        comment="所属版本（级联删除）",
+    )
     # 原题目 id：不设外键，题目被删后快照仍需保留（历史 run 可溯源）
     case_id: Mapped[int] = mapped_column(sa.BigInteger, nullable=False, comment="原 eval_cases.id")
     case_code: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="", comment="题目 ID")
     question: Mapped[str] = mapped_column(sa.Text, nullable=False, comment="题面")
     answer_type: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="sql", comment="sql / text")
     db_name: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="", comment="目标业务库")
-    difficulty: Mapped[str] = mapped_column(
-        sa.Text, nullable=False, server_default="", comment="easy / medium / hard")
+    difficulty: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="", comment="easy / medium / hard")
     domain: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="", comment="业务域")
     biz_intention: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="", comment="业务意图")
     category: Mapped[Any] = mapped_column(
-        JSONB, nullable=False, server_default=jsonb_default("[]"), comment="SQL 技术标签数组")
+        JSONB, nullable=False, server_default=jsonb_default("[]"), comment="SQL 技术标签数组"
+    )
     knowledge_id: Mapped[Any] = mapped_column(
-        JSONB, nullable=False, server_default=jsonb_default("[]"), comment="关联知识点")
+        JSONB, nullable=False, server_default=jsonb_default("[]"), comment="关联知识点"
+    )
     business_tags: Mapped[Any] = mapped_column(
-        JSONB, nullable=False, server_default=jsonb_default("[]"), comment="业务标签")
+        JSONB, nullable=False, server_default=jsonb_default("[]"), comment="业务标签"
+    )
     tables_used: Mapped[Any] = mapped_column(
-        JSONB, nullable=False, server_default=jsonb_default("[]"), comment="必需表集合")
+        JSONB, nullable=False, server_default=jsonb_default("[]"), comment="必需表集合"
+    )
     split: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="dev", comment="dev / test")
     status: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="draft", comment="快照时的题目状态")
     sql_query: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="", comment="SQL 题参考 SQL")
     sql_compare: Mapped[Any | None] = mapped_column(JSONB, comment="比对配置 {columns,rows,values}")
     efficiency: Mapped[bool] = mapped_column(
-        sa.Boolean, nullable=False, server_default=sa.text("false"), comment="是否计计划成本指标")
+        sa.Boolean, nullable=False, server_default=sa.text("false"), comment="是否计计划成本指标"
+    )
     expected_result: Mapped[Any | None] = mapped_column(
-        JSONB, comment="快照时已固化的参考结果 {columns,rows,row_count}")
-    text_config: Mapped[Any | None] = mapped_column(
-        JSONB, comment="文本题判定要点 {expectation,must_mention,must_not}")
+        JSONB, comment="快照时已固化的参考结果 {columns,rows,row_count}"
+    )
+    text_config: Mapped[Any | None] = mapped_column(JSONB, comment="文本题判定要点 {expectation,must_mention,must_not}")
     created_at: Mapped[datetime] = mapped_column(
-        tstz_column(), nullable=False, server_default=now_default(), comment="快照时间")
+        tstz_column(), nullable=False, server_default=now_default(), comment="快照时间"
+    )
 
 
 # ------------------------------------------------------------
@@ -186,36 +207,52 @@ class EvalRun(TelemetryBase):
 
     id: Mapped[int] = mapped_column(sa.BigInteger, primary_key=True, comment="自增主键")
     dataset_id: Mapped[int] = mapped_column(
-        sa.BigInteger, sa.ForeignKey("telemetry.eval_datasets.id"), nullable=False, comment="评测题集")
+        sa.BigInteger, sa.ForeignKey("telemetry.eval_datasets.id"), nullable=False, comment="评测题集"
+    )
     dataset_version_id: Mapped[int | None] = mapped_column(
-        sa.BigInteger, sa.ForeignKey("telemetry.eval_dataset_versions.id", ondelete="SET NULL"),
-        comment="绑定版本快照；空=按当前草稿题集执行（存量 run 口径）")
+        sa.BigInteger,
+        sa.ForeignKey("telemetry.eval_dataset_versions.id", ondelete="SET NULL"),
+        comment="绑定版本快照；空=按当前草稿题集执行（存量 run 口径）",
+    )
     name: Mapped[str] = mapped_column(
-        sa.Text, nullable=False, server_default="", comment="运行名（默认 数据集-时间戳）")
+        sa.Text, nullable=False, server_default="", comment="运行名（默认 数据集-时间戳）"
+    )
     status: Mapped[str] = mapped_column(
-        sa.Text, nullable=False, server_default="pending",
-        comment="pending/queued/running/completed/failed/cancelled")
+        sa.Text, nullable=False, server_default="pending", comment="pending/queued/running/completed/failed/cancelled"
+    )
     cancel_requested: Mapped[bool] = mapped_column(
-        sa.Boolean, nullable=False, server_default=sa.text("false"),
-        comment="取消标志：running 任务由 worker 在题目间隙检查后终止")
+        sa.Boolean,
+        nullable=False,
+        server_default=sa.text("false"),
+        comment="取消标志：running 任务由 worker 在题目间隙检查后终止",
+    )
     source: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="api", comment="api / cli")
     baseline_run_id: Mapped[int | None] = mapped_column(
-        sa.BigInteger, sa.ForeignKey("telemetry.eval_runs.id", ondelete="SET NULL"), comment="对比基线")
+        sa.BigInteger, sa.ForeignKey("telemetry.eval_runs.id", ondelete="SET NULL"), comment="对比基线"
+    )
     limit_count: Mapped[int] = mapped_column(
-        sa.Integer, nullable=False, server_default=sa.text("0"), comment="本次最多跑几题，0=全量")
+        sa.Integer, nullable=False, server_default=sa.text("0"), comment="本次最多跑几题，0=全量"
+    )
     case_total: Mapped[int] = mapped_column(sa.Integer, nullable=False, server_default=sa.text("0"), comment="题目总数")
-    case_done: Mapped[int] = mapped_column(sa.Integer, nullable=False, server_default=sa.text("0"), comment="已完成题数")
-    case_failed: Mapped[int] = mapped_column(sa.Integer, nullable=False, server_default=sa.text("0"), comment="失败题数")
+    case_done: Mapped[int] = mapped_column(
+        sa.Integer, nullable=False, server_default=sa.text("0"), comment="已完成题数"
+    )
+    case_failed: Mapped[int] = mapped_column(
+        sa.Integer, nullable=False, server_default=sa.text("0"), comment="失败题数"
+    )
     metrics: Mapped[Any] = mapped_column(
-        JSONB, nullable=False, server_default=jsonb_default(), comment="6 维汇总 + 失败归类")
+        JSONB, nullable=False, server_default=jsonb_default(), comment="6 维汇总 + 失败归类"
+    )
     report_md: Mapped[str | None] = mapped_column(sa.Text, comment="汇总报告（Markdown，失败归因）")
     error: Mapped[str | None] = mapped_column(sa.Text, comment="运行级异常")
     started_at: Mapped[datetime | None] = mapped_column(tstz_column(), comment="开始时间")
     ended_at: Mapped[datetime | None] = mapped_column(tstz_column(), comment="结束时间")
     created_at: Mapped[datetime] = mapped_column(
-        tstz_column(), nullable=False, server_default=now_default(), comment="创建时间")
+        tstz_column(), nullable=False, server_default=now_default(), comment="创建时间"
+    )
     updated_at: Mapped[datetime] = mapped_column(
-        tstz_column(), nullable=False, server_default=now_default(), comment="更新时间")
+        tstz_column(), nullable=False, server_default=now_default(), comment="更新时间"
+    )
 
 
 # ------------------------------------------------------------
@@ -232,21 +269,27 @@ class EvalRunItem(TelemetryBase):
 
     id: Mapped[int] = mapped_column(sa.BigInteger, primary_key=True, comment="自增主键")
     run_id: Mapped[int] = mapped_column(
-        sa.BigInteger, sa.ForeignKey("telemetry.eval_runs.id", ondelete="CASCADE"),
-        nullable=False, comment="所属 run（级联删除）")
+        sa.BigInteger,
+        sa.ForeignKey("telemetry.eval_runs.id", ondelete="CASCADE"),
+        nullable=False,
+        comment="所属 run（级联删除）",
+    )
     case_id: Mapped[int] = mapped_column(
-        sa.BigInteger, sa.ForeignKey("telemetry.eval_cases.id"), nullable=False, comment="对应题目")
+        sa.BigInteger, sa.ForeignKey("telemetry.eval_cases.id"), nullable=False, comment="对应题目"
+    )
     trace_id: Mapped[str | None] = mapped_column(sa.Text, comment="重放产生的 trace（失败可空）")
     status: Mapped[str] = mapped_column(
-        sa.Text, nullable=False, server_default="pending", comment="pending/running/done/failed")
+        sa.Text, nullable=False, server_default="pending", comment="pending/running/done/failed"
+    )
     ex: Mapped[float | None] = mapped_column(sa.DOUBLE_PRECISION, comment="执行准确率（0~1）")
     ves: Mapped[float | None] = mapped_column(sa.DOUBLE_PRECISION, comment="有效执行分数")
     valid_sql: Mapped[float | None] = mapped_column(sa.DOUBLE_PRECISION, comment="SQL 合法性（0/1）")
     category: Mapped[str] = mapped_column(
-        sa.Text, nullable=False, server_default="", comment="兼容旧字段，新流程写 error_type")
+        sa.Text, nullable=False, server_default="", comment="兼容旧字段，新流程写 error_type"
+    )
     error_type: Mapped[str] = mapped_column(
-        sa.Text, nullable=False, server_default="",
-        comment="错误分类：response_type_error/syntax_error/...")
+        sa.Text, nullable=False, server_default="", comment="错误分类：response_type_error/syntax_error/..."
+    )
     detail: Mapped[str | None] = mapped_column(sa.Text, comment="失败细节（截断）")
     steps: Mapped[int | None] = mapped_column(sa.Integer, comment="llm span 数（agent 决策步数）")
     tool_calls: Mapped[int | None] = mapped_column(sa.Integer, comment="工具调用次数")
@@ -254,14 +297,18 @@ class EvalRunItem(TelemetryBase):
     context_usage: Mapped[float | None] = mapped_column(sa.DOUBLE_PRECISION, comment="上下文占用峰值（0~1）")
     duration_ms: Mapped[float | None] = mapped_column(sa.DOUBLE_PRECISION, comment="一轮请求耗时")
     efficiency: Mapped[Any | None] = mapped_column(
-        JSONB, comment="计划成本指标（设计 4.4，仅报告）：gold_cost/pred_cost/cost_ratio/cost_flag")
+        JSONB, comment="计划成本指标（设计 4.4，仅报告）：gold_cost/pred_cost/cost_ratio/cost_flag"
+    )
     table_recall: Mapped[Any | None] = mapped_column(
-        JSONB, comment="表召回率（设计 2.7，仅报告）：recall/covered/missing/expected")
+        JSONB, comment="表召回率（设计 2.7，仅报告）：recall/covered/missing/expected"
+    )
     error: Mapped[str | None] = mapped_column(sa.Text, comment="重放/评分阶段异常")
     created_at: Mapped[datetime] = mapped_column(
-        tstz_column(), nullable=False, server_default=now_default(), comment="创建时间")
+        tstz_column(), nullable=False, server_default=now_default(), comment="创建时间"
+    )
     updated_at: Mapped[datetime] = mapped_column(
-        tstz_column(), nullable=False, server_default=now_default(), comment="更新时间")
+        tstz_column(), nullable=False, server_default=now_default(), comment="更新时间"
+    )
 
 
 # ------------------------------------------------------------
@@ -269,36 +316,38 @@ class EvalRunItem(TelemetryBase):
 # ------------------------------------------------------------
 class Trace(TelemetryBase):
     __tablename__ = "traces"
-    __table_args__ = (
-        {"comment": "一次根事件的骨架（问答/后台任务）：细节看 trace_spans"},
-    )
+    __table_args__ = ({"comment": "一次根事件的骨架（问答/后台任务）：细节看 trace_spans"},)
 
     trace_id: Mapped[str] = mapped_column(sa.Text, primary_key=True, comment="trace id")
     session_id: Mapped[str] = mapped_column(sa.Text, nullable=False, comment="会话 id")
     app_id: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="main", comment="应用 id")
     user_id: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="", comment="用户 id")
     event: Mapped[str] = mapped_column(
-        sa.Text, nullable=False, server_default="qa", comment="根事件类型：qa / session_summary")
+        sa.Text, nullable=False, server_default="qa", comment="根事件类型：qa / session_summary"
+    )
     status: Mapped[str] = mapped_column(
-        sa.Text, nullable=False, server_default="running",
-        comment="running/completed/stopped/failed")
+        sa.Text, nullable=False, server_default="running", comment="running/completed/stopped/failed"
+    )
     error: Mapped[str | None] = mapped_column(sa.Text, comment="错误信息")
     total_tokens: Mapped[int] = mapped_column(
-        sa.Integer, nullable=False, server_default=sa.text("0"), comment="本轮 tokens 合计")
-    model: Mapped[str] = mapped_column(
-        sa.Text, nullable=False, server_default="", comment="本轮主力模型")
+        sa.Integer, nullable=False, server_default=sa.text("0"), comment="本轮 tokens 合计"
+    )
+    model: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="", comment="本轮主力模型")
     prompt_tokens: Mapped[int] = mapped_column(
-        sa.Integer, nullable=False, server_default=sa.text("0"), comment="prompt tokens 累计")
+        sa.Integer, nullable=False, server_default=sa.text("0"), comment="prompt tokens 累计"
+    )
     completion_tokens: Mapped[int] = mapped_column(
-        sa.Integer, nullable=False, server_default=sa.text("0"), comment="completion tokens 累计")
+        sa.Integer, nullable=False, server_default=sa.text("0"), comment="completion tokens 累计"
+    )
     duration_ms: Mapped[float | None] = mapped_column(sa.DOUBLE_PRECISION, comment="耗时毫秒")
     started_at: Mapped[datetime | None] = mapped_column(tstz_column(), comment="开始时间")
     ended_at: Mapped[datetime | None] = mapped_column(tstz_column(), comment="结束时间")
     tags: Mapped[Any] = mapped_column(
-        JSONB, nullable=False, server_default=jsonb_default(),
-        comment="tool_calls/context_usage/note 等汇总及外部注入")
+        JSONB, nullable=False, server_default=jsonb_default(), comment="tool_calls/context_usage/note 等汇总及外部注入"
+    )
     created_at: Mapped[datetime] = mapped_column(
-        tstz_column(), nullable=False, server_default=now_default(), comment="创建时间")
+        tstz_column(), nullable=False, server_default=now_default(), comment="创建时间"
+    )
 
 
 # ------------------------------------------------------------
@@ -306,34 +355,29 @@ class Trace(TelemetryBase):
 # ------------------------------------------------------------
 class TraceSpan(TelemetryBase):
     __tablename__ = "trace_spans"
-    __table_args__ = (
-        {"comment": "span 树：llm/tool/retrieval 输入输出全量（截断）落库"},
-    )
+    __table_args__ = ({"comment": "span 树：llm/tool/retrieval 输入输出全量（截断）落库"},)
 
     span_id: Mapped[str] = mapped_column(sa.Text, primary_key=True, comment="span id")
     trace_id: Mapped[str] = mapped_column(sa.Text, nullable=False, comment="所属 trace")
     parent_span_id: Mapped[str | None] = mapped_column(sa.Text, comment="父 span")
     session_id: Mapped[str] = mapped_column(sa.Text, nullable=False, comment="会话 id")
     turn_id: Mapped[str | None] = mapped_column(sa.Text, comment="request_id")
-    op_type: Mapped[str] = mapped_column(
-        sa.Text, nullable=False, comment="turn / llm / tool / retrieval")
-    name: Mapped[str] = mapped_column(
-        sa.Text, nullable=False, comment="turn / agent_name / tool_name")
+    op_type: Mapped[str] = mapped_column(sa.Text, nullable=False, comment="turn / llm / tool / retrieval")
+    name: Mapped[str] = mapped_column(sa.Text, nullable=False, comment="turn / agent_name / tool_name")
     agent: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="", comment="agent 名")
-    seq: Mapped[int] = mapped_column(
-        sa.Integer, nullable=False, server_default=sa.text("0"), comment="turn 内时序")
+    seq: Mapped[int] = mapped_column(sa.Integer, nullable=False, server_default=sa.text("0"), comment="turn 内时序")
     started_at: Mapped[datetime | None] = mapped_column(tstz_column(), comment="开始时间")
     duration_ms: Mapped[float | None] = mapped_column(sa.DOUBLE_PRECISION, comment="耗时毫秒")
-    status: Mapped[str] = mapped_column(
-        sa.Text, nullable=False, server_default="ok", comment="ok / error")
+    status: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="ok", comment="ok / error")
     error: Mapped[str | None] = mapped_column(sa.Text, comment="错误信息")
     input: Mapped[Any | None] = mapped_column(JSONB, comment="输入（截断后）")
     output: Mapped[Any | None] = mapped_column(JSONB, comment="输出（截断后）")
     attributes: Mapped[Any] = mapped_column(
-        JSONB, nullable=False, server_default=jsonb_default(),
-        comment="model/usage/sql/rows_preview 等")
+        JSONB, nullable=False, server_default=jsonb_default(), comment="model/usage/sql/rows_preview 等"
+    )
     created_at: Mapped[datetime] = mapped_column(
-        tstz_column(), nullable=False, server_default=now_default(), comment="创建时间")
+        tstz_column(), nullable=False, server_default=now_default(), comment="创建时间"
+    )
 
 
 # ------------------------------------------------------------
@@ -341,21 +385,22 @@ class TraceSpan(TelemetryBase):
 # ------------------------------------------------------------
 class EvalScore(TelemetryBase):
     __tablename__ = "eval_scores"
-    __table_args__ = (
-        {"comment": "评分与反馈：评测脚本/LLM judge/人工复核统一写回入口"},
-    )
+    __table_args__ = ({"comment": "评分与反馈：评测脚本/LLM judge/人工复核统一写回入口"},)
 
     id: Mapped[int] = mapped_column(sa.BigInteger, primary_key=True, comment="自增主键")
     trace_id: Mapped[str] = mapped_column(sa.Text, nullable=False, comment="所属 trace")
     name: Mapped[str] = mapped_column(
-        sa.Text, nullable=False, comment="EX / VES / valid_sql / user_feedback / llm_judge")
+        sa.Text, nullable=False, comment="EX / VES / valid_sql / user_feedback / llm_judge"
+    )
     value: Mapped[float | None] = mapped_column(sa.DOUBLE_PRECISION, comment="评分值（0~1 或数值）")
     comment: Mapped[str | None] = mapped_column(sa.Text, comment="失败归类或反馈文本")
     evaluator: Mapped[str] = mapped_column(
-        sa.Text, nullable=False, server_default="", comment="eval_script / llm_judge / human")
+        sa.Text, nullable=False, server_default="", comment="eval_script / llm_judge / human"
+    )
     case_id: Mapped[int | None] = mapped_column(sa.BigInteger, comment="关联 eval_cases.id")
     created_at: Mapped[datetime] = mapped_column(
-        tstz_column(), nullable=False, server_default=now_default(), comment="创建时间")
+        tstz_column(), nullable=False, server_default=now_default(), comment="创建时间"
+    )
 
 
 # ------------------------------------------------------------
@@ -363,28 +408,40 @@ class EvalScore(TelemetryBase):
 # ------------------------------------------------------------
 class ToolSemantic(TelemetryBase):
     __tablename__ = "tool_semantics"
-    __table_args__ = (
-        {"comment": "工具调用语义数据：入参/结果分列，评测归因独立读取入口"},
-    )
+    __table_args__ = ({"comment": "工具调用语义数据：入参/结果分列，评测归因独立读取入口"},)
 
     tool_call_id: Mapped[str] = mapped_column(sa.Text, primary_key=True, comment="LLM 调用 id")
     trace_id: Mapped[str] = mapped_column(sa.Text, nullable=False, comment="所属 trace")
     span_id: Mapped[str | None] = mapped_column(sa.Text, comment="执行骨架外联键")
     tool_name: Mapped[str] = mapped_column(sa.Text, nullable=False, comment="工具名")
     success: Mapped[bool] = mapped_column(
-        sa.Boolean, nullable=False, server_default=sa.text("true"), comment="是否成功")
+        sa.Boolean, nullable=False, server_default=sa.text("true"), comment="是否成功"
+    )
     tool_args: Mapped[Any | None] = mapped_column(JSONB, comment="入参语义")
     tool_result: Mapped[Any | None] = mapped_column(JSONB, comment="结果语义")
     created_at: Mapped[datetime] = mapped_column(
-        tstz_column(), nullable=False, server_default=now_default(), comment="创建时间")
+        tstz_column(), nullable=False, server_default=now_default(), comment="创建时间"
+    )
 
 
 # 评测域纳入迁移的表（基线迁移与 drift 测试以此遍历；trace 表不参与）
-EVAL_TABLES = tuple(m.__tablename__ for m in (
-    EvalDataset, EvalCase, EvalDatasetVersion, EvalCaseVersion, EvalRun, EvalRunItem, EvalScore))
+EVAL_TABLES = tuple(
+    m.__tablename__
+    for m in (EvalDataset, EvalCase, EvalDatasetVersion, EvalCaseVersion, EvalRun, EvalRunItem, EvalScore)
+)
 
 __all__ = [
-    "EVAL_TABLES", "EvalCase", "EvalCaseVersion", "EvalDataset", "EvalDatasetVersion",
-    "EvalRun", "EvalRunItem", "EvalScore", "TelemetryBase", "ToolSemantic", "Trace",
-    "TraceSpan", "metadata",
+    "EVAL_TABLES",
+    "EvalCase",
+    "EvalCaseVersion",
+    "EvalDataset",
+    "EvalDatasetVersion",
+    "EvalRun",
+    "EvalRunItem",
+    "EvalScore",
+    "TelemetryBase",
+    "ToolSemantic",
+    "Trace",
+    "TraceSpan",
+    "metadata",
 ]

@@ -1,8 +1,9 @@
-from abc import ABC
+from abc import ABC, abstractmethod
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
-from typing import Any, AsyncGenerator
+from typing import Any
 
-from codegenx.ai_service.compact import microcompact_messages, estimate_tokens
+from codegenx.ai_service.compact import estimate_tokens, microcompact_messages
 from shared import log
 
 
@@ -25,7 +26,8 @@ class CommonContext(ABC):
     system_prompt: str = ""
     chat_messages: list[dict[str, Any]] = field(default_factory=list)
 
-    def init_chat_messages(self,user_msg:str) -> None:
+    @abstractmethod
+    def init_chat_messages(self, user_msg: str) -> None:
         """
         turn 开始时初始化对话列表chat_messages
         Returns:
@@ -38,6 +40,7 @@ class CommonContext(ABC):
         self.chat_messages = microcompact_messages(self.chat_messages)
         log.debug("micro compact 后,{}", estimate_tokens(self.chat_messages))
 
+    @abstractmethod
     async def compact(self, token_budget: int | None = None) -> AsyncGenerator[dict[str, Any], None]:
         """step 级压缩；token_budget 由统一预算器给出，未触发时不产出事件。"""
         ...
@@ -65,13 +68,13 @@ class CommonContext(ABC):
     @staticmethod
     def normalize_history(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """
-        将对话标准化，完成后长这样：
-        [
-    {  "role": "system",      "content": "你是助手"    },
-    {  "role": "user",        "content": "123"    },
-    {  "role": "assistant",    "content": "我在",   "tool_calls": [{"id": "1"}]    },
-    {  "role": "tool",        "content": "晴天",    "tool_call_id": "1",    "name": "get_weather"    }
-]
+                将对话标准化，完成后长这样：
+                [
+            {  "role": "system",      "content": "你是助手"    },
+            {  "role": "user",        "content": "123"    },
+            {  "role": "assistant",    "content": "我在",   "tool_calls": [{"id": "1"}]    },
+            {  "role": "tool",        "content": "晴天",    "tool_call_id": "1",    "name": "get_weather"    }
+        ]
         """
         normalized: list[dict[str, Any]] = []
         for message in messages or []:
@@ -129,10 +132,7 @@ class CommonContext(ABC):
             tool_calls = m.get("tool_calls") or []
             if tool_calls:
                 # 切除没有 tool 响应的调用；全部缺失则按普通 assistant 处理
-                kept_calls = [
-                    tc for tc in tool_calls
-                    if str(tc.get("id") or "") in tool_response_ids
-                ]
+                kept_calls = [tc for tc in tool_calls if str(tc.get("id") or "") in tool_response_ids]
                 if len(kept_calls) != len(tool_calls):
                     m = dict(m)
                     if kept_calls:

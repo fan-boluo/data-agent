@@ -15,15 +15,15 @@ from fastapi import APIRouter, Depends
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from codegenx.ai_service.api.router import generate_code_stream, stop_code_stream
 from codegenx.ai_service.agent.hitl import get_approval_gate
+from codegenx.ai_service.api.router import generate_code_stream, stop_code_stream
+from codegenx.ai_service.schema.ai_schema import AiServiceStopRequest, UserAIRequest
 from codegenx.app_service.services.access import require_participant_by_id
 from codegenx.gateway.middleware.auth import require_login
 from codegenx.gateway.middleware.jwt_auth import JWTUser
 from codegenx.gateway.services.rate_limit_service import RateLimitService
 from db.mysql.session import get_db_session
 from db.redis.redis_client import get_redis_client
-from codegenx.ai_service.schema.ai_schema import UserAIRequest, AiServiceStopRequest
 from shared.constants import PUBLIC_SCHEMAS
 from shared.exceptions.business_exception import BusinessException
 from shared.exceptions.error_code import ErrorCode
@@ -36,12 +36,10 @@ router = APIRouter(prefix="/chat", tags=["chat"])
 async def chat_to_gen_code_post(
     payload: dict[str, Any],
     login_user: JWTUser = Depends(require_login),
-    redis: "Redis" = Depends(get_redis_client),  # type: ignore[type-arg]
+    redis: Redis = Depends(get_redis_client),  # type: ignore[type-arg]
     db: AsyncSession = Depends(get_db_session),
 ):
-    await RateLimitService(redis).check_user_rate_limit(
-        login_user.user_id, "gen_code", 5
-    )
+    await RateLimitService(redis).check_user_rate_limit(login_user.user_id, "gen_code", 5)
 
     # ID 迁移后 appId 为 app_xxxx 字符串，直接透传（空值校验收口在 access 层）
     app_id = str(payload.get("appId") or "").strip()

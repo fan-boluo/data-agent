@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import os
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import jwt
@@ -70,6 +70,7 @@ VERIFYING_KEY = _load_verifying_key()
 
 class JWTUser(BaseModel):
     """JWT user payload."""
+
     user_id: str  # user_xxxx 前缀 ID
     user_account: str
     user_role: str
@@ -84,7 +85,7 @@ class JWTAuth:
 
         Returns (token, jti) — jti is derived from the token itself.
         """
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         expire = now + timedelta(hours=JWT_EXPIRATION_HOURS)
         payload = {
             "user_id": user.user_id,
@@ -103,10 +104,10 @@ class JWTAuth:
         """Decode and validate JWT signature only. Does NOT check revocation."""
         try:
             return jwt.decode(token, VERIFYING_KEY, algorithms=[JWT_ALGORITHM])
-        except jwt.ExpiredSignatureError:
-            raise HTTPException(status_code=401, detail="Token expired")
-        except jwt.InvalidTokenError:
-            raise HTTPException(status_code=401, detail="Invalid token")
+        except jwt.ExpiredSignatureError as exc:
+            raise HTTPException(status_code=401, detail="Token expired") from exc
+        except jwt.InvalidTokenError as exc:
+            raise HTTPException(status_code=401, detail="Invalid token") from exc
 
     @staticmethod
     async def verify_token(token: str) -> JWTUser:
@@ -119,6 +120,7 @@ class JWTAuth:
 
         # Check per-token revocation
         from codegenx.gateway.services.jwt_revocation_service import get_revocation_service
+
         revoke_svc = await get_revocation_service()
         if await revoke_svc.is_revoked(user_id, token):
             raise HTTPException(status_code=401, detail="Token has been revoked")

@@ -31,13 +31,10 @@ import time
 import traceback
 from datetime import datetime
 
-from shared import log
-
-from codegenx.ai_service.utils.config import config, split_model_chain
+from codegenx.ai_service.component import BaseComponent, ComponentType
 from codegenx.ai_service.llm.async_client import get_llm
 from codegenx.ai_service.llm.errors import classify_llm_error
 from codegenx.ai_service.llm.resilience import get_breaker, resilient_invoke
-from codegenx.ai_service.component import BaseComponent, ComponentType
 from codegenx.ai_service.memory import metrics
 from codegenx.ai_service.memory.prompts import (
     MEMORY_CONFLICT_SYSTEM_PROMPT,
@@ -49,22 +46,24 @@ from codegenx.ai_service.memory.prompts import (
 )
 from codegenx.ai_service.memory.writer import write_memories
 from codegenx.ai_service.schedule.memory_task_store import (
-    MemoryTaskStore,
-    get_memory_task_store,
-    TASK_WARM_EXTRACT,
-    TASK_CONSOLIDATE,
-    TASK_DECAY_ARCHIVE,
     TASK_COMPLIANCE_DELETE,
     TASK_CONFLICT_DETECT,
+    TASK_CONSOLIDATE,
+    TASK_DECAY_ARCHIVE,
+    TASK_WARM_EXTRACT,
+    MemoryTaskStore,
+    get_memory_task_store,
 )
+from codegenx.ai_service.utils.config import config, split_model_chain
+from shared import log
 
 # 单次提取消费的消息量上限（防止单任务过大拖垮小模型）
 _MAX_MESSAGES_PER_EXTRACT = 80
 _MESSAGE_TEXT_LIMIT = 600
 
 # 内嵌周期作业间隔（秒）
-_PATROL_INTERVAL = 60.0          # P1-3 卡死回收 + 兜底扫描 + 队列水位指标
-_HIT_FLUSH_INTERVAL = 300.0      # P1-7 命中刷回
+_PATROL_INTERVAL = 60.0  # P1-3 卡死回收 + 兜底扫描 + 队列水位指标
+_HIT_FLUSH_INTERVAL = 300.0  # P1-7 命中刷回
 
 
 class MemoryScheduler(BaseComponent):
@@ -95,7 +94,8 @@ class MemoryScheduler(BaseComponent):
         self._sem = asyncio.Semaphore(config.memory.store.extract_max_concurrency or 2)
         # 初始化即解析提炼模型链（memory.store.model_name 逗号分隔，最高优先级，空则默认模型）
         self._model_chain: list[str] = split_model_chain(
-            config.memory.store.model_name, config.get_default_model(),
+            config.memory.store.model_name,
+            config.get_default_model(),
         )
         self._stop = asyncio.Event()
         self._loop_task: asyncio.Task | None = None
@@ -120,6 +120,7 @@ class MemoryScheduler(BaseComponent):
         # 不必等首次向量调用；语义层检索共用该进程内单例），不发网络请求
         with contextlib.suppress(Exception):
             from codegenx.ai_service.llm.embedding import get_embedding_client
+
             get_embedding_client()
             log.info("[memory_scheduler] embedding 客户端已预热")
         with contextlib.suppress(Exception):
@@ -149,7 +150,7 @@ class MemoryScheduler(BaseComponent):
         if self._loop_task is not None:
             try:
                 await asyncio.wait_for(asyncio.shield(self._loop_task), timeout=grace)
-            except (asyncio.TimeoutError, asyncio.CancelledError):
+            except (TimeoutError, asyncio.CancelledError):
                 self._loop_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await self._loop_task
@@ -236,7 +237,9 @@ class MemoryScheduler(BaseComponent):
                 if enqueued is not None:
                     log.info(
                         "[patrol] 兜底补投 warm_extract: 会话 {}（积压 signals={} tokens={}）",
-                        row.get("session_id"), row.get("pending_signals"), row.get("pending_tokens"),
+                        row.get("session_id"),
+                        row.get("pending_signals"),
+                        row.get("pending_tokens"),
                     )
         except Exception as exc:  # noqa: BLE001
             log.debug("[patrol] 兜底扫描失败: {}", exc)
@@ -245,6 +248,7 @@ class MemoryScheduler(BaseComponent):
         """P1-7 命中刷回：Redis Hash 聚合 → 批量回写 MySQL → DEL。"""
         try:
             from codegenx.ai_service.memory.hit_buffer import flush_all
+
             flushed = await flush_all()
             if flushed:
                 log.debug("[hit_flush] 刷回 {} 条命中", flushed)
@@ -273,6 +277,7 @@ class MemoryScheduler(BaseComponent):
         enqueued = 0
         try:
             from codegenx.ai_service.memory.memory_store import list_tenants
+
             tenants = await list_tenants()
         except Exception as exc:  # noqa: BLE001
             log.warning("[conflict_detect] 租户枚举失败: {}", exc)
@@ -300,9 +305,7 @@ class MemoryScheduler(BaseComponent):
         app_id = str(task.get("app_id") or "")
         # 提炼总开关关闭：已入队的 warm_extract 直接完成，不调 LLM 提取（水位不推进）
         if task_type == TASK_WARM_EXTRACT and not config.memory.extract_enabled:
-            await self.tasks.mark_done(
-                task_id, produced_count=0, result_payload={"skipped": "extract_disabled"}
-            )
+            await self.tasks.mark_done(task_id, produced_count=0, result_payload={"skipped": "extract_disabled"})
             log.debug("任务 #{} warm_extract 跳过：memory.extract_enabled=false", task_id)
             return
         started = time.time()
@@ -323,9 +326,7 @@ class MemoryScheduler(BaseComponent):
                 produced = await self._do_conflict_detect(task)
             else:
                 raise ValueError(f"未知任务类型: {task_type}")
-            await self.tasks.mark_done(
-                task_id, produced_count=int(produced or 0), result_payload=result_payload
-            )
+            await self.tasks.mark_done(task_id, produced_count=int(produced or 0), result_payload=result_payload)
             if task_type == TASK_WARM_EXTRACT:
                 metrics.inc_extract(app_id, "ok")
             log.debug("任务 #{} {} 完成，耗时 {:.1f}s", task_id, task_type, time.time() - started)
@@ -333,14 +334,17 @@ class MemoryScheduler(BaseComponent):
             # 异常闸（LLM调用设计方案.md §5.4）：按 LLMErrorClass 记因入库与日志，
             # 便于区分模型故障（retryable/超长）与本地 bug（logic）
             err_class = classify_llm_error(exc)
-            status = await self.tasks.mark_failed(
-                task_id, f"[{err_class.value}] {type(exc).__name__}: {exc}"
-            )
+            status = await self.tasks.mark_failed(task_id, f"[{err_class.value}] {type(exc).__name__}: {exc}")
             if task_type == TASK_WARM_EXTRACT:
                 metrics.inc_extract(app_id, "dead" if status == "dead" else "failed")
             log.warning(
                 "任务 #{} {} 失败（第 {} 次，{}）: {} → {}",
-                task_id, task_type, task.get("retry_count", 0) + 1, err_class.value, exc, status,
+                task_id,
+                task_type,
+                task.get("retry_count", 0) + 1,
+                err_class.value,
+                exc,
+                status,
             )
         finally:
             heartbeat.cancel()
@@ -351,10 +355,9 @@ class MemoryScheduler(BaseComponent):
         """§7.4 心跳：每 30s touch updated_at，防长任务被卡死回收巡检复位。"""
         while True:
             await asyncio.sleep(30.0)
-            try:
+            # 心跳失败不中断任务
+            with contextlib.suppress(Exception):
                 await self.tasks.touch_running(task_id)
-            except Exception:  # noqa: BLE001 — 心跳失败不中断任务
-                pass
 
     # === 任务实现 ===
 
@@ -377,6 +380,7 @@ class MemoryScheduler(BaseComponent):
 
         # P1-6 会话锁：抢不到说明同会话在途，60s 后重试（reschedule 不计失败）
         from codegenx.ai_service.memory import locks
+
         token = await locks.acquire(session_id)
         if token is None:
             await self.tasks.reschedule(task["id"], delay_sec=60.0)
@@ -402,11 +406,16 @@ class MemoryScheduler(BaseComponent):
             return None
 
     async def _warm_extract_locked(
-        self, task: dict, app_id: str, session_id: str, user_id: str,
+        self,
+        task: dict,
+        app_id: str,
+        session_id: str,
+        user_id: str,
         agent_name: str = "",
     ) -> tuple[int, dict | None]:
         # 1. 水位增量读取（chat_message 表为源，按 seq 递增）
         from codegenx.ai_service.chat_message import get_chat_message_store
+
         from_seq = await self.tasks.get_watermark(session_id)
         records = await get_chat_message_store().read_since(session_id, after_seq=from_seq)
         if not records:
@@ -453,11 +462,12 @@ class MemoryScheduler(BaseComponent):
         )
         candidates = parse_extracted_memories(raw)
         # 校验闸（§5.4）：模型有输出但解析不出候选 → 记因后按合法 no-op 推进水位
-        #（「没提炼出记忆」是正常业务结果不重试；此日志用于发现提示词/模型回归）
+        # （「没提炼出记忆」是正常业务结果不重试；此日志用于发现提示词/模型回归）
         if raw and raw.strip() and not candidates:
             log.warning(
                 "[warm_extract] 会话 {} 提炼输出无法解析为候选记忆（{} 字符），按 no-op 推进水位",
-                session_id, len(raw),
+                session_id,
+                len(raw),
             )
 
         # 4. 准入校验 + 分层落库（MySQL 真源先行，warm 向量层批量跟进）
@@ -468,12 +478,14 @@ class MemoryScheduler(BaseComponent):
             candidates = [c for c in candidates if str(c.get("memory_type") or "") in allowed]
         written_ids: list[str] = []
         if candidates:
-            source_uids = [
-                str(m.get("message_uid")) for _, m in consumed if m.get("message_uid")
-            ]
+            source_uids = [str(m.get("message_uid")) for _, m in consumed if m.get("message_uid")]
             written_ids = await write_memories(
-                user_id, app_id, session_id, candidates,
-                source_msg_ids=source_uids or None, task_id=int(task["id"]),
+                user_id,
+                app_id,
+                session_id,
+                candidates,
+                source_msg_ids=source_uids or None,
+                task_id=int(task["id"]),
                 source_agent=agent_name or None,
             )
             if written_ids:
@@ -503,14 +515,17 @@ class MemoryScheduler(BaseComponent):
         共用同一 invoke。返回合并条数（任务 produced_count 审计入库）。
         """
         from codegenx.ai_service.memory.lifecycle import consolidate_all_apps
+
         merged = await consolidate_all_apps()
         try:
             from codegenx.ai_service.memory.hot_compact import compress_hot_all_apps
+
             stats = await compress_hot_all_apps(self._invoke_llm)
             if stats.get("groups_compressed"):
                 log.info(
                     "[consolidate] hot 压缩: {} 租户 / {} 组 / 合并 {} 条",
-                    stats.get("tenants_compressed"), stats.get("groups_compressed"),
+                    stats.get("tenants_compressed"),
+                    stats.get("groups_compressed"),
                     stats.get("entries_merged"),
                 )
         except Exception as exc:  # noqa: BLE001 — 压缩失败不影响 warm 合并结果
@@ -523,6 +538,7 @@ class MemoryScheduler(BaseComponent):
         返回处理条数（软删+归档，任务 produced_count 审计入库）。
         """
         from codegenx.ai_service.memory.lifecycle import decay_and_archive_all_apps
+
         soft_deleted, archived = await decay_and_archive_all_apps()
         return int(soft_deleted or 0) + int(archived or 0)
 
@@ -537,7 +553,11 @@ class MemoryScheduler(BaseComponent):
         target = str(payload.get("target") or "")
         hard = bool(payload.get("hard", True))
         deleted = await run_compliance_delete(
-            app_id, user_id, scope=scope, target=target, hard=hard,
+            app_id,
+            user_id,
+            scope=scope,
+            target=target,
+            hard=hard,
             request_id=str(payload.get("request_id") or ""),
         )
         log.info("[compliance_delete] 任务 #{} 完成: scope={} deleted={}", task["id"], scope, deleted)
@@ -551,6 +571,7 @@ class MemoryScheduler(BaseComponent):
         app_id = str(task.get("app_id") or "")
         user_id = str(task.get("user_id") or "")
         from codegenx.ai_service.memory.hot_store import load_hot_entries
+
         entries = await load_hot_entries(app_id, user_id)
         if len(entries) < 2:
             return 0
@@ -567,8 +588,8 @@ class MemoryScheduler(BaseComponent):
         if not pairs:
             return 0
 
-        from codegenx.ai_service.memory.models import STATUS_SUPERSEDED
         from codegenx.ai_service.memory.memory_store import mark_inactive
+        from codegenx.ai_service.memory.models import STATUS_SUPERSEDED
 
         resolved = 0
         for a_str, b_str in pairs:
@@ -582,22 +603,29 @@ class MemoryScheduler(BaseComponent):
             if older.created_at > newer.created_at:  # ISO 字面量字典序即时间序
                 newer, older = older, newer
             changed = await mark_inactive(
-                app_id, user_id, [older.memory_id],
-                STATUS_SUPERSEDED, superseded_by=newer.memory_id,
+                app_id,
+                user_id,
+                [older.memory_id],
+                STATUS_SUPERSEDED,
+                superseded_by=newer.memory_id,
             )
             if changed:
                 resolved += 1
                 # 审计（§10.2：不含 summary/content）
                 metrics.log_event(
                     "conflict_resolved",
-                    app_id=app_id, user_id=user_id,
-                    removed_memory_id=older.memory_id, kept_memory_id=newer.memory_id,
+                    app_id=app_id,
+                    user_id=user_id,
+                    removed_memory_id=older.memory_id,
+                    kept_memory_id=newer.memory_id,
                     task_id=task["id"],
                 )
         if resolved:
             log.warning(
                 "[conflict_detect] {}/{} 解决 {} 对冲突（保留新者，旧者置 superseded）",
-                app_id, user_id, resolved,
+                app_id,
+                user_id,
+                resolved,
             )
         return resolved
 
@@ -620,10 +648,11 @@ class MemoryScheduler(BaseComponent):
                 max_tokens=max_tokens,
                 temperature=0.0,
             )
-            return llm_response.get("content","")
+            return llm_response.get("content", "")
 
 
 # === 全局单例 ===
+
 
 def get_memory_scheduler() -> MemoryScheduler:
     """全局 scheduler 组件（经容器查表；worker 循环与访问缓冲都要求进程内唯一）。"""
@@ -638,6 +667,7 @@ def initialize_memory_scheduler(system_app) -> MemoryScheduler:
 
 
 # === 消息渲染 ===
+
 
 def _render_messages(messages: list[dict]) -> str:
     """把消息列表渲染为提取 prompt 输入（压缩 tool 内容，控制总长）。"""

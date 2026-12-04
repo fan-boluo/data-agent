@@ -33,6 +33,7 @@ session_maker = async_sessionmaker(
     class_=AsyncSession,
 )
 
+
 # fastAPI的依赖注入函数，每次请求获取一个数据库连接，请求结束自动断开
 async def get_db_session() -> AsyncGenerator[AsyncSession, None]:
     async with session_maker() as session:

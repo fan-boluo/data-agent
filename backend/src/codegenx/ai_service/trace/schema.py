@@ -1,4 +1,5 @@
 """trace 管理端入参与响应 VO，保持既有 camelCase API 契约。"""
+
 from __future__ import annotations
 
 from datetime import datetime

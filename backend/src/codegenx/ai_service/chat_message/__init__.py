@@ -6,6 +6,7 @@ chat_message 表（DDL 见 init/chat_message.sql）：
 - content 列存整条消息的 JSON 序列化，role 列冗余便于 SQL 过滤；
 - payload_ref 预留超长内容外置，当前未启用。
 """
+
 from codegenx.ai_service.chat_message.store import ChatMessageStore, get_chat_message_store
 
 __all__ = ["ChatMessageStore", "get_chat_message_store"]

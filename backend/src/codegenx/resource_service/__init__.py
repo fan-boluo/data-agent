@@ -3,6 +3,7 @@
 调用方（ai_service 运行时、app_service 建项目）只依赖本模块导出的用例函数，
 不直接引用内部子包，内部结构调整不影响调用方。
 """
+
 from __future__ import annotations
 
 from .agent.service import get_unavailable_agent_names

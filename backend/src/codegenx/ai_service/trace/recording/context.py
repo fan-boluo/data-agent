@@ -7,6 +7,7 @@
 
 消费方：recording.start_span（parent 解析 + agent 名维护）/ LLM 韧性层（llm span 归属 agent）。
 """
+
 from __future__ import annotations
 
 from contextlib import suppress
@@ -22,7 +23,9 @@ class TurnBinding:
     trace_id: str
     turn_id: str
     turn_span_id: str
-    inline_input: bool = True  # llm span input 是否内联：在线问答 False（chat_messages 为真相源，存引用）；后台合成消息 True
+    inline_input: bool = (
+        True  # llm span input 是否内联：在线问答 False（chat_messages 为真相源，存引用）；后台合成消息 True
+    )
 
 
 _turn_binding: ContextVar[TurnBinding | None] = ContextVar("trace_turn_binding", default=None)

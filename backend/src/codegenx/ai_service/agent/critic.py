@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 from dataclasses import dataclass, field
@@ -133,7 +134,10 @@ def should_review(answer: str, messages: list[dict[str, Any]]) -> bool:
 
 
 async def review_final_answer(
-    *, question: str, answer: str, messages: list[dict[str, Any]],
+    *,
+    question: str,
+    answer: str,
+    messages: list[dict[str, Any]],
 ) -> CriticVerdict | None:
     """审查最终答复；未启用或模型输出不可解析时返回 None（审查不可用不阻断主链路）。"""
     cfg = config.critic
@@ -154,8 +158,11 @@ async def review_final_answer(
     ]
     try:
         response = await resilient_invoke(
-            messages_payload, chain=chain, label="critic",
-            max_tokens=600, temperature=0.0,
+            messages_payload,
+            chain=chain,
+            label="critic",
+            max_tokens=600,
+            temperature=0.0,
         )
         verdict = _parse_verdict(str((response or {}).get("content") or ""))
     except Exception as exc:
@@ -166,11 +173,13 @@ async def review_final_answer(
         return None
 
     # 可观测：turn tags 落 verdict（评测报告/排查可直接取）
-    try:
-        add_turn_tags(critic_verdict=json.dumps(verdict.to_dict(), ensure_ascii=False),
-                      critic_ok=verdict.ok)
-    except Exception:
-        pass
-    log.info("[critic] verdict ok={} score={:.2f} issues={} suggestion={}",
-             verdict.ok, verdict.score, verdict.issues, verdict.suggestion[:120])
+    with contextlib.suppress(Exception):
+        add_turn_tags(critic_verdict=json.dumps(verdict.to_dict(), ensure_ascii=False), critic_ok=verdict.ok)
+    log.info(
+        "[critic] verdict ok={} score={:.2f} issues={} suggestion={}",
+        verdict.ok,
+        verdict.score,
+        verdict.issues,
+        verdict.suggestion[:120],
+    )
     return verdict

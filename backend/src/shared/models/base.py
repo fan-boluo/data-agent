@@ -11,5 +11,7 @@ SQLAlchemy 2.0 里所有数据库模型（表）的「父类 / 基类」, User�
 让 ORM 能识别你的类是数据库表
 提供 __tablename__、字段映射等核心功能
 """
+
+
 class Base(DeclarativeBase):
     pass

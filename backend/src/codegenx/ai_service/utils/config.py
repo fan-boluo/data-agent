@@ -1,8 +1,9 @@
 import json
-from pathlib import Path
-from typing import ClassVar, List
 from functools import lru_cache
-from pydantic import AliasChoices, ConfigDict, Field, BaseModel
+from pathlib import Path
+from typing import ClassVar
+
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 from pydantic_settings import BaseSettings
 
@@ -13,14 +14,16 @@ class Base(BaseModel):
     """Base model that accepts both camelCase and snake_case keys.
     可包含除了configmodel里面明确的其它字段
     """
+
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 
 
 class AgentMemoryPolicy(Base):
     """智能体记忆读写策略（P4 §10.5，hot/warm 仍按 app+user 全局共享，起步不分片）。"""
-    read_types: List[str] | None = None   # 注入时允许的记忆类型过滤；None=全部
-    write_enabled: bool = True            # 是否参与记忆提炼（纯执行类智能体可关写，防污染）
-    write_types: List[str] | None = None  # 允许提炼成的记忆类型；None=不限
+
+    read_types: list[str] | None = None  # 注入时允许的记忆类型过滤；None=全部
+    write_enabled: bool = True  # 是否参与记忆提炼（纯执行类智能体可关写，防污染）
+    write_types: list[str] | None = None  # 允许提炼成的记忆类型；None=不限
 
 
 def split_model_chain(model_name: str | None, default: str = "") -> list[str]:
@@ -38,13 +41,11 @@ def split_model_chain(model_name: str | None, default: str = "") -> list[str]:
 
 class AgentConfig(Base):
     id: str = ""
-    role:str = ""
+    role: str = ""
     name: str = ""
     defaults: bool = False
     model_name: str = "qwen3.7-plus"
-    provider: str = (
-        "auto"  # Provider name (e.g. "anthropic", "openrouter") or "auto" for auto-detection
-    )
+    provider: str = "auto"  # Provider name (e.g. "anthropic", "openrouter") or "auto" for auto-detection
     max_tokens: int = 8192
     context_max_tokens: int = Field(
         default=8192,
@@ -73,9 +74,9 @@ class AgentConfig(Base):
     )  # 一次turn的最大llm推理步数
 
     # ── P4 多智能体（docs/SystemApp架构设计.md §10）：AgentConfig 扩展为 AgentSpec 超集，
-    description: str = ""                  # 给规划智能体的派活描述（subagent 工具 description 来源）
-    tools: List[str] | None = None         # 工具 allowlist；None=全部
-    skills: List[str] | None = None        # skill allowlist；None=全部
+    description: str = ""  # 给规划智能体的派活描述（subagent 工具 description 来源）
+    tools: list[str] | None = None  # 工具 allowlist；None=全部
+    skills: list[str] | None = None  # skill allowlist；None=全部
     # 智能体模型即上方 model 字段（无场景维度覆盖；多智能体 = agents[] 每项各自配 model）
     memory: AgentMemoryPolicy = Field(default_factory=AgentMemoryPolicy)
 
@@ -104,6 +105,7 @@ class ProviderConfig(Base):
 
 class ProvidersConfig(Base):
     """Configuration for LLM providers."""
+
     custom: ProviderConfig = Field(default_factory=ProviderConfig)  # Any OpenAI-compatible endpoint
     openai: ProviderConfig = Field(default_factory=ProviderConfig)
     deepseek: ProviderConfig = Field(default_factory=ProviderConfig)
@@ -165,19 +167,21 @@ class ToolCircuitConfig(Base):
     只统计基础设施类失败（异常/超时/连接与资源错误）；SQL 语法、参数错误等
     业务失败仅上报指标与日志，不计入熔断，避免用户连续写错 SQL 触发工具不可用。
     """
+
     enabled: bool = True
-    failure_threshold: int = 5              # 连续基础设施失败次数阈值
+    failure_threshold: int = 5  # 连续基础设施失败次数阈值
     recovery_timeout_seconds: float = 30.0  # OPEN 冷却期
-    half_open_max_calls: int = 2            # 半开探测名额
-    half_open_success_rate: float = 0.5     # 探测成功率达标即闭合
-    timeout_seconds: float = 0.0            # 单次工具执行超时；0=不启用（沿用工具内部超时）
+    half_open_max_calls: int = 2  # 半开探测名额
+    half_open_success_rate: float = 0.5  # 探测成功率达标即闭合
+    timeout_seconds: float = 0.0  # 单次工具执行超时；0=不启用（沿用工具内部超时）
 
 
 class ToolsConfig(Base):
     """Tools configuration."""
-    excluded:list = Field(default_factory=list)
+
+    excluded: list = Field(default_factory=list)
     persist_threshold: int = Field(default=30000)  # 持久化阈值
-    preview_chars: int = Field(default=2000) # 展示长度
+    preview_chars: int = Field(default=2000)  # 展示长度
     circuit: ToolCircuitConfig = Field(default_factory=ToolCircuitConfig)  # 工具级熔断
     max_calls_per_tool: int = Field(
         default=20,
@@ -198,6 +202,7 @@ class ToolsConfig(Base):
 
 class RetentionConfig(Base):
     """过期数据清理（schedule/retention.py 消费，每日执行一次）。"""
+
     enabled: bool = True
     interval_seconds: int = Field(
         default=3600,
@@ -207,13 +212,14 @@ class RetentionConfig(Base):
 
 class SemanticConfig(Base):
     """语义层检索参数（元数据卡片召回 + JOIN 路径 + 指标）。"""
+
     enabled: bool = True
-    recall_top_k: int = 8          # 表卡召回条数（注入 prompt 的上限）
-    metric_top_k: int = 5          # 指标卡召回条数
+    recall_top_k: int = 8  # 表卡召回条数（注入 prompt 的上限）
+    metric_top_k: int = 5  # 指标卡召回条数
     verified_query_top_k: int = 3  # few-shot 示例条数
     hybrid_vector_weight: float = 0.7  # 混合检索向量权重，其余给关键词
-    min_score: float = 0.25        # 召回分数下限（低于则丢弃）
-    max_join_hops: int = 3         # JOIN 路径最大跳数
+    min_score: float = 0.25  # 召回分数下限（低于则丢弃）
+    max_join_hops: int = 3  # JOIN 路径最大跳数
     context_max_chars: int = 6000  # 语义上下文注入 prompt 的字符预算
     embed_timeout_seconds: float = 30.0  # 查询向量化超时，超时降级为关键词召回
 
@@ -221,6 +227,7 @@ class SemanticConfig(Base):
 # memory ----------------------------------
 class MemorySearchConfig(Base):
     """记忆检索配置：混合召回（向量+关键词）+ 三因子重排（语义/时间/类型）"""
+
     enabled: bool = Field(default=True)
     top_k: int = Field(
         default=10,
@@ -239,9 +246,15 @@ class MemorySearchConfig(Base):
         validation_alias=AliasChoices("keywordTopK", "keyword_top_k"),
     )  # 关键词通道召回条数
     # 三因子重排权重（语义 / 时间衰减 / 类型），和为 1
-    rerank_vector_weight: float = Field(default=0.7, validation_alias=AliasChoices("rerankVectorWeight", "rerank_vector_weight"))
-    rerank_time_weight: float = Field(default=0.2, validation_alias=AliasChoices("rerankTimeWeight", "rerank_time_weight"))
-    rerank_type_weight: float = Field(default=0.1, validation_alias=AliasChoices("rerankTypeWeight", "rerank_type_weight"))
+    rerank_vector_weight: float = Field(
+        default=0.7, validation_alias=AliasChoices("rerankVectorWeight", "rerank_vector_weight")
+    )
+    rerank_time_weight: float = Field(
+        default=0.2, validation_alias=AliasChoices("rerankTimeWeight", "rerank_time_weight")
+    )
+    rerank_type_weight: float = Field(
+        default=0.1, validation_alias=AliasChoices("rerankTypeWeight", "rerank_type_weight")
+    )
     time_decay_half_life_days: int = Field(
         default=30,
         validation_alias=AliasChoices("timeDecayHalfLifeDays", "time_decay_half_life_days"),
@@ -266,6 +279,7 @@ class MemorySearchConfig(Base):
 
 class MemoryTriggerConfig(Base):
     """提炼触发两级漏斗（P1-2，§4.1）：轻量信号判断 → 双路阈值触发 LLM 提炼"""
+
     enabled: bool = Field(default=True)
     signal_threshold: int = Field(
         default=5,
@@ -287,6 +301,7 @@ class MemoryTriggerConfig(Base):
 
 class MemoryFlushConfig(Base):
     """记忆写入/生命周期配置（条件触发离线提取 + 衰减归档）"""
+
     enabled: bool = Field(default=True)
     model_name: str | None = Field(default=None)  # 离线提取小模型；空则用默认模型
     extract_max_concurrency: int = Field(default=2)  # 离线 LLM 并发上限（信号量隔离，避免挤占在线对话资源）
@@ -407,7 +422,8 @@ class MonitorConfig(Base):
 
 class TraceConfig(Base):
     """全链路追踪配置（telemetry schema，docs/链路追踪设计.md §9）。"""
-    enabled: bool = True                 # 总开关（关闭则监听器全部空转）
+
+    enabled: bool = True  # 总开关（关闭则监听器全部空转）
     payload_max_chars: int = Field(
         default=32768,
         validation_alias=AliasChoices("payloadMaxChars", "payload_max_chars"),
@@ -484,12 +500,15 @@ class CompactConfig(Base):
         validation_alias=AliasChoices("toolDescriptionMaxChars", "tool_description_max_chars"),
     )
 
+
 class ModelsConfig(Base):
     name: str = Field(default="qwen3.8-flash")
     provider: str = Field(default="dashscope")
 
+
 class LLMConfig(Base):
     """LLM 调用韧性层参数（P1：重试/熔断/降级，见 docs/LLM调用设计方案.md §5-§6）"""
+
     max_attempts: int = Field(
         default=2,
         validation_alias=AliasChoices("maxAttempts", "max_attempts"),
@@ -519,19 +538,25 @@ class LLMConfig(Base):
         validation_alias=AliasChoices("breakerHalfOpenSuccessRate", "breaker_half_open_success_rate"),
     )  # 探测成功率达标则闭合
 
+
 class SessionConfig(Base):
     """SessionPool 组件配置（会话池参数由组件自读 config.session，与智能体配置解耦）。"""
+
     max_sessions: int = Field(default=100)  # session pool 的 session 最多个数
     idle_timeout_seconds: int = Field(default=1800)  # session 空闲 30 分钟即清除
     cleanup_interval_seconds: int = Field(default=300)  # 每隔 5 分钟进行一次闲置 session 清理
-    swap_idle_seconds: int = Field(default=300)  # P3：闲置超过该秒数且无在途任务的会话卸载 chat_messages（须远小于 idle_timeout_seconds）
+    swap_idle_seconds: int = Field(
+        default=300
+    )  # P3：闲置超过该秒数且无在途任务的会话卸载 chat_messages（须远小于 idle_timeout_seconds）
     grace_stop_seconds: int = Field(default=2.0)  # session中任务优雅停止时间
     history_days: int = Field(default=7)  # 前端历史会话列表展示窗口（天，0=不限）
     chat_message_days: int = Field(default=30)  # 对话消息保留期（仅删已被记忆提炼覆盖的行）
     session_days: int = Field(default=30)  # 会话保留期：超期未更新的会话目录（含大输出）整体删除
 
+
 class MultiAgentsConfig(Base):
     """多Agent参数。"""
+
     max_parallel: int = Field(default=3)  # 批量派发并行执行上限（同批子任务最大并发数）
     enabled: bool = Field(default=True)  # 是否启用多agent自动模式，默认是，单agent模式后续再定
     replan_max: int = Field(default=2)  # Critic 驳回后局部重规划上限（第二期启用）
@@ -547,16 +572,17 @@ class EvalConfig(Base):
     重放走内部端点 /ai/internal/chat/gen（X-Internal-Token 服务间凭证），
     不再依赖用户 JWT 登录；评测会话落在独立租户（userId=0）。
     """
+
     enabled: bool = False  # 后台评测执行总开关（默认关：评测体系待重新规划，避免消耗模型额度）
     base_url: str = ""  # 空则按 shared settings 的 host:port 自动拼
     internal_token: str = "codegenx-eval-internal"  # 内部端点凭证（部署时须更换；留空禁用内部端点）
     app_id: str = "app_0001"
     timeout_seconds: float = Field(default=180.0)  # 单题一次对话的总超时
-    interval_seconds: float = Field(default=0.0)   # 逐题间隔（限流用）
+    interval_seconds: float = Field(default=0.0)  # 逐题间隔（限流用）
     # ── 新评估方案（docs/标准题集设计.md 第 4 章）──
-    sql_timeout_seconds: float = Field(default=30.0)   # 单条 SQL 执行超时（设计 4.2）
-    max_result_rows: int = Field(default=1000)         # 单次结果硬上限，超过的题不允许入库（设计 4.2）
-    default_window: int = Field(default=200)           # 比对行数上限默认值（设计 4.3 rows.window）
+    sql_timeout_seconds: float = Field(default=30.0)  # 单条 SQL 执行超时（设计 4.2）
+    max_result_rows: int = Field(default=1000)  # 单次结果硬上限，超过的题不允许入库（设计 4.2）
+    default_window: int = Field(default=200)  # 比对行数上限默认值（设计 4.3 rows.window）
     efficiency_cost_ratio_threshold: float = Field(default=2.0)  # pred/gold 计划成本超此倍数标 high（设计 4.4）
     queue_poll_seconds: float = Field(default=3.0)  # 任务队列轮询间隔（worker 空闲时扫描待执行任务的周期）
     trace_wait_seconds: float = Field(default=15.0)  # 重放后等待 trace 落库的超时（trace 异步 flush）
@@ -564,18 +590,20 @@ class EvalConfig(Base):
 
 class HitlConfig(Base):
     """Human-in-the-loop 审批闸门（P0-3：高风险工具调用执行前挂起等人工确认）。"""
-    enabled: bool = True                    # 总开关；关闭则所有调用直接放行
+
+    enabled: bool = True  # 总开关；关闭则所有调用直接放行
     timeout_seconds: float = Field(default=1800.0)  # 超时未处理自动拒绝（30 分钟，防止请求永久挂起）
-    auto_approve: bool = Field(default=False)      # 评测/压测重放可打开，避免阻塞等人
-    require_write: bool = True              # 写文件/写 SQL/执行命令需审批
-    require_cross_schema: bool = True       # 访问当前数据集之外的 schema 需审批
-    require_export: bool = True             # 结果落盘/导出需审批
-    require_full_scan: bool = False         # 无 WHERE 无 LIMIT 或 LIMIT 超阈值需审批（默认关：小表全扫属正常分析）
+    auto_approve: bool = Field(default=False)  # 评测/压测重放可打开，避免阻塞等人
+    require_write: bool = True  # 写文件/写 SQL/执行命令需审批
+    require_cross_schema: bool = True  # 访问当前数据集之外的 schema 需审批
+    require_export: bool = True  # 结果落盘/导出需审批
+    require_full_scan: bool = False  # 无 WHERE 无 LIMIT 或 LIMIT 超阈值需审批（默认关：小表全扫属正常分析）
     max_scan_rows: int = Field(default=1_000_000)  # LIMIT 行数阈值（超过视为大范围扫描）
 
 
 class CriticConfig(Base):
     """Critic 审查闭环（P0-6 Reflection：终答前质量审查，fail 最多重派 max_retry 次）。"""
+
     enabled: bool = Field(default=False)  # 默认关（额外一次 LLM 调用），评测对比时再开
     max_retry: int = Field(
         default=1,
@@ -593,19 +621,22 @@ class CriticConfig(Base):
 
 class GuardrailConfig(Base):
     """输出护轨（P1-3：PII 脱敏 / 无依据数字检测 / 越权表名拦截，挂 AFTER_LLM_INVOKE）。"""
-    enabled: bool = True               # 总开关
-    pii_mask_enabled: bool = True      # 手机号/邮箱/身份证打码（就地改写答复）
+
+    enabled: bool = True  # 总开关
+    pii_mask_enabled: bool = True  # 手机号/邮箱/身份证打码（就地改写答复）
     ungrounded_number_check: bool = True  # 本轮无工具证据却输出统计数字 → 告警
-    cross_schema_check: bool = True    # 答复含 SQL 且引用非白名单 schema → 追加警示
+    cross_schema_check: bool = True  # 答复含 SQL 且引用非白名单 schema → 追加警示
 
 
 class QaRouteConfig(Base):
     """问数路由：模型输出契约 intent 的通道开关（契约链路未就绪时可关）。"""
+
     enabled: bool = True
 
 
 class QaVerifyConfig(Base):
     """结果校验：执行后与快照/期望做指纹比对。"""
+
     enabled: bool = True
     relative_tolerance: float = Field(
         default=0.005,
@@ -615,17 +646,18 @@ class QaVerifyConfig(Base):
 
 class QaConfig(Base):
     """Contract-first 问数层配置（docs/问答设计.md §11.1）。"""
-    enabled: bool = False                 # 总开关，默认关（契约链路需先完成语义层就绪）
-    default_limit: int = 100              # 未显式指定时的 LIMIT
-    max_limit: int = 1000                 # LIMIT 硬上限
-    max_clarify: int = 2                  # 单轮最多澄清次数
+
+    enabled: bool = False  # 总开关，默认关（契约链路需先完成语义层就绪）
+    default_limit: int = 100  # 未显式指定时的 LIMIT
+    max_limit: int = 1000  # LIMIT 硬上限
+    max_clarify: int = 2  # 单轮最多澄清次数
     clarify_timeout_seconds: int = Field(
         default=180,
         validation_alias=AliasChoices("clarifyTimeoutSeconds", "clarify_timeout_seconds"),
     )  # 澄清等待超时
-    timezone: str = "Asia/Shanghai"       # 时间语义默认时区
-    default_basis: str = "natural"        # 默认口径：natural / rolling
-    default_preset: str = "last_30d"      # 未给时间且有 default_time_field 时的补全预设
+    timezone: str = "Asia/Shanghai"  # 时间语义默认时区
+    default_basis: str = "natural"  # 默认口径：natural / rolling
+    default_preset: str = "last_30d"  # 未给时间且有 default_time_field 时的补全预设
     snapshot_keep_turns: int = Field(
         default=3,
         validation_alias=AliasChoices("snapshotKeepTurns", "snapshot_keep_turns"),
@@ -635,9 +667,9 @@ class QaConfig(Base):
 
 
 class Config(BaseSettings):
-    agents: List[AgentConfig] = Field(default_factory=list)
+    agents: list[AgentConfig] = Field(default_factory=list)
     providers: ProvidersConfig = Field(default_factory=ProvidersConfig)
-    models:List[ModelsConfig] = Field(default_factory=lambda: [ModelsConfig()])
+    models: list[ModelsConfig] = Field(default_factory=lambda: [ModelsConfig()])
     # 模型选择由各使用模型的组件从自身配置解析（agents[].model /
     # compact.model_name / memory.store.model_name），不再有全局场景路由
     llm: LLMConfig = Field(default_factory=LLMConfig)
@@ -647,7 +679,7 @@ class Config(BaseSettings):
     semantic: SemanticConfig = Field(default_factory=SemanticConfig)
     qa: QaConfig = Field(default_factory=QaConfig)
     memory: MemoryConfig = Field(default_factory=MemoryConfig)
-    monitor:MonitorConfig = Field(default_factory=MonitorConfig)
+    monitor: MonitorConfig = Field(default_factory=MonitorConfig)
     trace: TraceConfig = Field(default_factory=TraceConfig)
     retention: RetentionConfig = Field(default_factory=RetentionConfig)
     compact: CompactConfig = Field(default_factory=CompactConfig)
@@ -684,7 +716,7 @@ class Config(BaseSettings):
 
     def get_provider_by_model_name(self, model_name: str | None = None) -> ProviderConfig:
         normalized = str(model_name or "").strip().lower()
-        if  normalized:
+        if normalized:
             for model in self.models:
                 if normalized == str(model.name or "").strip().lower():
                     # get_provider 内部对无效 provider 名回落 custom，避免配置手误直接 AttributeError
@@ -704,8 +736,9 @@ class Config(BaseSettings):
 
     def get_default_model(self) -> str:
         if not self.models:
-            return  ModelsConfig().name
+            return ModelsConfig().name
         return self.models[0].name  # 默认选第一个
+
 
 @lru_cache(maxsize=1)
 def load_config(config_path: Path | None = None) -> Config:
@@ -732,6 +765,6 @@ def load_config(config_path: Path | None = None) -> Config:
 
 config = load_config()
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     config = load_config()
     print(config)

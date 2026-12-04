@@ -1,4 +1,5 @@
 """trace 维护子域公共入口。"""
+
 from .service import (
     MonitorMaintenanceService,
     get_monitor_maintenance_service,

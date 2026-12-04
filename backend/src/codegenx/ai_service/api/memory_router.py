@@ -26,11 +26,11 @@ from codegenx.ai_service.chat_message import get_chat_message_store
 from codegenx.ai_service.memory import metrics
 from codegenx.ai_service.memory.memory_store import (
     append_warm_embedded,
+    count_warm_with_vector,
     get_by_memory_ids,
     list_memories,
     mark_inactive,
     rebuild_warm_embeddings,
-    count_warm_with_vector,
     upsert_hot_slot,
 )
 from codegenx.ai_service.memory.models import (
@@ -38,19 +38,18 @@ from codegenx.ai_service.memory.models import (
     LAYER_HOT,
     SOURCE_MANUAL,
     STATUS_ACTIVE,
-    STATUS_SUPERSEDED,
     STATUS_REVOKED,
+    STATUS_SUPERSEDED,
     MemoryEntry,
     estimate_text_tokens,
     layer_of,
 )
 from codegenx.ai_service.memory.retriever import debug_recall
 from codegenx.ai_service.memory.writer import match_sensitive
-from codegenx.ai_service.utils.config import config
 from codegenx.ai_service.schedule.memory_task_store import (
-    TASK_WARM_EXTRACT,
     get_memory_task_store,
 )
+from codegenx.ai_service.utils.config import config
 from codegenx.gateway.middleware.auth import require_role
 from codegenx.gateway.middleware.jwt_auth import JWTUser
 from codegenx.user_service.user_enums import UserRole
@@ -77,6 +76,7 @@ def _entry_view(e: MemoryEntry) -> dict:
 
 # ── ① 租户记忆全貌 ──────────────────────────────────────────────────────────────
 
+
 @memory_admin_router.get("/list")
 async def admin_list_memories(
     app_id: str,
@@ -89,13 +89,18 @@ async def admin_list_memories(
     """列出租户记忆（status=0 不过滤状态，看含失效在内的全量历史）。"""
     _require_tenant(app_id, user_id)
     entries = await list_memories(
-        app_id, user_id, status=status, memory_layer=memory_layer,
-        memory_type=memory_type, limit=limit,
+        app_id,
+        user_id,
+        status=status,
+        memory_layer=memory_layer,
+        memory_type=memory_type,
+        limit=limit,
     )
     return success([_entry_view(e) for e in entries])
 
 
 # ── ② 记忆溯源（source_msg_ids → 原始消息） ─────────────────────────────────────
+
 
 @memory_admin_router.get("/{memory_id}/trace")
 async def admin_trace_memory(memory_id: str, app_id: str, user_id: str):
@@ -121,8 +126,11 @@ async def admin_trace_memory(memory_id: str, app_id: str, user_id: str):
 
 # ── ③ 提炼批次上下文 ───────────────────────────────────────────────────────────
 
+
 @memory_admin_router.get("/task/{task_id}")
-async def admin_inspect_task(task_id: int, message_preview_chars: int = Query(default=200, alias="previewChars", ge=20, le=2000)):
+async def admin_inspect_task(
+    task_id: int, message_preview_chars: int = Query(default=200, alias="previewChars", ge=20, le=2000)
+):
     """回答「这批记忆怎么提炼出来的」：任务行 + 消费区间消息 + 产出记忆。
 
     消费区间来自任务审计 payload（from_seq/consumed_seq，P1 起记录）；更早的
@@ -154,9 +162,7 @@ async def admin_inspect_task(task_id: int, message_preview_chars: int = Query(de
     if session_id and consumed_seq > 0:
         from_seq = int(payload.get("from_seq") or 0)
         limit = max(1, consumed_seq - from_seq)
-        records = await get_chat_message_store().read_since(
-            session_id, after_seq=from_seq, limit=limit
-        )
+        records = await get_chat_message_store().read_since(session_id, after_seq=from_seq, limit=limit)
         view["consumed_messages"] = [
             {
                 "seq": seq,
@@ -171,9 +177,7 @@ async def admin_inspect_task(task_id: int, message_preview_chars: int = Query(de
     # 产出记忆（payload.memory_ids → 完整行）
     memory_ids = [str(m) for m in (payload.get("memory_ids") or []) if m]
     if memory_ids:
-        produced = await get_by_memory_ids(
-            str(task.get("app_id") or ""), str(task.get("user_id") or ""), memory_ids
-        )
+        produced = await get_by_memory_ids(str(task.get("app_id") or ""), str(task.get("user_id") or ""), memory_ids)
         view["produced_memories"] = [
             {
                 "memory_id": e.memory_id,
@@ -189,6 +193,7 @@ async def admin_inspect_task(task_id: int, message_preview_chars: int = Query(de
 
 
 # ── ④ 模拟检索 ─────────────────────────────────────────────────────────────────
+
 
 class RetrievalSimRequest(BaseModel):
     app_id: str
@@ -211,6 +216,7 @@ async def admin_retrieval_sim(req: RetrievalSimRequest):
 
 # ── ⑤ 单用户向量重建 ───────────────────────────────────────────────────────────
 
+
 class RebuildVectorsRequest(BaseModel):
     app_id: str
     user_id: str
@@ -229,18 +235,25 @@ async def admin_rebuild_vectors(
     total, rebuilt = await rebuild_warm_embeddings(req.app_id, req.user_id)
     remaining = await count_warm_with_vector(req.app_id, req.user_id)
     metrics.log_event(
-        "admin_rebuild_vectors", admin_id=str(admin_user.user_id),
-        app_id=req.app_id, user_id=req.user_id, total_rows=total, rebuilt_rows=rebuilt,
+        "admin_rebuild_vectors",
+        admin_id=str(admin_user.user_id),
+        app_id=req.app_id,
+        user_id=req.user_id,
+        total_rows=total,
+        rebuilt_rows=rebuilt,
     )
-    return success({
-        "total_rows": total,
-        "rebuilt_rows": rebuilt,
-        "remaining_points": remaining,
-        "note": "已在原表原地重建向量，可用 /retrieval-sim 立即复验",
-    })
+    return success(
+        {
+            "total_rows": total,
+            "rebuilt_rows": rebuilt,
+            "remaining_points": remaining,
+            "note": "已在原表原地重建向量，可用 /retrieval-sim 立即复验",
+        }
+    )
 
 
 # ── ⑥ 停用（P2-5） ─────────────────────────────────────────────────────────────
+
 
 class DeactivateMemoryRequest(BaseModel):
     app_id: str
@@ -269,9 +282,13 @@ async def admin_deactivate_memory(
         return success({"deactivated": False, "status": entry.status, "note": "已是非 active 状态"})
     changed = await mark_inactive(req.app_id, req.user_id, [req.memory_id], STATUS_REVOKED)
     metrics.log_event(
-        "admin_memory_deactivate", admin_id=str(admin_user.user_id),
-        app_id=req.app_id, user_id=req.user_id, memory_id=req.memory_id,
-        memory_layer=entry.memory_layer, memory_type=entry.memory_type,
+        "admin_memory_deactivate",
+        admin_id=str(admin_user.user_id),
+        app_id=req.app_id,
+        user_id=req.user_id,
+        memory_id=req.memory_id,
+        memory_layer=entry.memory_layer,
+        memory_type=entry.memory_type,
         reason=str(req.reason or "")[:200],
     )
     return success({"deactivated": bool(changed)})
@@ -279,21 +296,20 @@ async def admin_deactivate_memory(
 
 # ── ⑦ 编辑（新条取代旧条，P2-5 / 附录 A 管理接口规约） ─────────────────────────
 
+
 class UpdateMemoryRequest(BaseModel):
     app_id: str
     user_id: str
     memory_id: str
-    summary: str | None = None   # 不传则取 content 前 500 字（与提炼链路口径一致）
+    summary: str | None = None  # 不传则取 content 前 500 字（与提炼链路口径一致）
     content: str | None = None
     topic: str | None = None
     memory_type: str | None = None  # 换类型则层归属随之变化
-    slot_key: str | None = None     # 仅 hot 层有意义；默认沿用旧槽位
+    slot_key: str | None = None  # 仅 hot 层有意义；默认沿用旧槽位
 
 
 @memory_admin_router.post("/update")
-async def admin_update_memory(
-    req: UpdateMemoryRequest, admin_user: JWTUser = Depends(require_role(UserRole.ADMIN))
-):
+async def admin_update_memory(req: UpdateMemoryRequest, admin_user: JWTUser = Depends(require_role(UserRole.ADMIN))):
     """编辑记忆 = 生成新条取代旧条（不可变历史，附录 A 规约）：
 
     source_type=3（人工录入）、confidence=1.00；hot 走 uk_slot upsert
@@ -339,9 +355,7 @@ async def admin_update_memory(
     layer = layer_of(memory_type)
     if layer == LAYER_HOT:
         hot_max = int(getattr(config.memory.store, "hot_max_entries", 80) or 80)
-        new_id = await upsert_hot_slot(
-            req.app_id, req.user_id, new_entry, hot_max_entries=hot_max
-        )
+        new_id = await upsert_hot_slot(req.app_id, req.user_id, new_entry, hot_max_entries=hot_max)
         if not new_id:
             raise BusinessException(
                 ErrorCode.SYSTEM_ERROR,
@@ -353,18 +367,28 @@ async def admin_update_memory(
 
     # 旧条失效指向新条（放新条写成功之后，失败窗口内最多少一条新条，不会丢记忆）
     await mark_inactive(
-        req.app_id, req.user_id, [old.memory_id],
-        STATUS_SUPERSEDED, superseded_by=new_entry.memory_id,
+        req.app_id,
+        req.user_id,
+        [old.memory_id],
+        STATUS_SUPERSEDED,
+        superseded_by=new_entry.memory_id,
     )
     metrics.log_event(
-        "admin_memory_update", admin_id=str(admin_user.user_id),
-        app_id=req.app_id, user_id=req.user_id,
-        old_memory_id=old.memory_id, new_memory_id=new_entry.memory_id,
-        old_type=old.memory_type, new_type=memory_type, new_layer=layer,
+        "admin_memory_update",
+        admin_id=str(admin_user.user_id),
+        app_id=req.app_id,
+        user_id=req.user_id,
+        old_memory_id=old.memory_id,
+        new_memory_id=new_entry.memory_id,
+        old_type=old.memory_type,
+        new_type=memory_type,
+        new_layer=layer,
     )
-    return success({
-        "old_memory_id": old.memory_id,
-        "new_memory_id": new_entry.memory_id,
-        "memory_layer": layer,
-        "note": "warm 层向量将在 30s 内由同步 Worker 跟进；hot 层缓存已即时失效",
-    })
+    return success(
+        {
+            "old_memory_id": old.memory_id,
+            "new_memory_id": new_entry.memory_id,
+            "memory_layer": layer,
+            "note": "warm 层向量将在 30s 内由同步 Worker 跟进；hot 层缓存已即时失效",
+        }
+    )

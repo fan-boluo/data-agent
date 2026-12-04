@@ -6,6 +6,7 @@
 
 新增智能体只需：1) 实现 Agent 子类 2) 在 _AGENT_CLASSES 列表中添加即可。
 """
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -24,23 +25,25 @@ def _get_agent_classes() -> list[type]:
     """延迟 import 避免模块级循环依赖。"""
     if _AGENT_CLASSES:
         return _AGENT_CLASSES
+    from codegenx.ai_service.agent.agents.csv_explore_agent import CsvExploreAgent
+    from codegenx.ai_service.agent.agents.data_explore_agent import DateExploreAgent
     from codegenx.ai_service.agent.agents.leader_agent import LeaderAgent
     from codegenx.ai_service.agent.agents.plan_agent import PlannerAgent
-    from codegenx.ai_service.agent.agents.data_explore_agent import DateExploreAgent
-    from codegenx.ai_service.agent.agents.csv_explore_agent import CsvExploreAgent
     from codegenx.ai_service.agent.agents.report_agent import ReportAgent
 
-    _AGENT_CLASSES.extend([
-        LeaderAgent,
-        PlannerAgent,
-        DateExploreAgent,
-        CsvExploreAgent,
-        ReportAgent,
-    ])
+    _AGENT_CLASSES.extend(
+        [
+            LeaderAgent,
+            PlannerAgent,
+            DateExploreAgent,
+            CsvExploreAgent,
+            ReportAgent,
+        ]
+    )
     return _AGENT_CLASSES
 
 
-def initialize_agent_instances(app: "SystemApp") -> None:
+def initialize_agent_instances(app: SystemApp) -> None:
     """解析各智能体配置并注册规格到 AgentRegistry。
 
     由 system_app.initialize_components 在所有组件注册完毕后调用：

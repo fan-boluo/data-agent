@@ -36,6 +36,7 @@ class AppVO(LongIdModel, TimeModel):
 
 # ---------------------- 项目成员管理 ----------------------
 
+
 class AppMemberAddRequest(CamelBaseModel):
     app_id: str = Field(alias="appId")
     user_id: str | None = Field(default=None, alias="userId")

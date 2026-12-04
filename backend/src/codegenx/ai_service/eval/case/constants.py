@@ -2,9 +2,27 @@
 
 # 题目列表不回传 expected_result（行集 JSON 可能很大），详情接口另行取全量
 CASE_LIST_FIELDS = (
-    "id", "dataset_id", "case_code", "question", "answer_type", "db_name", "difficulty", "domain",
-    "biz_intention", "category", "knowledge_id", "business_tags", "tables_used", "split", "status",
-    "sql_query", "sql_compare", "efficiency", "text_config", "created_at", "updated_at",
+    "id",
+    "dataset_id",
+    "case_code",
+    "question",
+    "answer_type",
+    "db_name",
+    "difficulty",
+    "domain",
+    "biz_intention",
+    "category",
+    "knowledge_id",
+    "business_tags",
+    "tables_used",
+    "split",
+    "status",
+    "sql_query",
+    "sql_compare",
+    "efficiency",
+    "text_config",
+    "created_at",
+    "updated_at",
 )
 
 # 与 docs/标准题集设计.md §2.8 通用 JSON Schema 一致（结构校验，语义校验见 ingest_check）
@@ -93,9 +111,7 @@ CASE_SCHEMA: dict = {
                                 "properties": {"ratio_columns": {"minItems": 1}},
                                 "required": ["ratio_columns"],
                             },
-                            "then": {
-                                "properties": {"decimal": {"required": ["columns"]}}
-                            },
+                            "then": {"properties": {"decimal": {"required": ["columns"]}}},
                         }
                     ],
                 },
@@ -114,9 +130,19 @@ CASE_SCHEMA: dict = {
                             "name": {"type": "string", "minLength": 1},
                             "type": {
                                 "type": "string",
-                                "enum": ["integer", "number", "string", "boolean", "date",
-                                         "timestamp", "time", "timestamptz", "interval",
-                                         "json", "array"],
+                                "enum": [
+                                    "integer",
+                                    "number",
+                                    "string",
+                                    "boolean",
+                                    "date",
+                                    "timestamp",
+                                    "time",
+                                    "timestamptz",
+                                    "interval",
+                                    "json",
+                                    "array",
+                                ],
                             },
                         },
                     },
@@ -130,8 +156,17 @@ CASE_SCHEMA: dict = {
     "items": {
         "type": "object",
         "required": [
-            "id", "answer_type", "db", "question", "difficulty", "category",
-            "knowledge_id", "business_tags", "biz_intention", "domain", "tables_used",
+            "id",
+            "answer_type",
+            "db",
+            "question",
+            "difficulty",
+            "category",
+            "knowledge_id",
+            "business_tags",
+            "biz_intention",
+            "domain",
+            "tables_used",
         ],
         "properties": {
             "id": {"type": "string", "minLength": 1},
@@ -164,21 +199,16 @@ CASE_SCHEMA: dict = {
                 "type": "object",
                 "required": ["expectation", "must_mention"],
                 "properties": {
-                    "expectation": {
-                        "type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1},
-                    "must_mention": {
-                        "type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1},
-                    "must_not": {
-                        "type": "array", "items": {"type": "string", "minLength": 1}},
+                    "expectation": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1},
+                    "must_mention": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1},
+                    "must_not": {"type": "array", "items": {"type": "string", "minLength": 1}},
                 },
             },
         },
         "allOf": [
             {
                 "if": {"properties": {"answer_type": {"const": "sql"}}, "required": ["answer_type"]},
-                "then": {
-                    "properties": {"tables_used": {"minItems": 1}, "category": {"minItems": 1}}
-                },
+                "then": {"properties": {"tables_used": {"minItems": 1}, "category": {"minItems": 1}}},
             },
             {
                 "if": {
@@ -189,8 +219,15 @@ CASE_SCHEMA: dict = {
                     "required": ["answer_type", "category"],
                 },
                 "then": {
-                    "properties": {"sql": {"properties": {"compare": {"properties": {"rows": {
-                        "properties": {"ignore_duplicates": {"const": False}}}}}}}}
+                    "properties": {
+                        "sql": {
+                            "properties": {
+                                "compare": {
+                                    "properties": {"rows": {"properties": {"ignore_duplicates": {"const": False}}}}
+                                }
+                            }
+                        }
+                    }
                 },
             },
             {
@@ -202,28 +239,41 @@ CASE_SCHEMA: dict = {
                     "required": ["answer_type", "category"],
                 },
                 "then": {
-                    "properties": {"sql": {"properties": {"compare": {"properties": {"rows": {
-                        "properties": {"order_sensitive": {"const": True}}}}}}}}
+                    "properties": {
+                        "sql": {
+                            "properties": {
+                                "compare": {
+                                    "properties": {"rows": {"properties": {"order_sensitive": {"const": True}}}}
+                                }
+                            }
+                        }
+                    }
                 },
             },
             {
                 "if": {
                     "properties": {
-                        "sql": {"properties": {"compare": {"properties": {"columns": {
-                            "properties": {"allow_extra": {"const": True}}}}}}}
+                        "sql": {
+                            "properties": {
+                                "compare": {"properties": {"columns": {"properties": {"allow_extra": {"const": True}}}}}
+                            }
+                        }
                     }
                 },
                 "then": {
-                    "properties": {"sql": {"properties": {"compare": {"properties": {"columns": {
-                        "properties": {"match_by": {"const": "name"}}}}}}}}
+                    "properties": {
+                        "sql": {
+                            "properties": {
+                                "compare": {"properties": {"columns": {"properties": {"match_by": {"const": "name"}}}}}
+                            }
+                        }
+                    }
                 },
             },
         ],
         "oneOf": [
-            {"properties": {"answer_type": {"const": "sql"}}, "required": ["sql"],
-             "not": {"required": ["text"]}},
-            {"properties": {"answer_type": {"const": "text"}}, "required": ["text"],
-             "not": {"required": ["sql"]}},
+            {"properties": {"answer_type": {"const": "sql"}}, "required": ["sql"], "not": {"required": ["text"]}},
+            {"properties": {"answer_type": {"const": "text"}}, "required": ["text"], "not": {"required": ["sql"]}},
         ],
     },
 }

@@ -1,6 +1,9 @@
+from collections.abc import AsyncGenerator
+from dataclasses import dataclass
+from typing import Any
+
 from codegenx.ai_service.context.common_context import CommonContext
-from dataclasses import dataclass, field
-from typing import Any, AsyncGenerator
+
 
 @dataclass
 class SubContext(CommonContext):
@@ -16,7 +19,7 @@ class SubContext(CommonContext):
 
     agent_name: str = ""
 
-    def init_chat_messages(self,user_msg:str) -> None:
+    def init_chat_messages(self, user_msg: str) -> None:
         """初始化本轮对话工作列表：仅清空。
 
         任务文本由 base_react_agent.run() 统一追加（agent_message.task）。
@@ -30,7 +33,8 @@ class SubContext(CommonContext):
         from codegenx.ai_service.system_app import get_app
 
         compacted, result = await get_app().compaction.compact_if_needed(
-            self.chat_messages, threshold=token_budget,
+            self.chat_messages,
+            threshold=token_budget,
         )
         self.chat_messages = compacted
         if result is not None:
@@ -40,5 +44,3 @@ class SubContext(CommonContext):
                 "tokens_after": result.tokens_after,
                 "messages_removed": result.messages_removed,
             }
-
-

@@ -2,6 +2,7 @@
 Text truncation utilities shared across tools (bash, read, grep, find, ls).
 Mirrors truncate.ts logic: head truncation for read/grep/ls/find, tail truncation for bash.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -57,7 +58,7 @@ def truncate_head(
             first_line_exceeds_limit=True,
         )
 
-    for i, line in enumerate(lines):
+    for _i, line in enumerate(lines):
         if len(selected_lines) >= max_lines:
             truncated_by = "lines"
             break

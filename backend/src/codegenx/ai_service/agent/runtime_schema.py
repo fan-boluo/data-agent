@@ -21,6 +21,7 @@ class SubAgentInfo:
 
     用途：SSE 进度/看板展示、防同名重复派发、运行态观测。
     """
+
     agent_name: str = ""
     task_id: str = ""
     started_at: float = 0.0
@@ -38,6 +39,7 @@ class ActivateTurn:
     单 agent 链路（AgentRuntime）已退役；span 引用（active_span_refs）随
     monitor 双轨采集一起删除，链路追踪统一走 telemetry（trace 模块）。
     """
+
     round_counter: int = 0  # 跨 agent 路由轮次（多 agent 链路的循环边界）
     state: AgentState = AgentState.IDLE  # 一次turn的状态
     started_at: float = 0.0
@@ -63,9 +65,12 @@ class RuntimeSessionState:
     引擎是全局组件（get_app().runtime），落盘与任务看板是无状态服务
     （get_app().session_io / get_app().tasks），ids 一律作调用参数。
     """
+
     session_id: str
     request: UserAIRequest
-    context: CommonContext | None = None  # 整个会话的上下文管理（由 on_session_start hook 初始化，运行时为 SessionContext）
+    context: CommonContext | None = (
+        None  # 整个会话的上下文管理（由 on_session_start hook 初始化，运行时为 SessionContext）
+    )
     # P4 §10.3：会话归属智能体（请求 metadata.agent_name；空=默认智能体，现行为不变）
     agent_name: str = ""
 
@@ -73,7 +78,7 @@ class RuntimeSessionState:
     request_lock: asyncio.Lock = field(default_factory=asyncio.Lock)  # 获取请求任务锁
     pending_requests: list[UserAIRequest] = field(default_factory=list)  # 等待的请求
     active_tasks: dict[str, asyncio.Task[Any]] = field(default_factory=dict)  # 活跃的请求任务
-    activate_turn:ActivateTurn = field(default_factory=ActivateTurn)  # 当前获取的turn
+    activate_turn: ActivateTurn = field(default_factory=ActivateTurn)  # 当前获取的turn
 
     # Session lifecycle
     started_at: datetime | None = None
@@ -91,7 +96,6 @@ class RuntimeSessionState:
 
     # 说明：Supervisor 编排共享状态已收敛至任务看板（按 request 落盘），
     # RuntimeSessionState 保持纯运行时调度职责。
-
 
     def touch(self) -> None:
         self.last_activity_at = time.time()
@@ -145,6 +149,5 @@ class RuntimeSessionState:
         return {
             "session_id": self.session_id,
             "request_id": self.request.request_id,
-            "round_counter": self.activate_turn.round_counter
+            "round_counter": self.activate_turn.round_counter,
         }
-

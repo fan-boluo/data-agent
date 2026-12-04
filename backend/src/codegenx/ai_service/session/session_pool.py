@@ -1,13 +1,16 @@
-﻿"""Session resource pool with automatic cleanup and LRU management."""
+"""Session resource pool with automatic cleanup and LRU management."""
+
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 from collections import OrderedDict
 from datetime import datetime
-from typing import Any, Optional
-from codegenx.ai_service.context.session_context import SessionContext
+from typing import Any
+
 from codegenx.ai_service.component import BaseComponent, ComponentType
+from codegenx.ai_service.context.session_context import SessionContext
 from codegenx.ai_service.utils.config import config
 from shared import log
 
@@ -72,10 +75,8 @@ class SessionPool(BaseComponent):
         self._shutdown_event.set()
         if self._cleanup_task is not None:
             self._cleanup_task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await self._cleanup_task
-            except asyncio.CancelledError:
-                pass
             self._cleanup_task = None
 
         async with self._lock:
@@ -93,9 +94,7 @@ class SessionPool(BaseComponent):
     async def async_before_stop(self) -> None:
         await self.stop()
 
-    async def get_or_create(
-        self,  request: Any
-    ) -> tuple[Any, bool]:
+    async def get_or_create(self, request: Any) -> tuple[Any, bool]:
         """
         Get existing session or create new one.
 
@@ -158,7 +157,7 @@ class SessionPool(BaseComponent):
             session = self._sessions[session_id]
             return not getattr(session, "closed", False)
 
-    async def get(self, session_id: str) -> Optional[Any]:
+    async def get(self, session_id: str) -> Any | None:
         """Get session if it exists and is not closed."""
         async with self._lock:
             if session_id not in self._sessions:
@@ -232,7 +231,9 @@ class SessionPool(BaseComponent):
             if not stopped_task.done():
                 log.warning(
                     "stop_request 任务 {} 在 {}s grace 内未停止，交给下一个检查点处理"
-                    "（如需立即终止请调用 stop_session）", target, self.grace_stop_seconds,
+                    "（如需立即终止请调用 stop_session）",
+                    target,
+                    self.grace_stop_seconds,
                 )
 
         # Phase 3：仅在任务确已结束时兜底清信号（worker finally 也会清），
@@ -240,14 +241,13 @@ class SessionPool(BaseComponent):
         # 单 agent 链路退役：active_steps 已删除，active_step_ids 恒为空
         active_step_ids: list[str] = []
         session = await self.get(session_id)
-        if session is not None and not getattr(session, "closed", False):
-            if (
-                stopped_task is not None
-                and stopped_task.done()
-                and session.stop_signal.is_set()
-            ):
-                session.stop_signal.clear()
-                session.stop_reason = ""
+        if (
+            session is not None
+            and not getattr(session, "closed", False)
+            and (stopped_task is not None and stopped_task.done() and session.stop_signal.is_set())
+        ):
+            session.stop_signal.clear()
+            session.stop_reason = ""
 
         return {
             "stopped_request_ids": [target] if stopped_task is not None else [],
@@ -311,11 +311,7 @@ class SessionPool(BaseComponent):
     async def active_count(self) -> int:
         """Get number of active non-closed sessions."""
         async with self._lock:
-            return sum(
-                1
-                for session in self._sessions.values()
-                if not getattr(session, "closed", False)
-            )
+            return sum(1 for session in self._sessions.values() if not getattr(session, "closed", False))
 
     async def _cleanup_loop(self) -> None:
         """Periodically cleanup idle and closed sessions."""
@@ -357,7 +353,8 @@ class SessionPool(BaseComponent):
                         continue
                     log.info(
                         "SessionPool cleanup: session {} idle {:.0f}s 但仍有在途任务，跳过回收",
-                        session_id, idle_duration,
+                        session_id,
+                        idle_duration,
                     )
 
                 # P3 swap-out（docs/SystemApp架构设计.md §7）：闲置超过 swap 阈值且
@@ -413,10 +410,8 @@ class SessionPool(BaseComponent):
             worker_task = getattr(session, "worker_task", None)
             if worker_task is not None and not worker_task.done():
                 worker_task.cancel()
-                try:
+                with contextlib.suppress(TimeoutError, asyncio.CancelledError):
                     await asyncio.wait_for(worker_task, timeout=2.0)
-                except (asyncio.CancelledError, asyncio.TimeoutError):
-                    pass
 
             # Cancel all active tasks
             active_tasks = getattr(session, "active_tasks", {})
@@ -431,11 +426,7 @@ class SessionPool(BaseComponent):
     def stats(self) -> dict[str, Any]:
         """Get pool statistics for monitoring."""
         # Note: This is a snapshot and doesn't hold lock
-        active = sum(
-            1
-            for s in self._sessions.values()
-            if not getattr(s, "closed", False)
-        )
+        active = sum(1 for s in self._sessions.values() if not getattr(s, "closed", False))
         return {
             "total_sessions": len(self._sessions),
             "active_sessions": active,
@@ -481,4 +472,3 @@ class SessionPool(BaseComponent):
 def initialize_session_pool(system_app) -> SessionPool:
     """注册会话池组件（system_app.initialize_components 调用；关闭逆序保证会话池最后收尾）。"""
     return system_app.register(SessionPool)
-

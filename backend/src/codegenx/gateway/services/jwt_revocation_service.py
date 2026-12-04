@@ -20,12 +20,11 @@ from __future__ import annotations
 
 import hashlib
 import time
-from typing import Optional
 
 import redis.asyncio as redis
 
-from shared.config.config import get_settings
 from shared import log
+from shared.config.config import get_settings
 
 settings = get_settings()
 
@@ -98,7 +97,7 @@ class JWTRevocationService:
 
 
 # Singleton — lazily initialized
-_revocation_service: Optional[JWTRevocationService] = None
+_revocation_service: JWTRevocationService | None = None
 
 
 async def get_revocation_service() -> JWTRevocationService:
@@ -106,5 +105,6 @@ async def get_revocation_service() -> JWTRevocationService:
     global _revocation_service
     if _revocation_service is None:
         from db.redis.redis_client import redis_client as _redis
+
         _revocation_service = JWTRevocationService(_redis)
     return _revocation_service

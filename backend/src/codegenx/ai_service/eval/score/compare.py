@@ -64,6 +64,7 @@ class _Inv:
 
 # ============================================================ 类型对齐（§4.3 步骤 1）
 
+
 def _parse_dt(s: str) -> datetime:
     """解析 ISO/PG 风格时间字符串（兼容纯日期），失败抛 ValueError。"""
     s = s.strip().replace("T", " ")
@@ -97,8 +98,7 @@ def _parse_interval(s: str) -> timedelta:
     if not m:
         raise ValueError(f"bad interval: {s}")
     neg_day, days, hh, mm, ss = m.groups()
-    td = timedelta(
-        days=int(days or 0), hours=int(hh), minutes=int(mm), seconds=int(ss))
+    td = timedelta(days=int(days or 0), hours=int(hh), minutes=int(mm), seconds=int(ss))
     if neg_day == "-":
         td = -td
     return td
@@ -237,12 +237,10 @@ def _normalize_json(obj: Any) -> Any:
     """递归把嵌套数值转成规范化形式，再 json.dumps(sort_keys)。"""
     if isinstance(obj, dict):
         return json.dumps(
-            {k: _normalize_json(v) for k, v in obj.items()},
-            sort_keys=True, ensure_ascii=False, default=str)
+            {k: _normalize_json(v) for k, v in obj.items()}, sort_keys=True, ensure_ascii=False, default=str
+        )
     if isinstance(obj, (list, tuple)):
-        return json.dumps(
-            [_normalize_json(v) for v in obj],
-            sort_keys=True, ensure_ascii=False, default=str)
+        return json.dumps([_normalize_json(v) for v in obj], sort_keys=True, ensure_ascii=False, default=str)
     if isinstance(obj, Decimal):
         return float(obj)
     return obj
@@ -250,8 +248,10 @@ def _normalize_json(obj: Any) -> Any:
 
 # ============================================================ 单元格归一化（null_handling）
 
-def _norm_cell(value: Any, col_type: str, col_name: str, values_cfg: dict, ref_tz: ZoneInfo,
-               ratio_cols: set[str]) -> Any:
+
+def _norm_cell(
+    value: Any, col_type: str, col_name: str, values_cfg: dict, ref_tz: ZoneInfo, ratio_cols: set[str]
+) -> Any:
     """单格归一化：类型对齐 → null_handling。数值列保留原始 float，舍入/容差在比对时应用。
 
     返回 _NULL / _IGNORED / 原始可比值；类型对齐失败抛 CannotConvert。
@@ -316,6 +316,7 @@ def _cells_equal(g: Any, p: Any, col_type: str, rule: dict) -> bool:
 
 # ============================================================ 主比对
 
+
 def _row_sort_key(row: list, name_to_idx: dict, order_by: list[dict]) -> tuple:
     """按 order_by 构造排序键（含方向与 NULLS FIRST/LAST）。"""
     key: list[tuple[int, Any]] = []
@@ -344,9 +345,13 @@ def _whole_row_key(row: list) -> tuple:
     return tuple(out)
 
 
-def compare_results(expected: dict, compare_cfg: dict, pred_rows: list[dict],
-                    ref_tz_name: str = "Asia/Shanghai", default_window: int = 200
-                    ) -> dict:
+def compare_results(
+    expected: dict,
+    compare_cfg: dict,
+    pred_rows: list[dict],
+    ref_tz_name: str = "Asia/Shanghai",
+    default_window: int = 200,
+) -> dict:
     """SQL 结果比对（设计 §4.3）。
 
     Args:
@@ -366,9 +371,11 @@ def compare_results(expected: dict, compare_cfg: dict, pred_rows: list[dict],
 
     # ── 0 行规则（§4.3 算法第 7 步）：先于列对齐，参考 0 行只校验模型行数 ──
     if len(gold_raw) == 0:
-        return {"passed": len(pred_rows) == 0,
-                "error_type": "" if len(pred_rows) == 0 else "business_misunderstood",
-                "detail": "" if len(pred_rows) == 0 else f"参考 0 行，模型返回 {len(pred_rows)} 行"}
+        return {
+            "passed": len(pred_rows) == 0,
+            "error_type": "" if len(pred_rows) == 0 else "business_misunderstood",
+            "detail": "" if len(pred_rows) == 0 else f"参考 0 行，模型返回 {len(pred_rows)} 行",
+        }
 
     # ── 列对齐（§4.3 组合规则）──
     match_by = cols_cfg.get("match_by", "position")
@@ -388,23 +395,27 @@ def compare_results(expected: dict, compare_cfg: dict, pred_rows: list[dict],
             pred_idx_for_gold.append(i if i < len(pred_cols) else None)
     # 缺参考列
     if any(pi is None for pi in pred_idx_for_gold):
-        return {"passed": False, "error_type": "wrong_columns",
-                "detail": f"模型结果缺列：参考列 {gold_names}，模型列 {pred_cols}"}
+        return {
+            "passed": False,
+            "error_type": "wrong_columns",
+            "detail": f"模型结果缺列：参考列 {gold_names}，模型列 {pred_cols}",
+        }
     # 多余列
     if not allow_extra and len(pred_cols) != len(gold_cols):
-        return {"passed": False, "error_type": "wrong_columns",
-                "detail": f"列数不符：参考 {len(gold_cols)} 列，模型 {len(pred_cols)} 列（参考 {gold_names}）"}
+        return {
+            "passed": False,
+            "error_type": "wrong_columns",
+            "detail": f"列数不符：参考 {len(gold_cols)} 列，模型 {len(pred_cols)} 列（参考 {gold_names}）",
+        }
     if allow_extra and match_by != "name":
-        return {"passed": False, "error_type": "wrong_columns",
-                "detail": "allow_extra 仅允许配合 match_by=name"}
+        return {"passed": False, "error_type": "wrong_columns", "detail": "allow_extra 仅允许配合 match_by=name"}
 
     # ── 归一化两侧矩阵（按 gold 列顺序）──
     def _norm_gold_row(raw_row: list) -> list:
         out = []
         for i, col in enumerate(gold_cols):
             val = raw_row[i] if i < len(raw_row) else None
-            out.append(_norm_cell(val, col.get("type", "string"), col.get("name", ""),
-                                  values_cfg, ref_tz, ratio_cols))
+            out.append(_norm_cell(val, col.get("type", "string"), col.get("name", ""), values_cfg, ref_tz, ratio_cols))
         return out
 
     def _norm_pred_row(raw_row: dict) -> list | None:
@@ -413,8 +424,9 @@ def compare_results(expected: dict, compare_cfg: dict, pred_rows: list[dict],
             pidx = pred_idx_for_gold[i]
             val = raw_row.get(pred_cols[pidx]) if pidx is not None else None
             try:
-                out.append(_norm_cell(val, col.get("type", "string"), col.get("name", ""),
-                                      values_cfg, ref_tz, ratio_cols))
+                out.append(
+                    _norm_cell(val, col.get("type", "string"), col.get("name", ""), values_cfg, ref_tz, ratio_cols)
+                )
             except CannotConvert:
                 return None  # 标记该行类型转换失败
         return out
@@ -422,14 +434,12 @@ def compare_results(expected: dict, compare_cfg: dict, pred_rows: list[dict],
     try:
         gold = [_norm_gold_row(r) for r in gold_raw]
     except CannotConvert as exc:
-        return {"passed": False, "error_type": "wrong_columns",
-                "detail": f"参考结果类型对齐失败：{exc}"}
+        return {"passed": False, "error_type": "wrong_columns", "detail": f"参考结果类型对齐失败：{exc}"}
     pred = []
     for r in pred_rows:
         nr = _norm_pred_row(r)
         if nr is None:
-            return {"passed": False, "error_type": "wrong_columns",
-                    "detail": "模型结果存在无法按参考列类型转换的值"}
+            return {"passed": False, "error_type": "wrong_columns", "detail": "模型结果存在无法按参考列类型转换的值"}
         pred.append(nr)
 
     # ── 行规范行序 / 去重 / 截断（§4.3 算法第 3-5 步）──
@@ -452,8 +462,7 @@ def compare_results(expected: dict, compare_cfg: dict, pred_rows: list[dict],
         gold = _order_rows(gold)
         pred = _order_rows(pred)
     except TypeError as exc:
-        return {"passed": False, "error_type": "business_misunderstood",
-                "detail": f"排序失败（列类型不可比）：{exc}"}
+        return {"passed": False, "error_type": "business_misunderstood", "detail": f"排序失败（列类型不可比）：{exc}"}
 
     def _dedup(rows: list) -> list:
         seen = set()
@@ -473,8 +482,11 @@ def compare_results(expected: dict, compare_cfg: dict, pred_rows: list[dict],
     gold = gold[:window]
     pred = pred[:window]
     if len(gold) != len(pred):
-        return {"passed": False, "error_type": "business_misunderstood",
-                "detail": f"行数不等：参考 {len(gold)} 行（截断后），模型 {len(pred)} 行"}
+        return {
+            "passed": False,
+            "error_type": "business_misunderstood",
+            "detail": f"行数不等：参考 {len(gold)} 行（截断后），模型 {len(pred)} 行",
+        }
 
     # ── 逐格比对 ──
     col_rules = [_decimal_rule(gold_names[i], values_cfg) for i in range(len(gold_cols))]
@@ -482,22 +494,27 @@ def compare_results(expected: dict, compare_cfg: dict, pred_rows: list[dict],
     for ri, (gr, pr) in enumerate(zip(gold, pred, strict=True)):
         for ci in range(len(gold_cols)):
             if not _cells_equal(gr[ci], pr[ci], col_types[ci], col_rules[ci]):
-                return {"passed": False, "error_type": "business_misunderstood",
-                        "detail": f"第 {ri + 1} 行第 {ci + 1} 列（{gold_names[ci]}）值不一致："
-                                  f"参考 {gr[ci]!r}，模型 {pr[ci]!r}"}
+                return {
+                    "passed": False,
+                    "error_type": "business_misunderstood",
+                    "detail": f"第 {ri + 1} 行第 {ci + 1} 列（{gold_names[ci]}）值不一致："
+                    f"参考 {gr[ci]!r}，模型 {pr[ci]!r}",
+                }
     return {"passed": True, "error_type": "", "detail": ""}
 
 
 # ============================================================ 表召回率（§2.7，报告指标不判错）
 
 # 表名 token；可选别名排除 SQL 关键字（避免 "a JOIN b" 把 JOIN 当别名吞掉）
-_ALIAS = (r"(?:\s+(?:as\s+)?(?!on\b|join\b|left\b|right\b|full\b|inner\b|outer\b|cross\b|natural\b"
-          r"|where\b|group\b|order\b|having\b|limit\b|union\b|set\b|using\b)[\w\"]+)?")
+_ALIAS = (
+    r"(?:\s+(?:as\s+)?(?!on\b|join\b|left\b|right\b|full\b|inner\b|outer\b|cross\b|natural\b"
+    r"|where\b|group\b|order\b|having\b|limit\b|union\b|set\b|using\b)[\w\"]+)?"
+)
 _TABLE_TOKEN_RE = re.compile(
     r"(?is)\b(?:from|join)\s+("
-    r"[A-Za-z_\"][\w\".]*" + _ALIAS +
-    r"(?:\s*,\s*[A-Za-z_\"][\w\".]*" + _ALIAS + r")*"
-    r")")
+    r"[A-Za-z_\"][\w\".]*" + _ALIAS + r"(?:\s*,\s*[A-Za-z_\"][\w\".]*" + _ALIAS + r")*"
+    r")"
+)
 
 
 def _leaf_table(token: str) -> str:
@@ -537,6 +554,7 @@ def check_table_coverage(sqls: list[str], tables_used: list | None) -> dict | No
 
 
 # ============================================================ 文本题判定（§4.7）
+
 
 def check_text(answer: str, text_cfg: dict) -> dict:
     """文本题机器初筛：must_not → must_mention；通过后需人工复核。

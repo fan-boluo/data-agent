@@ -1,4 +1,4 @@
-﻿"""
+"""
 提炼触发两级漏斗（P1-2，设计方案 v2.1 §4.1）。
 
 第一级 · 轻量信号判断（每轮，成本极低，不调 LLM）：
@@ -23,22 +23,22 @@ last_seq 专属提炼 Worker（消费位点唯一写者），漏斗只累计信�
 总开关：memory.extract_enabled=false 时本漏斗不累计/不投递，scheduler 也不执行
 已入队的 warm_extract（兜底扫描同样跳过）。
 """
+
 from __future__ import annotations
 
 import re
-import time
 
+from codegenx.ai_service.hook import HookContext, HookEvent, on
 from shared import log
 from shared.constants import EVAL_TENANT_USER_ID
-from codegenx.ai_service.hook import HookContext, HookEvent, on
-
 
 # ── 第一级：轻量信号正则（§4.1 四类）────────────────────────────────────────────
 _SIGNAL_PATTERNS: list[re.Pattern] = [
-    re.compile(p) for p in (
-        r"我喜欢|我习惯|不要|别用|以后都|记住",                    # 偏好表达
-        r"不对|应该是|我说的是|你搞错了|重新",                    # 纠正表达
-        r"我是|我在做|我们项目|我的",                              # 事实陈述
+    re.compile(p)
+    for p in (
+        r"我喜欢|我习惯|不要|别用|以后都|记住",  # 偏好表达
+        r"不对|应该是|我说的是|你搞错了|重新",  # 纠正表达
+        r"我是|我在做|我们项目|我的",  # 事实陈述
         r"(?:[A-Za-z]:)?[\\/~][\w./\\-]{2,}|https?://\S+|\w+\.\w{1,4}\b",  # 资源指向：路径/URL/文件名
     )
 ]
@@ -92,10 +92,14 @@ async def process_turn_signal(
             return
 
         from codegenx.ai_service.schedule.memory_task_store import get_memory_task_store
+
         store = get_memory_task_store()
         state = await store.bump_pending(
-            session_id, app_id=str(app_id), user_id=str(user_id or ""),
-            signals=signals, tokens=tokens,
+            session_id,
+            app_id=str(app_id),
+            user_id=str(user_id or ""),
+            signals=signals,
+            tokens=tokens,
         )
         if state is None:
             return
@@ -125,20 +129,22 @@ async def process_turn_signal(
         if enqueued is not None:
             log.debug(
                 "[funnel] 会话 {} 触发提炼（{}）: signals={} tokens={}",
-                session_id, reason, pending_signals, pending_tokens,
+                session_id,
+                reason,
+                pending_signals,
+                pending_tokens,
             )
     except Exception as exc:  # noqa: BLE001 — 漏斗失败不影响对话
         log.debug("[funnel] 信号处理失败（非致命）: {}", exc)
 
 
-async def process_session_end(
-    app_id: str, user_id: str, session_id: str, agent_name: str = ""
-) -> None:
+async def process_session_end(app_id: str, user_id: str, session_id: str, agent_name: str = "") -> None:
     """on_session_end 调用：会话结束事件直接投递（§4.1 触发条件之一）。"""
     try:
         if not extract_enabled():
             return
         from codegenx.ai_service.schedule.memory_task_store import get_memory_task_store
+
         enqueued = await get_memory_task_store().enqueue(
             "warm_extract",
             app_id=str(app_id),
@@ -155,12 +161,11 @@ async def process_session_end(
 
 # ── 内部 ─────────────────────────────────────────────────────────────────────
 
+
 def _msg_text(message: dict) -> str:
     content = message.get("content") if isinstance(message, dict) else None
     if isinstance(content, list):
-        content = "; ".join(
-            str(seg.get("content", "")) for seg in content if isinstance(seg, dict)
-        )
+        content = "; ".join(str(seg.get("content", "")) for seg in content if isinstance(seg, dict))
     return str(content or "")
 
 
@@ -169,10 +174,8 @@ def _idle_expired(last_extract_at, minutes: int) -> bool:
         return True  # 从未提炼过，有信号即视为超时
     try:
         from datetime import datetime
-        if isinstance(last_extract_at, str):
-            ref = datetime.fromisoformat(last_extract_at)
-        else:
-            ref = last_extract_at
+
+        ref = datetime.fromisoformat(last_extract_at) if isinstance(last_extract_at, str) else last_extract_at
         if ref.tzinfo is not None:
             ref = ref.replace(tzinfo=None)
         now = datetime.now()
@@ -185,12 +188,14 @@ def _idle_expired(last_extract_at, minutes: int) -> bool:
 
 def config_memory_trigger():
     from codegenx.ai_service.utils.config import config
+
     return config.memory.trigger
 
 
 def extract_enabled() -> bool:
     """后台提炼总开关（memory.extract_enabled）：关闭则漏斗不投递、调度器不执行。"""
     from codegenx.ai_service.utils.config import config
+
     return bool(getattr(config.memory, "extract_enabled", True))
 
 
@@ -221,7 +226,3 @@ async def memory_turn_signal(ctx: HookContext) -> None:
         )
     except Exception as exc:
         log.debug("记忆漏斗信号处理失败（非致命）: {}", exc)
-
-
-
-

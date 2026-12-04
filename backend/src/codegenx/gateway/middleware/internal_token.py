@@ -3,6 +3,7 @@
 用于内部专用端点（如评测重放 /ai/internal/chat/gen）：调用方是本服务自己的
 评测模块，无用户态；凭配置的共享 token 鉴权，token 未配置则端点整体禁用。
 """
+
 from fastapi import Request
 
 from codegenx.ai_service.utils.config import config

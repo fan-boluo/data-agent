@@ -1,4 +1,5 @@
 """监控查询仓储：telemetry 聚合与关联查询保留 asyncpg 裸 SQL。"""
+
 from __future__ import annotations
 
 from typing import Any
@@ -27,15 +28,16 @@ class MonitorRepository:
             log.warning("释放 PG 连接异常: {}", exc)
 
     async def list_sessions(
-        self, query: MonitorSessionQueryRequest,
+        self,
+        query: MonitorSessionQueryRequest,
     ) -> tuple[int, list[asyncpg.Record], list[asyncpg.Record]]:
         # 检索条件已由 service 归一化（含分页），此处只按请求对象取参
         where, params = self._session_filters(query)
         conn = await self._acquire()
         try:
             total = await conn.fetchval(
-                f"SELECT COUNT(*) FROM (SELECT 1 FROM telemetry.traces "
-                f"GROUP BY session_id {where}) _s", *params,
+                f"SELECT COUNT(*) FROM (SELECT 1 FROM telemetry.traces GROUP BY session_id {where}) _s",
+                *params,
             )
             rows = await conn.fetch(
                 f"""
@@ -53,7 +55,9 @@ class MonitorRepository:
                 ORDER BY updated_at DESC
                 LIMIT ${len(params) + 1} OFFSET ${len(params) + 2}
                 """,
-                *params, query.page_size, page_offset(query.page_num, query.page_size),
+                *params,
+                query.page_size,
+                page_offset(query.page_num, query.page_size),
             )
             stats = await self._span_stats_by_session(conn, [row["session_id"] for row in rows])
             return int(total or 0), rows, stats
@@ -61,14 +65,19 @@ class MonitorRepository:
             await self._release(conn)
 
     async def get_session_detail_data(
-        self, session_id: str,
+        self,
+        session_id: str,
     ) -> tuple[
-        asyncpg.Record | None, list[asyncpg.Record], list[asyncpg.Record], list[asyncpg.Record],
+        asyncpg.Record | None,
+        list[asyncpg.Record],
+        list[asyncpg.Record],
+        list[asyncpg.Record],
     ]:
         conn = await self._acquire()
         try:
             session = await conn.fetchrow(
-                "SELECT 1 FROM telemetry.traces WHERE session_id = $1 LIMIT 1", session_id,
+                "SELECT 1 FROM telemetry.traces WHERE session_id = $1 LIMIT 1",
+                session_id,
             )
             if session is None:
                 return None, [], [], []
@@ -78,7 +87,8 @@ class MonitorRepository:
                        ROW_NUMBER() OVER (ORDER BY started_at) AS turn_number
                 FROM telemetry.traces
                 WHERE session_id = $1 AND event = 'qa' ORDER BY started_at DESC LIMIT 100
-                """, session_id,
+                """,
+                session_id,
             )
             stats = await self._span_stats_by_session(conn, [session_id])
             messages = await conn.fetch(
@@ -90,14 +100,17 @@ class MonitorRepository:
                       (SELECT MIN(started_at) - interval '1 day' FROM telemetry.traces WHERE session_id = $1),
                       now() - interval '1 day')
                 ORDER BY created_at
-                """, session_id,
+                """,
+                session_id,
             )
             return session, turns, stats, messages
         finally:
             await self._release(conn)
 
     async def get_turn_spans_data(
-        self, session_id: str, turn_id: str,
+        self,
+        session_id: str,
+        turn_id: str,
     ) -> tuple[asyncpg.Record | None, list[asyncpg.Record]]:
         conn = await self._acquire()
         try:
@@ -105,7 +118,8 @@ class MonitorRepository:
             trace = await conn.fetchrow(
                 "SELECT trace_id, started_at, duration_ms "
                 "FROM telemetry.traces WHERE session_id = $1 AND trace_id = $2 LIMIT 1",
-                session_id, turn_id,
+                session_id,
+                turn_id,
             )
             if trace is None:
                 return None, []
@@ -116,7 +130,8 @@ class MonitorRepository:
                        status, error, started_at, duration_ms
                 FROM telemetry.trace_spans
                 WHERE trace_id = $1 ORDER BY seq
-                """, trace["trace_id"],
+                """,
+                trace["trace_id"],
             )
             return trace, spans
         finally:
@@ -139,7 +154,8 @@ class MonitorRepository:
                                      - make_interval(days => $1::int - 1)) AT TIME ZONE 'Asia/Shanghai'
                 GROUP BY 1, 2
                 ORDER BY 2 DESC, 3 DESC, 1
-                """, days,
+                """,
+                days,
             )
             return dates, rows
         finally:
@@ -163,7 +179,8 @@ class MonitorRepository:
                                      - make_interval(days => $1::int - 1)) AT TIME ZONE 'Asia/Shanghai'
                 GROUP BY 1, 2
                 ORDER BY 2 DESC, 3 DESC, 1
-                """, days,
+                """,
+                days,
             )
             return dates, rows
         finally:
@@ -179,13 +196,15 @@ class MonitorRepository:
                 (now() AT TIME ZONE 'Asia/Shanghai')::date,
                 interval '1 day'
             ) AS d
-            """, days,
+            """,
+            days,
         )
         return [row["day"] for row in rows]
 
     @staticmethod
     async def _span_stats_by_session(
-        conn: asyncpg.Connection, session_ids: list[str],
+        conn: asyncpg.Connection,
+        session_ids: list[str],
     ) -> list[asyncpg.Record]:
         if not session_ids:
             return []
@@ -198,7 +217,9 @@ class MonitorRepository:
             FROM telemetry.trace_spans
             WHERE session_id = ANY($1::text[])
             GROUP BY session_id
-            """, session_ids, list(_TOOL_OPS),
+            """,
+            session_ids,
+            list(_TOOL_OPS),
         )
 
     @staticmethod
@@ -207,8 +228,9 @@ class MonitorRepository:
         clauses: list[str] = []
         params: list[Any] = []
         if query.status:
-            clauses.append("bool_or(status = 'running')" if query.status == "running"
-                           else "bool_and(status <> 'running')")
+            clauses.append(
+                "bool_or(status = 'running')" if query.status == "running" else "bool_and(status <> 'running')"
+            )
         if query.app_id:
             clauses.append(f"bool_or(app_id = ${len(params) + 1})")
             params.append(query.app_id)
@@ -222,4 +244,3 @@ class MonitorRepository:
             clauses.append(f"bool_or(trace_id LIKE ${len(params) + 1})")
             params.append(f"%{query.trace_id}%")
         return (f"HAVING {' AND '.join(clauses)}" if clauses else "", params)
-

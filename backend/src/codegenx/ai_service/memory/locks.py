@@ -8,18 +8,20 @@ Redis 会话提炼锁（P1-6，设计方案 v2.1 §7.4）。
 原 v1 的分布式文件锁随 json 事实源一起移除，多实例写同一用户记忆的
 正确性由 MySQL 事务 + uk_slot 唯一约束保证，不再需要文件锁。
 """
+
 from __future__ import annotations
 
 import secrets
 
-from shared import log
 from codegenx.ai_service.memory import metrics
+from shared import log
 
 LOCK_TTL_SECONDS = 300  # §3.5
 
 
 def _redis():
     from db.redis.redis_client import redis_client
+
     return redis_client
 
 
@@ -49,9 +51,10 @@ async def release(session_id: str, token: str) -> None:
         return  # 降级放行的无锁模式，无事可做
     try:
         await _redis().eval(
-            "if redis.call('get', KEYS[1]) == ARGV[1] then "
-            "return redis.call('del', KEYS[1]) else return 0 end",
-            1, _key(session_id), token,
+            "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
+            1,
+            _key(session_id),
+            token,
         )
     except Exception as exc:  # noqa: BLE001 — 释放失败靠 TTL 300s 过期兜底
         log.debug("提炼锁释放失败（TTL 兜底）: {}", exc)

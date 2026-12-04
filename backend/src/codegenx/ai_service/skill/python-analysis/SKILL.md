@@ -36,11 +36,12 @@ description: "生成 Python（pandas/numpy）数据分析代码，支持数据�
 # MySQL
 import pandas as pd
 from sqlalchemy import create_engine
-engine = create_engine('mysql+pymysql://user:pass@host/db')
+
+engine = create_engine("mysql+pymysql://user:pass@host/db")
 df = pd.read_sql("SELECT ... FROM table", engine)
 
 # CSV
-df = pd.read_csv('file.csv')
+df = pd.read_csv("file.csv")
 ```
 加载后第一步**必须**打印 `df.info()` 和 `df.head()` 确认数据正确。
 
@@ -64,30 +65,31 @@ df = pd.read_csv('file.csv')
 
 ### 描述性统计
 ```python
-df.describe(include='all')
-df['category_col'].value_counts()
-df.groupby('category')['numeric_col'].agg(['mean', 'median', 'std', 'count'])
+df.describe(include="all")
+df["category_col"].value_counts()
+df.groupby("category")["numeric_col"].agg(["mean", "median", "std", "count"])
 ```
 
 ### 分组对比
 ```python
 # t 检验 / Mann-Whitney U
 from scipy import stats
-group_a = df[df['group'] == 'A']['metric']
-group_b = df[df['group'] == 'B']['metric']
+
+group_a = df[df["group"] == "A"]["metric"]
+group_b = df[df["group"] == "B"]["metric"]
 stats.ttest_ind(group_a, group_b)
 ```
 
 ### 时间序列
 ```python
-df['date'] = pd.to_datetime(df['date'])
-daily = df.set_index('date').resample('D').agg({'metric': 'sum'})
-daily['ma7'] = daily['metric'].rolling(7).mean()  # 7日移动平均
+df["date"] = pd.to_datetime(df["date"])
+daily = df.set_index("date").resample("D").agg({"metric": "sum"})
+daily["ma7"] = daily["metric"].rolling(7).mean()  # 7日移动平均
 ```
 
 ### 透视表
 ```python
-pd.pivot_table(df, values='metric', index='category', columns='month', aggfunc='sum')
+pd.pivot_table(df, values="metric", index="category", columns="month", aggfunc="sum")
 ```
 
 ## 输出格式

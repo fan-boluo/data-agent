@@ -32,9 +32,10 @@ class BaseReActAgent(Agent):
     """
     一个基础思考，行动，验证agent
     """
+
     def __init__(
-            self,
-            context: CommonContext | None = None,
+        self,
+        context: CommonContext | None = None,
     ):
         Agent.__init__(self)
         # agent_config 已由 resolve_agent_config() 类方法解析为类属性；
@@ -60,7 +61,7 @@ class BaseReActAgent(Agent):
         self._inbox: asyncio.Queue | None = None
         # 保留子类定义的 actions（类属性）；仅未设置时兜底为空链——
         # 无条件赋值会遮蔽类属性，导致 Action 链静默失效
-        #（supervisor 已工具化：actions 为空，决策走 tool_calls 分支）
+        # （supervisor 已工具化：actions 为空，决策走 tool_calls 分支）
         if not getattr(self, "actions", None):
             self.actions: list[Action] = []
         # 保留子类定义的 profile；仅未设置时兜底为空 PromptConfig
@@ -70,7 +71,6 @@ class BaseReActAgent(Agent):
         # 子智能体由 dispatch_agent 传 SubContext；缺省兜底空 SubContext（独立调试）
         self._context = context or SubContext(agent_name=self.agent_name)
         log.info(f"初始化agent: {self.agent_name} 完成")
-
 
     # -----类方法：配置解析与注册---------------------
 
@@ -107,7 +107,6 @@ class BaseReActAgent(Agent):
             cls=cls,
         )
         registry.register_spec(spec)
-
 
     async def _resolve_tool_catalog(self, app_id: str) -> list[dict]:
         """按 app_id 可用工具集 + config agents[].tools 白名单解析工具目录。
@@ -166,8 +165,8 @@ class BaseReActAgent(Agent):
         # 初始化chat_messages
         self._context.init_chat_messages(request.message)
 
-    async def _prepare_prompt_params(self,request:UserAIRequest) -> dict:
-        """ 在build prompt之前，子类各自准备 """
+    async def _prepare_prompt_params(self, request: UserAIRequest) -> dict:
+        """在build prompt之前，子类各自准备"""
         # skill 目录注入（P1-4）：profile.skill_prompt 声明 {{skill_prompt}} 占位的 agent
         # （如 leader）按 config agents[].skills allowlist 渲染；未声明占位的 agent 不受影响
         params: dict[str, Any] = {}
@@ -196,12 +195,14 @@ class BaseReActAgent(Agent):
 
     # ------------------------------------------------------------------ ReAct lifecycle
 
-    async def think(self, messages: list[dict[str, Any]],is_stream:bool,session_state:RuntimeSessionState) -> dict[Any, Any]:
+    async def think(
+        self, messages: list[dict[str, Any]], is_stream: bool, session_state: RuntimeSessionState
+    ) -> dict[Any, Any]:
         """思考：调用 LLM 推理，返回 {content, tool_calls}（子类可覆盖定制提示词/工具策略）。"""
         if not is_stream:
             llm_response = await resilient_invoke(
                 messages=messages,
-                chain = self.model_chain,
+                chain=self.model_chain,
                 label=self.agent_name,
                 tools=self.tools or None,
                 temperature=self.agent_config.temperature,
@@ -210,7 +211,10 @@ class BaseReActAgent(Agent):
 
         else:
             llm_response = await invoke_stream_with_revovery(
-                self.agent_config, self.tools, messages, session_state,
+                self.agent_config,
+                self.tools,
+                messages,
+                session_state,
                 agent_context=self._context,
             )
         # log.debug("{},llm_response:{}", self.agent_name, self._trim_response_for_log(llm_response))
@@ -228,8 +232,7 @@ class BaseReActAgent(Agent):
             trimmed["reasoning_content"] = f"{rc[:1500]}...(truncated, total {len(rc)} chars)"
         return trimmed
 
-    async def act(self, llm_response: dict[str, Any], session_state: RuntimeSessionState,
-                  **kwargs) -> ActOutput:
+    async def act(self, llm_response: dict[str, Any], session_state: RuntimeSessionState, **kwargs) -> ActOutput:
         """行动：遍历 self.actions 链式执行，上一环的 ActOutput 作为下一环的输入。
 
         - 链路首环输入由 think() 原始返回封装（ActOutput(success=True, output=llm_response)），
@@ -239,27 +242,32 @@ class BaseReActAgent(Agent):
         """
         if not self.actions:
             log.warning(f"Agent {self.agent_name} 未设置action，返回原始llm response")
-            return ActOutput(success=True, output=llm_response,message=f"Agent {self.agent_name} 未设置action，返回原始llm response")
+            return ActOutput(
+                success=True, output=llm_response, message=f"Agent {self.agent_name} 未设置action，返回原始llm response"
+            )
 
         last_result = ActOutput(success=True, output=llm_response)
         for action in self.actions:
             raise_if_stop_signal(session_state)
-            last_result = await action.act(
-                ai_message=last_result, session_state=session_state, **kwargs
+            last_result = await action.act(ai_message=last_result, session_state=session_state, **kwargs)
+            log.info(
+                "【{} ACT】:   action={} output={}", self.agent_name, type(action).__name__, last_result.model_dump()
             )
-            log.info("【{} ACT】:   action={} output={}", self.agent_name, type(action).__name__, last_result.model_dump())
             if not last_result.success:
-                log.warning("【{} ACT】: action={} 执行失败，中断动作链: {}",
-                            self.agent_name, type(action).__name__, last_result.message)
+                log.warning(
+                    "【{} ACT】: action={} 执行失败，中断动作链: {}",
+                    self.agent_name,
+                    type(action).__name__,
+                    last_result.message,
+                )
 
                 break
         return last_result
 
-    async def observation(self, msg: AgentMessage, act_output: ActOutput,llm_response:dict[Any, Any]) -> AgentMessage:
+    async def observation(self, msg: AgentMessage, act_output: ActOutput, llm_response: dict[Any, Any]) -> AgentMessage:
         pass
 
-
-    async def verify(self, observation:AgentMessage) -> tuple[bool, str]:
+    async def verify(self, observation: AgentMessage) -> tuple[bool, str]:
         """验证：observation 是否产出有效下一跳（子类可覆盖定制校验规则）。返回 (ok, reason)。"""
         if observation.success is not True:
             return False, f"{self.agent_name} 未产出成功的 observation（max_steps 耗尽或持续失败）"
@@ -267,9 +275,10 @@ class BaseReActAgent(Agent):
             return False, f"{self.agent_name} observation 未指定下一跳 recipient"
         return True, ""
 
-
     async def _execute_tool_calls(
-        self, tool_calls: list[dict[str, Any]], session_state: RuntimeSessionState,
+        self,
+        tool_calls: list[dict[str, Any]],
+        session_state: RuntimeSessionState,
     ) -> list[dict[str, Any]] | None:
         """执行 tool_calls 并返回 tool 消息列表（_success 记账字段已剔除）。
 
@@ -309,10 +318,12 @@ class BaseReActAgent(Agent):
             args = {}
         return {"id": str(tc.get("id") or ""), "name": name, "arguments": args}
 
-    async def run(self, agent_message:AgentMessage,
-                  session_state: RuntimeSessionState,
-                  is_stream:bool = False,
-                  ) -> AgentMessage:
+    async def run(
+        self,
+        agent_message: AgentMessage,
+        session_state: RuntimeSessionState,
+        is_stream: bool = False,
+    ) -> AgentMessage:
         """ReAct 方式执行：think → act 循环 → verify。
 
         核心流程仅保留消息收发、LLM 推理与工具执行，全部过程记录到日志；
@@ -330,27 +341,34 @@ class BaseReActAgent(Agent):
         }
         task_text = str(agent_message.task or "") if agent_message else ""
         async with start_span(
-            "agent", self.agent_name, attributes=attributes, input_data=task_text,
+            "agent",
+            self.agent_name,
+            attributes=attributes,
+            input_data=task_text,
         ) as span:
             observation = await self._run_impl(agent_message, session_state, is_stream, span)
             result_text = str(observation.result or "")
-            span.set_output({
-                "success": bool(observation.success),
-                "result_chars": len(result_text),
-            })
+            span.set_output(
+                {
+                    "success": bool(observation.success),
+                    "result_chars": len(result_text),
+                }
+            )
             if not observation.success:
                 span.set_status(ok=False, error=result_text or "agent 执行失败")
             return observation
 
-    async def _run_impl(self, agent_message:AgentMessage,
-                        session_state: RuntimeSessionState,
-                        is_stream:bool,
-                        span,
-                        ) -> AgentMessage:
+    async def _run_impl(
+        self,
+        agent_message: AgentMessage,
+        session_state: RuntimeSessionState,
+        is_stream: bool,
+        span,
+    ) -> AgentMessage:
         """run 主体（span 由 run 包裹后传入，循环步数经 span 上报）。"""
         # 1. 准备 tools / prompt 备料 / init_chat_message（system 由预算器每 step 渲染）
         await self._prepare_agent(session_state.request)
-        log.debug("+++++++++++++++++++【{}】 STATR +++++++++++++++++++ ",self.agent_name)
+        log.debug("+++++++++++++++++++【{}】 STATR +++++++++++++++++++ ", self.agent_name)
         log.debug("接收到消息:{}", agent_message.show())
         # 2.
         request_id = (agent_message.request_id if agent_message else "") or session_state.request_id
@@ -370,8 +388,10 @@ class BaseReActAgent(Agent):
         act_output: ActOutput | None = None
         # 下一跳消息：observation 成功时为改造后的入参消息；未成功时保持空信封（verify 兜底终答）
         observation: AgentMessage = AgentMessage(
-            sender=self.agent_name, recipient="",
-            request_id=request_id, session_id=session_state.session_id,
+            sender=self.agent_name,
+            recipient="",
+            request_id=request_id,
+            session_id=session_state.session_id,
         )
         while step < self.max_steps:
             raise_if_stop_signal(session_state)
@@ -406,7 +426,8 @@ class BaseReActAgent(Agent):
             # 观测已直埋韧性层——llm span/token/指标不经 hook）
             before_ctx = HookContext(
                 event=HookEvent.BEFORE_LLM_INVOKE,
-                session=session_state, turn=session_state.activate_turn,
+                session=session_state,
+                turn=session_state.activate_turn,
             )
             # before_ctx.data["messages"] = messages
             await hook_manager.dispatch(HookEvent.BEFORE_LLM_INVOKE, before_ctx)
@@ -416,10 +437,11 @@ class BaseReActAgent(Agent):
                 self._context.chat_messages.append({"role": "assistant", "content": blocked_text})
                 observation = self._reply(agent_message, "user", blocked_text)
                 break
-            response = await self.think(messages,is_stream,session_state)
+            response = await self.think(messages, is_stream, session_state)
             after_ctx = HookContext(
                 event=HookEvent.AFTER_LLM_INVOKE,
-                session=session_state, turn=session_state.activate_turn,
+                session=session_state,
+                turn=session_state.activate_turn,
             )
             after_ctx.data["response"] = response
             after_ctx.data["agent_name"] = self.agent_name
@@ -430,8 +452,14 @@ class BaseReActAgent(Agent):
             final_text = str(response.get("content") or "")
             # tool_calls 归一化为扁平结构（兼容非流式嵌套格式与流式扁平格式）
             tool_calls = [self._normalize_tool_call(tc) for tc in response.get("tool_calls") or []]
-            log.info("【{} Think】:  step {}/{} END | content_len={} tool_calls={}",
-                     self.agent_name, step, self.max_steps, len(final_text), len(tool_calls))
+            log.info(
+                "【{} Think】:  step {}/{} END | content_len={} tool_calls={}",
+                self.agent_name,
+                step,
+                self.max_steps,
+                len(final_text),
+                len(tool_calls),
+            )
             # assistant 消息回写本地对话
             assistant_message: dict[str, Any] = {"role": "assistant", "content": final_text}
             if tool_calls:
@@ -460,10 +488,12 @@ class BaseReActAgent(Agent):
 
             if not final_text.strip():
                 # 空回复兜底
-                self._context.chat_messages.append({
-                    "role": "user",
-                    "content": "回复为空，请基于任务描述与现有信息给出答复。",
-                })
+                self._context.chat_messages.append(
+                    {
+                        "role": "user",
+                        "content": "回复为空，请基于任务描述与现有信息给出答复。",
+                    }
+                )
                 continue
 
             raise_if_stop_signal(session_state)
@@ -471,14 +501,14 @@ class BaseReActAgent(Agent):
             act_output = ActOutput(success=True, output=response)
             if self.actions:
                 act_output = await self.act(response, session_state=session_state)
-            observation:AgentMessage = await self.observation(agent_message, act_output,response)
+            observation: AgentMessage = await self.observation(agent_message, act_output, response)
 
             if observation.success:
                 # observation 判定可结束：退出 ReAct 循环
                 log.info("【{} OBSERVATION】: 判定完成，退出循环", self.agent_name)
                 break
             # observation.success=False 表示需要继续 think
-            #（如 supervisor 的 Action 解析失败，或 observation 判定还需进一步处理）
+            # （如 supervisor 的 Action 解析失败，或 observation 判定还需进一步处理）
             log.info("【{} OBSERVATION】: 未完成，继续 think", self.agent_name)
 
         else:
@@ -522,7 +552,9 @@ class BaseReActAgent(Agent):
         """
         log.info(
             "agent 消息接收: {} <- {} | request_id={}",
-            self.agent_name, msg.sender, msg.request_id,
+            self.agent_name,
+            msg.sender,
+            msg.request_id,
         )
         reply = await self.run(msg, session_state)
         if reply:
@@ -538,10 +570,10 @@ class BaseReActAgent(Agent):
         return msg
 
     async def send(
-            self,
-            msg: AgentMessage,
-            session_state: RuntimeSessionState,
-            **kwargs,
+        self,
+        msg: AgentMessage,
+        session_state: RuntimeSessionState,
+        **kwargs,
     ) -> bool:
         """向指定 name 的 agent 发送消息并触发其 receive → run 链路。
 
@@ -559,6 +591,8 @@ class BaseReActAgent(Agent):
         await target_agent.receive(msg, session_state, **kwargs)
         log.info(
             "agent 消息发送: {} -> {} | request_id={}",
-            msg.sender, msg.recipient, msg.request_id,
+            msg.sender,
+            msg.recipient,
+            msg.request_id,
         )
         return True

@@ -12,19 +12,19 @@ agent_memory 表 DAO —— 记忆唯一真源（PostgreSQL + pgvector）。
   - 语义召回直接在这里用 pgvector 的 `<=>` 余弦距离完成，无需回表；
   - 关键词兜底通道走 pg_trgm（summary GIN 索引），替代 LIKE 全表扫。
 """
+
 from __future__ import annotations
 
 import json
 
+from codegenx.ai_service.memory.models import LAYER_HOT, LAYER_WARM, MemoryEntry
 from db.postgres.postgres_client import (
     memory_execute,
     memory_fetch,
-    memory_fetchrow,
     memory_fetchval,
     memory_transaction,
 )
 from shared import log
-from codegenx.ai_service.memory.models import MemoryEntry, LAYER_WARM, LAYER_HOT
 
 # 行选取列（from_row 的输入契约，所有 SELECT 复用；不含 embedding，避免大字段回传）
 _ROW_COLS = (
@@ -52,13 +52,15 @@ def vector_text(vec: list[float] | None) -> str:
 
 # ── hot 层读取（P0-5：读文件 → 查 SQL）────────────────────────────────────────
 
+
 async def load_hot(app_id: str, user_id: str) -> list[MemoryEntry]:
     """全部 active hot 记忆（每轮对话开始全量加载注入 system prompt）。"""
     rows = await memory_fetch(
         f"SELECT {_ROW_COLS} FROM agent.agent_memory "
         "WHERE app_id = $1 AND user_id = $2 AND memory_layer = 1 AND status = 1 "
         "AND (valid_to IS NULL OR valid_to > now())",
-        str(app_id), str(user_id),
+        str(app_id),
+        str(user_id),
     )
     return _rows_to_entries(rows)
 
@@ -68,12 +70,14 @@ async def count_hot_slots(app_id: str, user_id: str) -> int:
     val = await memory_fetchval(
         "SELECT COUNT(*) FROM agent.agent_memory "
         "WHERE app_id = $1 AND user_id = $2 AND memory_layer = 1 AND status = 1",
-        str(app_id), str(user_id),
+        str(app_id),
+        str(user_id),
     )
     return int(val or 0)
 
 
 # ── hot 层写入（P0-7：uk_slot 确定性 upsert，不同步调 LLM 判重）────────────────
+
 
 async def upsert_hot_slot(
     app_id: str,
@@ -99,7 +103,9 @@ async def upsert_hot_slot(
         # 运行期不静默截断（P0-13）：写入拒绝 + 转投 consolidate，等压缩后再写
         log.error(
             "hot 层达到条数硬上限({}/{}),拒绝写入并转投 consolidate: {}",
-            count, hot_max_entries, entry.summary[:60],
+            count,
+            hot_max_entries,
+            entry.summary[:60],
         )
         if consolidate_enqueuer is not None:
             try:
@@ -118,8 +124,12 @@ async def upsert_hot_slot(
             "SET status = 2, active_slot = NULL, superseded_by = $1 "
             "WHERE app_id = $2 AND user_id = $3 AND subject = $4 "
             "AND memory_type = $5 AND slot_key = $6 AND active_slot = 1",
-            entry.memory_id, str(app_id), str(user_id),
-            entry.subject, entry.memory_type, entry.slot_key,
+            entry.memory_id,
+            str(app_id),
+            str(user_id),
+            entry.subject,
+            entry.memory_type,
+            entry.slot_key,
         )
         new_id = await conn.fetchval(
             "INSERT INTO agent.agent_memory "
@@ -129,17 +139,31 @@ async def upsert_hot_slot(
             "VALUES ($1, $2, $3, 1, $4, $5, $6, 1, $7, $8::jsonb, $9, $10, $11, 1, "
             " $12, $13::jsonb, $14, $15) "
             "RETURNING id",
-            p["a"], p["u"], p["mid"], p["t"], p["subj"], p["slot"], p["sum"],
-            p["content"], p["tc"], p["src"], p["conf"],
-            p["sid"], p["msgs"], p["task"], p["sagent"],
+            p["a"],
+            p["u"],
+            p["mid"],
+            p["t"],
+            p["subj"],
+            p["slot"],
+            p["sum"],
+            p["content"],
+            p["tc"],
+            p["src"],
+            p["conf"],
+            p["sid"],
+            p["msgs"],
+            p["task"],
+            p["sagent"],
         )
     # P1-1 写时 DEL：hot 变更后下次读触发缓存重建
     from codegenx.ai_service.memory import hot_cache
+
     await hot_cache.invalidate(str(app_id), str(user_id))
     return int(new_id or 0)
 
 
 # ── warm 层写入（P0-7：append-only，不判重）────────────────────────────────────
+
 
 async def append_warm_embedded(app_id: str, user_id: str, entry: MemoryEntry) -> int:
     """管理端手工写入 warm：先算向量再落库，保证新记忆立即可被语义召回。
@@ -147,13 +171,12 @@ async def append_warm_embedded(app_id: str, user_id: str, entry: MemoryEntry) ->
     embedding 失败向上抛（管理端需要明确失败，而不是写入一条检索不到的记录）。
     """
     from codegenx.ai_service.llm.embedding import get_embedding_client
+
     vec = (await get_embedding_client().embed_texts([entry.inject_text()]))[0]
     return await append_warm(app_id, user_id, entry, embedding=vec)
 
 
-async def append_warm(
-    app_id: str, user_id: str, entry: MemoryEntry, embedding: list[float] | None = None
-) -> int:
+async def append_warm(app_id: str, user_id: str, entry: MemoryEntry, embedding: list[float] | None = None) -> int:
     """warm 追加写入：slot_key=memory_id，向量与行同语句落库。
 
     情景记忆不判重（设计 §4.5）：重复反馈是晋升 hot 的依据，幂等由
@@ -171,9 +194,21 @@ async def append_warm(
         "VALUES ($1, $2, $3, 2, $4, $5, $6, 1, $7, $8::jsonb, $9, $10, $11, 1, "
         " $12, $13::jsonb, $14, $15, $16::text::vector) "
         "RETURNING id",
-        p["a"], p["u"], p["mid"], p["t"], p["subj"], p["slot"], p["sum"],
-        p["content"], p["tc"], p["src"], p["conf"],
-        p["sid"], p["msgs"], p["task"], p["sagent"],
+        p["a"],
+        p["u"],
+        p["mid"],
+        p["t"],
+        p["subj"],
+        p["slot"],
+        p["sum"],
+        p["content"],
+        p["tc"],
+        p["src"],
+        p["conf"],
+        p["sid"],
+        p["msgs"],
+        p["task"],
+        p["sagent"],
         vector_text(embedding) or None,
     )
     return int(new_id or 0)
@@ -181,22 +216,26 @@ async def append_warm(
 
 def _insert_params(entry: MemoryEntry) -> dict:
     return {
-        "a": str(entry.app_id), "u": str(entry.user_id),
-        "mid": entry.memory_id, "t": entry.memory_type, "subj": entry.subject,
-        "slot": entry.slot_key, "sum": entry.inject_text()[:512],
-        "content": entry.content_json(), "tc": int(entry.token_cost),
-        "src": int(entry.source_type), "conf": float(entry.confidence),
+        "a": str(entry.app_id),
+        "u": str(entry.user_id),
+        "mid": entry.memory_id,
+        "t": entry.memory_type,
+        "subj": entry.subject,
+        "slot": entry.slot_key,
+        "sum": entry.inject_text()[:512],
+        "content": entry.content_json(),
+        "tc": int(entry.token_cost),
+        "src": int(entry.source_type),
+        "conf": float(entry.confidence),
         "sid": entry.session_id,
-        "msgs": (
-            json.dumps(entry.source_msg_ids, ensure_ascii=False)
-            if entry.source_msg_ids else None
-        ),
+        "msgs": (json.dumps(entry.source_msg_ids, ensure_ascii=False) if entry.source_msg_ids else None),
         "task": entry.task_id,
         "sagent": str(entry.source_agent or "") or None,
     }
 
 
 # ── 失效（单一入口，设计 §3.3 硬约束）──────────────────────────────────────────
+
 
 async def mark_inactive(
     app_id: str,
@@ -216,15 +255,21 @@ async def mark_inactive(
         "UPDATE agent.agent_memory "
         "SET status = $1, active_slot = NULL, superseded_by = $2 "
         "WHERE app_id = $3 AND user_id = $4 AND memory_id = ANY($5::text[]) AND status = 1",
-        int(status), superseded_by, str(app_id), str(user_id), list(memory_ids),
+        int(status),
+        superseded_by,
+        str(app_id),
+        str(user_id),
+        list(memory_ids),
     )
     # 可能涉及 hot 行（conflict_detect/人工撤销走这里），写时 DEL 缓存
     from codegenx.ai_service.memory import hot_cache
+
     await hot_cache.invalidate(str(app_id), str(user_id))
     return _affected(tag)
 
 
 # ── 检索（pgvector 语义 + pg_trgm 关键词，均在同表完成）────────────────────────
+
 
 async def search_by_vector(
     app_id: str,
@@ -247,7 +292,10 @@ async def search_by_vector(
         "WHERE app_id = $2 AND user_id = $3 AND memory_layer = 2 AND status = 1 "
         "AND embedding IS NOT NULL "
         "ORDER BY embedding <=> $1::text::vector LIMIT $4",
-        qv, str(app_id), str(user_id), int(limit),
+        qv,
+        str(app_id),
+        str(user_id),
+        int(limit),
     )
     out: list[tuple[MemoryEntry, float]] = []
     for r in rows:
@@ -275,7 +323,10 @@ async def search_summary_keyword(
         "WHERE app_id = $2 AND user_id = $3 AND memory_layer = 2 AND status = 1 "
         "AND summary % $1 "
         "ORDER BY score DESC LIMIT $4",
-        kw, str(app_id), str(user_id), int(limit),
+        kw,
+        str(app_id),
+        str(user_id),
+        int(limit),
     )
     return [(MemoryEntry.from_row(dict(r)), float(dict(r).get("score") or 0.0)) for r in rows]
 
@@ -288,7 +339,9 @@ async def get_active_by_ids(app_id: str, user_id: str, ids: list[int]) -> list[M
         f"SELECT {_ROW_COLS} FROM agent.agent_memory "
         "WHERE id = ANY($1::bigint[]) AND app_id = $2 AND user_id = $3 "
         "AND memory_layer = 2 AND status = 1",
-        [int(i) for i in ids], str(app_id), str(user_id),
+        [int(i) for i in ids],
+        str(app_id),
+        str(user_id),
     )
     return _rows_to_entries(rows)
 
@@ -304,7 +357,9 @@ async def batch_touch_hit(app_id: str, user_id: str, ids: list[int]) -> None:
         await memory_execute(
             "UPDATE agent.agent_memory SET hit_count = hit_count + 1, last_hit_at = now() "
             "WHERE id = ANY($1::bigint[]) AND app_id = $2 AND user_id = $3",
-            [int(i) for i in ids], str(app_id), str(user_id),
+            [int(i) for i in ids],
+            str(app_id),
+            str(user_id),
         )
     except Exception as exc:  # noqa: BLE001 — 命中登记失败不影响检索
         log.debug("batch_touch_hit 失败（非致命）:{}", exc)
@@ -333,7 +388,11 @@ async def apply_hit_flush(app_id: str, user_id: str, hits: dict[str, tuple[int, 
             "FROM (SELECT * FROM unnest($1::text[], $2::int[], $3::timestamptz[]) "
             "      AS t(memory_id, c, ts)) AS v "
             "WHERE m.app_id = $4 AND m.user_id = $5 AND m.memory_id = v.memory_id",
-            mids, counts, stamps, str(app_id), str(user_id),
+            mids,
+            counts,
+            stamps,
+            str(app_id),
+            str(user_id),
         )
         return _affected(tag)
     except Exception as exc:  # noqa: BLE001 — 刷回失败非致命，下轮重试
@@ -347,6 +406,7 @@ def _iso_to_dt(ts: str):
         return None
     try:
         from datetime import datetime
+
         return datetime.fromisoformat(ts)
     except ValueError:
         return None
@@ -361,6 +421,7 @@ def _affected(tag: str) -> int:
 
 
 # ── consolidate（每日整理：warm 精确重复合并）─────────────────────────────────
+
 
 async def merge_duplicate_warm(app_id: str, user_id: str) -> int:
     """同 summary 精确重复的 warm 记忆只保留最新（id 最大），旧的置 superseded。
@@ -377,12 +438,14 @@ async def merge_duplicate_warm(app_id: str, user_id: str) -> int:
         ") AS d "
         "WHERE m.summary = d.summary AND m.app_id = $1 AND m.user_id = $2 "
         "AND m.memory_layer = 2 AND m.status = 1 AND m.id < d.keep_id",
-        str(app_id), str(user_id),
+        str(app_id),
+        str(user_id),
     )
     return _affected(tag)
 
 
 # ── 衰减 / 归档（P0-11：hot 豁免，只作用于 warm）──────────────────────────────
+
 
 async def decay_warm_soft_delete(days: int, batch: int = 5000) -> int:
     """30 天未命中软删：status=4 + active_slot=NULL。
@@ -397,7 +460,8 @@ async def decay_warm_soft_delete(days: int, batch: int = 5000) -> int:
         "  AND COALESCE(last_hit_at, created_at) < now() - make_interval(days => $1) "
         "  ORDER BY id LIMIT $2"
         ")",
-        int(days), int(batch),
+        int(days),
+        int(batch),
     )
     return _affected(tag)
 
@@ -409,7 +473,8 @@ async def scan_archivable(days: int, limit: int = 2000) -> list[MemoryEntry]:
         "WHERE memory_layer = 2 AND status = 4 AND valid_to IS NULL "
         "AND updated_at < now() - make_interval(days => $1) "
         "ORDER BY id LIMIT $2",
-        int(days), int(limit),
+        int(days),
+        int(limit),
     )
     return _rows_to_entries(rows)
 
@@ -432,9 +497,8 @@ async def list_tenants() -> list[tuple[str, str]]:
 
 # ── 合规删除（P0-10，设计 §6.4）───────────────────────────────────────────────
 
-async def find_for_compliance_delete(
-    app_id: str, user_id: str, scope: str, target: str
-) -> list[tuple[int, str]]:
+
+async def find_for_compliance_delete(app_id: str, user_id: str, scope: str, target: str) -> list[tuple[int, str]]:
     """按范围定位待删除记忆，返回 [(id, memory_id), ...]。"""
     if scope == "all":
         where, extra = "", []
@@ -448,9 +512,10 @@ async def find_for_compliance_delete(
     else:
         raise ValueError(f"未知合规删除范围: {scope}")
     rows = await memory_fetch(
-        "SELECT id, memory_id FROM agent.agent_memory "
-        "WHERE app_id = $1 AND user_id = $2" + where,
-        str(app_id), str(user_id), *extra,
+        "SELECT id, memory_id FROM agent.agent_memory WHERE app_id = $1 AND user_id = $2" + where,
+        str(app_id),
+        str(user_id),
+        *extra,
     )
     return [(int(r[0]), str(r[1])) for r in rows]
 
@@ -461,9 +526,12 @@ async def compliance_hard_delete(app_id: str, user_id: str, ids: list[int]) -> i
         return 0
     tag = await memory_execute(
         "DELETE FROM agent.agent_memory WHERE id = ANY($1::bigint[]) AND app_id = $2 AND user_id = $3",
-        [int(i) for i in ids], str(app_id), str(user_id),
+        [int(i) for i in ids],
+        str(app_id),
+        str(user_id),
     )
     from codegenx.ai_service.memory import hot_cache
+
     await hot_cache.invalidate(str(app_id), str(user_id))
     return _affected(tag)
 
@@ -481,9 +549,13 @@ async def compliance_soft_delete_redact(app_id: str, user_id: str, ids: list[int
         "UPDATE agent.agent_memory "
         "SET status = 3, active_slot = NULL, summary = '[已删除]', content = $1::jsonb "
         "WHERE id = ANY($2::bigint[]) AND app_id = $3 AND user_id = $4",
-        redacted, [int(i) for i in ids], str(app_id), str(user_id),
+        redacted,
+        [int(i) for i in ids],
+        str(app_id),
+        str(user_id),
     )
     from codegenx.ai_service.memory import hot_cache
+
     await hot_cache.invalidate(str(app_id), str(user_id))
     return _affected(tag)
 
@@ -492,23 +564,25 @@ async def count_active(app_id: str, user_id: str) -> int:
     """删除校验用：该用户 active 记忆数（合规删除后应为 0，scope=all 时）。"""
     val = await memory_fetchval(
         "SELECT COUNT(*) FROM agent.agent_memory WHERE app_id = $1 AND user_id = $2 AND status = 1",
-        str(app_id), str(user_id),
+        str(app_id),
+        str(user_id),
     )
     return int(val or 0)
 
 
 # ── 管理/排查查询（P2-7 排查工具五件套 + P2-5 管理后台）────────────────────────
 
-async def get_by_memory_ids(
-    app_id: str, user_id: str, memory_ids: list[str]
-) -> list[MemoryEntry]:
+
+async def get_by_memory_ids(app_id: str, user_id: str, memory_ids: list[str]) -> list[MemoryEntry]:
     """按 memory_id 批量取完整行（uk 唯一；租户过滤防越权）。"""
     if not memory_ids:
         return []
     rows = await memory_fetch(
         f"SELECT {_ROW_COLS} FROM agent.agent_memory "
         "WHERE app_id = $1 AND user_id = $2 AND memory_id = ANY($3::text[])",
-        str(app_id), str(user_id), list(memory_ids),
+        str(app_id),
+        str(user_id),
+        list(memory_ids),
     )
     return _rows_to_entries(rows)
 
@@ -542,13 +616,15 @@ async def list_memories(
 
 # ── 向量重建（原 Qdrant 重建入口的等价实现）────────────────────────────────────
 
+
 async def count_warm_with_vector(app_id: str, user_id: str) -> int:
     """该租户 active warm 中已有向量的行数（重建后校验用）。"""
     val = await memory_fetchval(
         "SELECT COUNT(*) FROM agent.agent_memory "
         "WHERE app_id = $1 AND user_id = $2 AND memory_layer = 2 AND status = 1 "
         "AND embedding IS NOT NULL",
-        str(app_id), str(user_id),
+        str(app_id),
+        str(user_id),
     )
     return int(val or 0)
 
@@ -559,10 +635,12 @@ async def rebuild_warm_embeddings(app_id: str, user_id: str) -> tuple[int, int]:
     返回 (待重建行数, 已重建行数)。embedding 模型/维度变更后调用。
     """
     from codegenx.ai_service.llm.embedding import get_embedding_client
+
     rows = await memory_fetch(
         "SELECT id, summary, content FROM agent.agent_memory "
         "WHERE app_id = $1 AND user_id = $2 AND memory_layer = 2 AND status = 1",
-        str(app_id), str(user_id),
+        str(app_id),
+        str(user_id),
     )
     if not rows:
         return 0, 0
@@ -578,10 +656,11 @@ async def rebuild_warm_embeddings(app_id: str, user_id: str) -> tuple[int, int]:
     vectors = await get_embedding_client().embed_texts(texts)
     done = 0
     async with memory_transaction() as conn:
-        for r, vec in zip(rows, vectors):
+        for r, vec in zip(rows, vectors, strict=False):
             await conn.execute(
                 "UPDATE agent.agent_memory SET embedding = $1::text::vector WHERE id = $2",
-                vector_text(vec), int(r["id"]),
+                vector_text(vec),
+                int(r["id"]),
             )
             done += 1
     return len(rows), done

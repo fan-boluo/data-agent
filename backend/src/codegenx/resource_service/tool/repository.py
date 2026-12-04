@@ -3,6 +3,7 @@
 只做查询/写入，不判断业务规则（继承、可用性合并、降级策略都在 service 层）。
 返回的 ORM 实体在会话提交后仍被读取属性，依赖 session_scope 的 expire_on_commit=False。
 """
+
 from __future__ import annotations
 
 from sqlalchemy import delete, select
@@ -13,6 +14,7 @@ from db.postgres.tables import agent_params as m
 from shared.models.orm_utils import utcnow
 
 # ---------------------- 平台工具 ----------------------
+
 
 async def list_tools() -> list[m.Tool]:
     """平台工具全集（按主键排序，即后台维护顺序）。"""
@@ -25,9 +27,7 @@ async def get_tool(tool_code: str) -> m.Tool | None:
         return await session.get(m.Tool, tool_code)
 
 
-async def update_tool(
-    tool_code: str, is_platform_enabled: bool, remark: str | None, operator_id: str | None
-) -> bool:
+async def update_tool(tool_code: str, is_platform_enabled: bool, remark: str | None, operator_id: str | None) -> bool:
     """更新平台总开关 + 备注 + 最后操作人；工具不存在返回 False。"""
     async with session_scope() as session:
         tool = await session.get(m.Tool, tool_code)
@@ -44,13 +44,18 @@ async def list_platform_enabled_tool_codes() -> list[str]:
     """平台已开放的工具编码（供新建项目初始化授权）。"""
     async with session_scope() as session:
         return list(
-            (await session.execute(
-                select(m.Tool.tool_code).where(m.Tool.is_platform_enabled == True)  # noqa: E712
-            )).scalars().all()
+            (
+                await session.execute(
+                    select(m.Tool.tool_code).where(m.Tool.is_platform_enabled == True)  # noqa: E712
+                )
+            )
+            .scalars()
+            .all()
         )
 
 
 # ---------------------- 项目工具授权 ----------------------
+
 
 async def load_app_tool_grants(app_id: str) -> tuple[list[m.Tool], dict[str, m.AppTool]]:
     """平台工具全集 + 该 app 的授权记录索引，单事务读取。
@@ -59,9 +64,7 @@ async def load_app_tool_grants(app_id: str) -> tuple[list[m.Tool], dict[str, m.A
     """
     async with session_scope() as session:
         tools = list((await session.execute(select(m.Tool).order_by(m.Tool.id))).scalars().all())
-        app_tools = (await session.execute(
-            select(m.AppTool).where(m.AppTool.app_id == app_id)
-        )).scalars().all()
+        app_tools = (await session.execute(select(m.AppTool).where(m.AppTool.app_id == app_id))).scalars().all()
     return tools, {at.tool_code: at for at in app_tools}
 
 
@@ -75,22 +78,26 @@ async def upsert_app_tool(
 ) -> None:
     """INSERT ... ON CONFLICT (app_id, tool_code) DO UPDATE。"""
     async with session_scope() as session:
-        stmt = insert(m.AppTool).values(
-            app_id=app_id,
-            tool_code=tool_code,
-            is_enabled=is_enabled,
-            override_config=override_config or {},
-            remark=remark,
-            operator_id=operator_id,
-        ).on_conflict_do_update(
-            index_elements=["app_id", "tool_code"],
-            set_={
-                "is_enabled": is_enabled,
-                "override_config": override_config or {},
-                "remark": remark,
-                "operator_id": operator_id,
-                "updated_at": utcnow(),
-            },
+        stmt = (
+            insert(m.AppTool)
+            .values(
+                app_id=app_id,
+                tool_code=tool_code,
+                is_enabled=is_enabled,
+                override_config=override_config or {},
+                remark=remark,
+                operator_id=operator_id,
+            )
+            .on_conflict_do_update(
+                index_elements=["app_id", "tool_code"],
+                set_={
+                    "is_enabled": is_enabled,
+                    "override_config": override_config or {},
+                    "remark": remark,
+                    "operator_id": operator_id,
+                    "updated_at": utcnow(),
+                },
+            )
         )
         await session.execute(stmt)
 

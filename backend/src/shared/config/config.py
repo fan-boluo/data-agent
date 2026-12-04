@@ -1,4 +1,3 @@
-
 """Application settings."""
 
 from __future__ import annotations
@@ -22,12 +21,11 @@ pydantic_settings
 """
 
 
-
 class Settings(BaseSettings):
     # ignore：忽略多余环境变量，不报错
     model_config = SettingsConfigDict(extra="ignore", case_sensitive=False)
 
-    env:str = "dev"
+    env: str = "dev"
     app_name: str = "ai-gateway"
     app_env: str = Field(default="local")
     app_host: str = "localhost"
@@ -35,7 +33,7 @@ class Settings(BaseSettings):
     app_base_path: str = "/api"
 
     # 应用 PostgreSQL：语义层元数据真源（semantic schema）+ pgvector
-    public_db_dialect:str = "postgres"
+    public_db_dialect: str = "postgres"
     postgres_host: str = "127.0.0.1"
     postgres_port: int = 5432
     # 只读账号
@@ -76,7 +74,6 @@ class Settings(BaseSettings):
     # 容器内 python 可执行文件（默认 PATH 中的 python）
     docker_python_bin: str = "python"
 
-
     redis_host: str = "127.0.0.1"
     redis_port: int = 6379
     redis_db: int = 1
@@ -101,9 +98,11 @@ class Settings(BaseSettings):
     # Fallback: if the key file is not found, try reading the key directly from these env vars.
     jwt_private_key: str = ""
     jwt_public_key: str = ""
+
     @property
     def mysql_dsn(self) -> str:
         from urllib.parse import quote_plus
+
         return (
             "mysql+aiomysql://"
             f"{self.mysql_user}:{quote_plus(self.mysql_password)}"
@@ -120,5 +119,6 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
 
 settings = get_settings()

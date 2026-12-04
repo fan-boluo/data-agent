@@ -6,14 +6,14 @@
   - 可更新列走白名单拼 SET，标识符不来自请求；
   - 就绪等级对应 docs/问答设计.md 附录 A.3（L0-L2 可自动判定）。
 """
+
 from __future__ import annotations
 
 import json
 from typing import Any
 
-from db.postgres.postgres_client import fetch, fetchrow
-
 from codegenx.ai_service.semantic.store import pg_store
+from db.postgres.postgres_client import fetch, fetchrow
 
 SCHEMA = "semantic"
 
@@ -137,8 +137,7 @@ async def list_datasource_overview() -> list[dict]:
 
 async def get_datasource(datasource_id: int) -> dict | None:
     row = await fetchrow(
-        f"SELECT id, name, dialect, dsn_secret_ref, description, enabled "
-        f"FROM {SCHEMA}.meta_datasource WHERE id = $1",
+        f"SELECT id, name, dialect, dsn_secret_ref, description, enabled FROM {SCHEMA}.meta_datasource WHERE id = $1",
         datasource_id,
     )
     return dict(row) if row else None
@@ -165,10 +164,17 @@ ORDER BY (t.status = 'verified') DESC, s.name, t.name
 
 
 async def list_tables(
-    datasource_id: int, keyword: str = "", schema: str = "", status: str = "",
+    datasource_id: int,
+    keyword: str = "",
+    schema: str = "",
+    status: str = "",
 ) -> list[dict]:
     rows = await fetch(
-        _TABLES_SQL, datasource_id, keyword.strip(), schema.strip(), status.strip(),
+        _TABLES_SQL,
+        datasource_id,
+        keyword.strip(),
+        schema.strip(),
+        status.strip(),
     )
     return [dict(r) for r in rows]
 
@@ -252,8 +258,7 @@ async def update_table(table_id: int, fields: dict) -> None:
     sets, params = _build_update(fields, _TABLE_FIELDS, set())
     params.append(table_id)
     row = await fetchrow(
-        f"UPDATE {SCHEMA}.meta_table SET {sets}, updated_at = now() "
-        f"WHERE id = ${len(params)} RETURNING id",
+        f"UPDATE {SCHEMA}.meta_table SET {sets}, updated_at = now() WHERE id = ${len(params)} RETURNING id",
         *params,
     )
     if not row:
@@ -299,7 +304,8 @@ async def create_metric(datasource_id: int, fields: dict) -> dict:
     name = fields.get("name") or ""
     exists = await fetchrow(
         f"SELECT id FROM {SCHEMA}.meta_metric WHERE datasource_id = $1 AND name = $2",
-        datasource_id, name,
+        datasource_id,
+        name,
     )
     if exists:
         raise LookupError(f"指标 '{name}' 已存在")
@@ -332,16 +338,18 @@ async def get_metric(metric_id: int) -> dict:
 
 async def update_metric(metric_id: int, fields: dict) -> dict:
     current = await fetchrow(
-        f"SELECT datasource_id, name FROM {SCHEMA}.meta_metric WHERE id = $1", metric_id,
+        f"SELECT datasource_id, name FROM {SCHEMA}.meta_metric WHERE id = $1",
+        metric_id,
     )
     if not current:
         raise LookupError("指标不存在")
     new_name = fields.get("name")
     if new_name and new_name != current["name"]:
         conflict = await fetchrow(
-            f"SELECT id FROM {SCHEMA}.meta_metric "
-            f"WHERE datasource_id = $1 AND name = $2 AND id <> $3",
-            current["datasource_id"], new_name, metric_id,
+            f"SELECT id FROM {SCHEMA}.meta_metric WHERE datasource_id = $1 AND name = $2 AND id <> $3",
+            current["datasource_id"],
+            new_name,
+            metric_id,
         )
         if conflict:
             raise LookupError(f"指标 '{new_name}' 已存在")
@@ -382,9 +390,9 @@ async def list_relations(datasource_id: int) -> list[dict]:
 
 async def set_relation_verified(relation_id: int, verified: bool) -> None:
     row = await fetchrow(
-        f"UPDATE {SCHEMA}.meta_relation SET verified = $2, updated_at = now() "
-        f"WHERE id = $1 RETURNING id",
-        relation_id, bool(verified),
+        f"UPDATE {SCHEMA}.meta_relation SET verified = $2, updated_at = now() WHERE id = $1 RETURNING id",
+        relation_id,
+        bool(verified),
     )
     if not row:
         raise LookupError("关系边不存在")

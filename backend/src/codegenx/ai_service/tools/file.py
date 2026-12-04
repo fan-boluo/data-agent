@@ -5,10 +5,10 @@ import base64
 import difflib
 import fnmatch
 import os
-import re
 import shutil
 from pathlib import Path
 from typing import Any, Literal
+
 import aiofiles
 from pydantic import BaseModel, Field
 
@@ -16,27 +16,30 @@ from codegenx.ai_service.tools.base import BaseTool, ToolResult, ToolSession
 from codegenx.ai_service.tools.truncate_utils import (
     DEFAULT_MAX_BYTES,
     DEFAULT_MAX_LINES,
-    TruncationResult,
     format_size,
     truncate_head,
 )
 from shared import log
 from shared.constants import get_code_dir
 
+
 class TextContent(BaseModel):
     """Text content block"""
+
     type: Literal["text"] = "text"
     text: str
 
 
 class ImageContent(BaseModel):
     """Image content block"""
+
     type: Literal["image"] = "image"
     data: str  # Base64 or URL
     mime_type: str | None = Field(default=None, alias="mimeType")
 
 
 # ── fuzzy matching helpers (from pi-tools edit_diff) ──
+
 
 def _normalize_for_fuzzy(text: str) -> str:
     """Normalize text for fuzzy matching: trailing whitespace, smart quotes, unicode dashes/spaces."""
@@ -85,6 +88,8 @@ def _generate_diff(old_content: str, new_content: str) -> str:
     new_lines = new_content.splitlines(keepends=True)
     diff = list(difflib.unified_diff(old_lines, new_lines, fromfile="original", tofile="modified", n=3))
     return "".join(diff)
+
+
 def resolve_read_path(path: str, app_id: str | int = "main", user_id: str | int = ""):
     expanded = Path(path).expanduser()
     if not expanded.is_absolute():
@@ -100,9 +105,7 @@ def check_path(path: Path):
 
     if not path.is_file():
         if path.is_dir():
-            raise IsADirectoryError(
-                f"这是一个目录，不是文件: {path}。请使用 list_directory 工具浏览目录内容。"
-            )
+            raise IsADirectoryError(f"这是一个目录，不是文件: {path}。请使用 list_directory 工具浏览目录内容。")
         raise ValueError(f"Not a regular file: {path}")
 
     if not os.access(path, os.R_OK):
@@ -113,20 +116,19 @@ def detect_image_mime_type(path: Path):
     suffix = path.suffix.lower()
 
     mime_types = {
-        '.jpg': 'image/jpeg',
-        '.jpeg': 'image/jpeg',
-        '.png': 'image/png',
-        '.gif': 'image/gif',
-        '.webp': 'image/webp',
-        '.bmp': 'image/bmp',
-        '.svg': 'image/svg+xml',
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".png": "image/png",
+        ".gif": "image/gif",
+        ".webp": "image/webp",
+        ".bmp": "image/bmp",
+        ".svg": "image/svg+xml",
     }
 
     return mime_types.get(suffix)
 
 
 class ReadFileTool(BaseTool):
-
     @property
     def name(self) -> str:
         return "read_file"
@@ -159,34 +161,31 @@ class ReadFileTool(BaseTool):
     @property
     def parameters(self) -> dict[str, Any]:
         return {
-        "type": "object",
-        "properties": {
-            "path": {
-                "type": "string",
-                "description": "File path to read"
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "File path to read"},
+                "offset": {
+                    "type": "integer",
+                    "description": "Starting line number (1-indexed). Use to skip ahead in large files or continue from a previous partial read.",
+                },
+                "limit": {
+                    "type": "integer",
+                    "description": "Max lines to read. Always set this on files larger than 100 lines — prevents wasted tokens on truncation. Start small (50-100) and expand if needed.",
+                },
             },
-            "offset": {
-                "type": "integer",
-                "description": "Starting line number (1-indexed). Use to skip ahead in large files or continue from a previous partial read."
-            },
-            "limit": {
-                "type": "integer",
-                "description": "Max lines to read. Always set this on files larger than 100 lines — prevents wasted tokens on truncation. Start small (50-100) and expand if needed."
-            },
-        },
-        "required": ["path"]
-    }
+            "required": ["path"],
+        }
 
     async def read_file(self, path: str) -> bytes:
         """Read file contents"""
-        async with aiofiles.open(path, 'rb') as f:
+        async with aiofiles.open(path, "rb") as f:
             return await f.read()
 
     async def execute(
-            self,
-            params: dict,
-            signal: asyncio.Event | None = None,
-            # on_update: Callable[[AgentToolResult[TDetails]], None] | None = None,
+        self,
+        params: dict,
+        signal: asyncio.Event | None = None,
+        # on_update: Callable[[AgentToolResult[TDetails]], None] | None = None,
     ) -> ToolResult:
         try:
             return await self._do_execute(params, signal)
@@ -194,12 +193,12 @@ class ReadFileTool(BaseTool):
             raise
         except Exception as exc:
             log.warning("read_file 执行异常: {}", exc)
-            return ToolResult(success=False, message=f"读取文件失败: {exc}",render=f"{self.name} 执行失败")
+            return ToolResult(success=False, message=f"读取文件失败: {exc}", render=f"{self.name} 执行失败")
 
     async def _do_execute(
-            self,
-            params: dict,
-            signal: asyncio.Event | None = None,
+        self,
+        params: dict,
+        signal: asyncio.Event | None = None,
     ) -> ToolResult:
         path = params.get("path", "")
         if not path:
@@ -228,7 +227,7 @@ class ReadFileTool(BaseTool):
         if mime_type:
             # Read as image (binary)
             buffer = await self.read_file(str(absolute_path))
-            base64_data = base64.b64encode(buffer).decode('utf-8')
+            base64_data = base64.b64encode(buffer).decode("utf-8")
 
             # Check if aborted after reading
             if signal and signal.is_set():
@@ -240,16 +239,15 @@ class ReadFileTool(BaseTool):
 
             return ToolResult(
                 success=True,
-                data=
-                    TextContent(text=text_note).model_dump() +
-                    ImageContent(data=base64_data, mime_type=mime_type).model_dump(),
-                render = f"{self.name}, 执行结果：成功，path:{absolute_path.name}limit:{limit},offset:{offset}"
+                data=TextContent(text=text_note).model_dump()
+                + ImageContent(data=base64_data, mime_type=mime_type).model_dump(),
+                render=f"{self.name}, 执行结果：成功，path:{absolute_path.name}limit:{limit},offset:{offset}",
             )
         else:
             # Read as text file
             buffer = await self.read_file(str(absolute_path))
-            text_content = buffer.decode('utf-8')
-            all_lines = text_content.split('\n')
+            text_content = buffer.decode("utf-8")
+            all_lines = text_content.split("\n")
             total_file_lines = len(all_lines)
 
             # Check if aborted after reading
@@ -262,19 +260,16 @@ class ReadFileTool(BaseTool):
 
             # Check if offset is out of bounds
             if start_line >= total_file_lines:
-                raise ValueError(
-                    f"Offset {offset} is beyond end of file "
-                    f"({total_file_lines} lines total)"
-                )
+                raise ValueError(f"Offset {offset} is beyond end of file ({total_file_lines} lines total)")
 
             # Apply limit if specified
             user_limited_lines: int | None = None
             if limit is not None:
                 end_line = min(start_line + limit, total_file_lines)
-                selected_content = '\n'.join(all_lines[start_line:end_line])
+                selected_content = "\n".join(all_lines[start_line:end_line])
                 user_limited_lines = end_line - start_line
             else:
-                selected_content = '\n'.join(all_lines[start_line:])
+                selected_content = "\n".join(all_lines[start_line:])
 
             # Apply truncation (respects both line and byte limits)
             truncation = truncate_head(selected_content, max_lines=DEFAULT_MAX_LINES, max_bytes=DEFAULT_MAX_BYTES)
@@ -284,9 +279,7 @@ class ReadFileTool(BaseTool):
 
             if truncation.first_line_exceeds_limit:
                 # 首行超出，告诉llm部分读取
-                first_line_size = format_size(
-                    len(all_lines[start_line].encode('utf-8'))
-                )
+                first_line_size = format_size(len(all_lines[start_line].encode("utf-8")))
                 output_text = (
                     f"[Line {start_line_display} is {first_line_size}, exceeds "
                     f"{format_size(DEFAULT_MAX_BYTES)} limit. Use bash: "
@@ -320,10 +313,7 @@ class ReadFileTool(BaseTool):
                 next_offset = start_line + user_limited_lines + 1
 
                 output_text = truncation.content
-                output_text += (
-                    f"\n\n[{remaining} more lines in file. "
-                    f"Use offset={next_offset} to continue.]"
-                )
+                output_text += f"\n\n[{remaining} more lines in file. Use offset={next_offset} to continue.]"
             else:
                 # No truncation, no user limit exceeded
                 output_text = truncation.content
@@ -331,7 +321,7 @@ class ReadFileTool(BaseTool):
             return ToolResult(
                 success=True,
                 data=output_text + ("\n 以下是执行的details:" + str(details) if details else ""),
-                render = f"{self.name}, 执行结果：成功，path:{absolute_path.name},limit:{limit},offset:{offset}"
+                render=f"{self.name}, 执行结果：成功，path:{absolute_path.name},limit:{limit},offset:{offset}",
             )
 
 
@@ -365,22 +355,17 @@ class WriteFileTool(BaseTool):
         return {
             "type": "object",
             "properties": {
-                "path": {
-                    "type": "string",
-                    "description": "File path to write to"
-                },
-                "content": {
-                    "type": "string",
-                    "description": "Content to write to the file"
-                },
+                "path": {"type": "string", "description": "File path to write to"},
+                "content": {"type": "string", "description": "Content to write to the file"},
             },
-            "required": ["path", "content"]
+            "required": ["path", "content"],
         }
+
     async def execute(
-            self,
-            params: dict,
-            signal: asyncio.Event | None = None,
-            # on_update: Callable[[AgentToolResult[TDetails]], None] | None = None,
+        self,
+        params: dict,
+        signal: asyncio.Event | None = None,
+        # on_update: Callable[[AgentToolResult[TDetails]], None] | None = None,
     ) -> ToolResult:
         try:
             return await self._do_execute(params, signal)
@@ -388,12 +373,12 @@ class WriteFileTool(BaseTool):
             raise
         except Exception as exc:
             log.warning("write_file 执行异常: {}", exc)
-            return ToolResult(success=False, message=f"写入文件失败: {exc}",render=f"{self.name} 执行失败")
+            return ToolResult(success=False, message=f"写入文件失败: {exc}", render=f"{self.name} 执行失败")
 
     async def _do_execute(
-            self,
-            params: dict,
-            signal: asyncio.Event | None = None,
+        self,
+        params: dict,
+        signal: asyncio.Event | None = None,
     ) -> ToolResult:
         path = params.get("path", "")
         content = params.get("content", "")
@@ -422,7 +407,7 @@ class WriteFileTool(BaseTool):
             raise asyncio.CancelledError("Operation aborted")
 
         # Write the file
-        async with aiofiles.open(absolute_path, 'w', encoding='utf-8') as f:
+        async with aiofiles.open(absolute_path, "w", encoding="utf-8") as f:
             await f.write(content)
 
         # Check if aborted after writing
@@ -432,8 +417,9 @@ class WriteFileTool(BaseTool):
         return ToolResult(
             success=True,
             data=f"Successfully wrote {len(content)} bytes to {path}",
-            render=f"{self.name} 写入成功 {absolute_path.name} {len(content)} bytes"
+            render=f"{self.name} 写入成功 {absolute_path.name} {len(content)} bytes",
         )
+
 
 class EditFileTool(BaseTool):
     @property
@@ -452,7 +438,7 @@ class EditFileTool(BaseTool):
             "- Modifying existing code — ALWAYS prefer edit_file over write_file when the file already exists\n"
             "- Renaming variables, functions, or classes across a file (use replace_all: true)\n"
             "- Fixing bugs, adjusting logic, updating parameters — any targeted change to existing code\n"
-            "- Appending to the end of a file — use position: \"end\" (old_text can be empty)\n"
+            '- Appending to the end of a file — use position: "end" (old_text can be empty)\n'
             "- write_file should ONLY be used for creating brand-new files or complete rewrites\n\n"
             "## How to construct old_text\n"
             "- Copy the exact text from the file — preserve tabs, spaces, indentation exactly\n"
@@ -461,10 +447,10 @@ class EditFileTool(BaseTool):
             "- If the match fails, read the file again with offset/limit around the target area and verify whitespace\n\n"
             "## Parameters\n"
             "- file_path: absolute path to the file\n"
-            "- old_text: exact string to find. When position is \"end\", this is ignored (pass empty string)\n"
-            "- new_text: replacement text, or the content to append when position is \"end\"\n"
+            '- old_text: exact string to find. When position is "end", this is ignored (pass empty string)\n'
+            '- new_text: replacement text, or the content to append when position is "end"\n'
             "- replace_all: set to true to replace ALL occurrences (default: replace only the first match)\n"
-            "- position: \"replace\" (default) for find-and-replace, \"end\" to append new_text to the end of the file"
+            '- position: "replace" (default) for find-and-replace, "end" to append new_text to the end of the file'
         )
 
     @property
@@ -472,35 +458,26 @@ class EditFileTool(BaseTool):
         return {
             "type": "object",
             "properties": {
-                "path": {
-                    "type": "string",
-                    "description": "File path to edit"
-                },
-                "old_text": {
-                    "type": "string",
-                    "description": "Exact text to find and replace"
-                },
-                "new_text": {
-                    "type": "string",
-                    "description": "New text to insert"
-                },
+                "path": {"type": "string", "description": "File path to edit"},
+                "old_text": {"type": "string", "description": "Exact text to find and replace"},
+                "new_text": {"type": "string", "description": "New text to insert"},
                 "replace_all": {
                     "type": "boolean",
-                    "description": "Replace all occurrences (default: false, only replaces first match)"
+                    "description": "Replace all occurrences (default: false, only replaces first match)",
                 },
                 "position": {
                     "type": "string",
                     "enum": ["replace", "end"],
-                    "description": "Operation mode: \"replace\" (default) for find-and-replace, \"end\" to append new_text to end of file"
+                    "description": 'Operation mode: "replace" (default) for find-and-replace, "end" to append new_text to end of file',
                 },
             },
-            "required": ["path", "old_text", "new_text"]
+            "required": ["path", "old_text", "new_text"],
         }
-    
+
     async def execute(
-            self,
-            params: dict,
-            signal: asyncio.Event | None = None,
+        self,
+        params: dict,
+        signal: asyncio.Event | None = None,
     ) -> ToolResult:
         try:
             return await self._do_execute(params, signal)
@@ -508,12 +485,12 @@ class EditFileTool(BaseTool):
             raise
         except Exception as exc:
             log.warning("edit_file 执行异常: {}", exc)
-            return ToolResult(success=False, message=f"编辑文件失败: {exc}",render=f"{self.name} 执行失败")
+            return ToolResult(success=False, message=f"编辑文件失败: {exc}", render=f"{self.name} 执行失败")
 
     async def _do_execute(
-            self,
-            params: dict,
-            signal: asyncio.Event | None = None,
+        self,
+        params: dict,
+        signal: asyncio.Event | None = None,
     ) -> ToolResult:
         path = params["path"]
         old_text = params["old_text"]
@@ -527,7 +504,7 @@ class EditFileTool(BaseTool):
         if signal and signal.is_set():
             raise asyncio.CancelledError("Operation aborted")
 
-        async with aiofiles.open(absolute_path, 'r', encoding='utf-8') as f:
+        async with aiofiles.open(absolute_path, encoding="utf-8") as f:
             raw_content = await f.read()
 
         if signal and signal.is_set():
@@ -552,10 +529,10 @@ class EditFileTool(BaseTool):
                 fuzzy_old = _normalize_for_fuzzy(normalized_old)
                 idx = fuzzy_content.find(fuzzy_old)
                 if idx < 0:
-                    snippet = old_text[:80].replace('\n', '\\n')
+                    snippet = old_text[:80].replace("\n", "\\n")
                     message = (
                         f"Edit failed: old_text not found in {path}. "
-                        f"Searched for ({len(old_text)} chars): \"{snippet}...\" "
+                        f'Searched for ({len(old_text)} chars): "{snippet}..." '
                         f"Common causes: whitespace mismatch (tabs vs spaces), "
                         f"line ending differences, or the text was already modified. "
                         f"Re-read the file around the target area with offset/limit and copy the exact text."
@@ -577,17 +554,12 @@ class EditFileTool(BaseTool):
                     )
                     return ToolResult(success=False, message=message)
                 new_content = (
-                    normalized_content[:idx]
-                    + normalized_new
-                    + normalized_content[idx + len(normalized_old):]
+                    normalized_content[:idx] + normalized_new + normalized_content[idx + len(normalized_old) :]
                 )
 
             if normalized_content == new_content:
-                message = (
-                    f"No changes made to {path}. "
-                    f"The replacement produced identical content."
-                )
-                return ToolResult(success=False, message=message,render = f"{self.name} 执行失败")
+                message = f"No changes made to {path}. The replacement produced identical content."
+                return ToolResult(success=False, message=message, render=f"{self.name} 执行失败")
 
             # Restore BOM and original line endings
             new_content = bom + _restore_line_endings(new_content, original_ending)
@@ -595,14 +567,14 @@ class EditFileTool(BaseTool):
         if signal and signal.is_set():
             raise asyncio.CancelledError("Operation aborted")
 
-        async with aiofiles.open(absolute_path, 'w', encoding='utf-8') as f:
+        async with aiofiles.open(absolute_path, "w", encoding="utf-8") as f:
             await f.write(new_content)
 
         diff = _generate_diff(raw_content, new_content)
         return ToolResult(
             success=True,
             data=f"Successfully edited {path}.\n\nDiff:\n{diff}" if diff.strip() else f"Successfully edited {path}.",
-            render=f"{self.name} 修改完成 {absolute_path.name}  "
+            render=f"{self.name} 修改完成 {absolute_path.name}  ",
         )
 
 
@@ -639,24 +611,24 @@ class ListDirectoryTool(BaseTool):
             "properties": {
                 "path": {
                     "type": "string",
-                    "description": "Directory path to list. Can be relative to project root or absolute."
+                    "description": "Directory path to list. Can be relative to project root or absolute.",
                 },
                 "depth": {
                     "type": "integer",
-                    "description": "Recursion depth (default 1 = current dir only). Set to 2+ to explore subdirectories."
+                    "description": "Recursion depth (default 1 = current dir only). Set to 2+ to explore subdirectories.",
                 },
                 "glob": {
                     "type": "string",
-                    "description": "Filter entries by shell wildcard pattern (e.g. '*.py', 'test_*.py'). Not regex."
+                    "description": "Filter entries by shell wildcard pattern (e.g. '*.py', 'test_*.py'). Not regex.",
                 },
             },
-            "required": ["path"]
+            "required": ["path"],
         }
 
     async def execute(
-            self,
-            params: dict,
-            signal: asyncio.Event | None = None,
+        self,
+        params: dict,
+        signal: asyncio.Event | None = None,
     ) -> ToolResult:
         try:
             return await self._do_execute(params, signal)
@@ -664,12 +636,12 @@ class ListDirectoryTool(BaseTool):
             raise
         except Exception as exc:
             log.warning("list_directory 执行异常: {}", exc)
-            return ToolResult(success=False, message=f"列出目录失败: {exc}",render=f"{self.name} 执行失败")
+            return ToolResult(success=False, message=f"列出目录失败: {exc}", render=f"{self.name} 执行失败")
 
     async def _do_execute(
-            self,
-            params: dict,
-            signal: asyncio.Event | None = None,
+        self,
+        params: dict,
+        signal: asyncio.Event | None = None,
     ) -> ToolResult:
         path = params["path"]
         depth = params.get("depth", 1)
@@ -683,15 +655,13 @@ class ListDirectoryTool(BaseTool):
 
         if not absolute_path.exists():
             return ToolResult(
-                success=False,
-                message=f"目录不存在: {path}",
-                render=f"{self.name} 路径解析失败：{path.split("/")[-1]}"
+                success=False, message=f"目录不存在: {path}", render=f"{self.name} 路径解析失败：{path.split('/')[-1]}"
             )
         if not absolute_path.is_dir():
             return ToolResult(
                 success=False,
                 message=f"不是目录: {path}。请使用 read_file 工具读取文件内容。",
-                render=f"{self.name} 路径解析失败：{path.split("/")[-1]}"
+                render=f"{self.name} 路径解析失败：{path.split('/')[-1]}",
             )
 
         entries: list[str] = []
@@ -704,10 +674,7 @@ class ListDirectoryTool(BaseTool):
                 return
 
             try:
-                children = sorted(
-                    current.iterdir(),
-                    key=lambda x: (x.is_file(), x.name.lower())
-                )
+                children = sorted(current.iterdir(), key=lambda x: (x.is_file(), x.name.lower()))
             except PermissionError:
                 entries.append(f"{prefix}[DENIED] (permission error)")
                 return
@@ -746,7 +713,7 @@ class ListDirectoryTool(BaseTool):
                 success=True,
                 data=f"目录为空: {absolute_path}",
                 # BUG-3 修复：原文案复制粘贴错误，把「目录为空」渲染成了「路径解析失败」
-                render=f"{self.name} 目录为空：{absolute_path}"
+                render=f"{self.name} 目录为空：{absolute_path}",
             )
 
         header = f"Contents of {absolute_path} ({dir_count} dirs, {file_count} files)"
@@ -755,7 +722,7 @@ class ListDirectoryTool(BaseTool):
         if depth > 1:
             header += f" [depth: {depth}]"
         output = header + ":\n" + "\n".join(entries)
-        return ToolResult(success=True, data=output,render=f"{self.name} 执行成功 {header}")
+        return ToolResult(success=True, data=output, render=f"{self.name} 执行成功 {header}")
 
 
 class DeleteFileTool(BaseTool):
@@ -790,20 +757,20 @@ class DeleteFileTool(BaseTool):
             "properties": {
                 "path": {
                     "type": "string",
-                    "description": "Path to the file or directory to delete. Must be within the workspace."
+                    "description": "Path to the file or directory to delete. Must be within the workspace.",
                 },
                 "recursive": {
                     "type": "boolean",
-                    "description": "Required to be true when deleting a non-empty directory. Acts as a safety confirmation."
+                    "description": "Required to be true when deleting a non-empty directory. Acts as a safety confirmation.",
                 },
             },
-            "required": ["path"]
+            "required": ["path"],
         }
 
     async def execute(
-            self,
-            params: dict,
-            signal: asyncio.Event | None = None,
+        self,
+        params: dict,
+        signal: asyncio.Event | None = None,
     ) -> ToolResult:
         try:
             return await self._do_execute(params, signal)
@@ -811,12 +778,12 @@ class DeleteFileTool(BaseTool):
             raise
         except Exception as exc:
             log.warning("delete_file 执行异常: {}", exc)
-            return ToolResult(success=False, message=f"删除文件失败: {exc}",render=f"{self.name} 删除失败")
+            return ToolResult(success=False, message=f"删除文件失败: {exc}", render=f"{self.name} 删除失败")
 
     async def _do_execute(
-            self,
-            params: dict,
-            signal: asyncio.Event | None = None,
+        self,
+        params: dict,
+        signal: asyncio.Event | None = None,
     ) -> ToolResult:
         path = params["path"]
         recursive = params.get("recursive", False)
@@ -832,14 +799,14 @@ class DeleteFileTool(BaseTool):
             return ToolResult(
                 success=False,
                 message=f"安全限制: 只能删除工作区内的文件。路径超出工作区范围: {path}",
-                render=f"安全限制: 只能删除工作区内的文件。路径超出工作区范围: {path}"
+                render=f"安全限制: 只能删除工作区内的文件。路径超出工作区范围: {path}",
             )
 
         if not absolute_path.exists():
             return ToolResult(
                 success=False,
                 message=f"文件或目录不存在: {path}",
-                render=f"{self.name} 文件或目录不存在 {path.split('/')[-1]} "
+                render=f"{self.name} 文件或目录不存在 {path.split('/')[-1]} ",
             )
 
         if signal and signal.is_set():
@@ -853,7 +820,7 @@ class DeleteFileTool(BaseTool):
                 return ToolResult(
                     success=False,
                     message=f"没有权限访问目录: {path}",
-                    render=f"{self.name} 没有权限访问目录 {path.split('/')[-1]}"
+                    render=f"{self.name} 没有权限访问目录 {path.split('/')[-1]}",
                 )
 
             if has_contents and not recursive:
@@ -864,7 +831,7 @@ class DeleteFileTool(BaseTool):
                         f"请使用 list_directory 确认目录内容后，"
                         f"如需删除整个目录请设置 recursive: true 作为安全确认。"
                     ),
-                    render = f"{self.name} 准备删除整个目录 {path.split("/")[-1]} 需要再次确认"
+                    render=f"{self.name} 准备删除整个目录 {path.split('/')[-1]} 需要再次确认",
                 )
 
             if has_contents:
@@ -872,19 +839,17 @@ class DeleteFileTool(BaseTool):
                 return ToolResult(
                     success=True,
                     data=f"已递归删除目录: {path}",
-                    render=f"{self.name} 已递归删除目录: {path.split("/")[-1]}"
+                    render=f"{self.name} 已递归删除目录: {path.split('/')[-1]}",
                 )
             else:
                 absolute_path.rmdir()
                 return ToolResult(
                     success=True,
                     data=f"已删除空目录: {path}",
-                    render=f"{self.name} 已删除空目录： {path.split('/')[-1]}"
+                    render=f"{self.name} 已删除空目录： {path.split('/')[-1]}",
                 )
         else:
             absolute_path.unlink()
             return ToolResult(
-                success=True,
-                data=f"已删除文件: {path}",
-                render=f"{self.name} 已删除文件: {path.split('/')[-1]}"
+                success=True, data=f"已删除文件: {path}", render=f"{self.name} 已删除文件: {path.split('/')[-1]}"
             )

@@ -13,14 +13,14 @@ Production numbers (for reference):
 Here we scale to the mock LLM so compaction triggers in short demo sessions.
 Set COMPACT_CONTEXT_WINDOW to a larger value for a real deployment.
 """
+
 from __future__ import annotations
 
-import os
-
-from codegenx.ai_service.utils.context_utils import rough_tokens as estimate_tokens
-from shared import log
 # ── Context window configuration ──────────────────────────────────────────────
 from codegenx.ai_service.utils.config import config
+from codegenx.ai_service.utils.context_utils import rough_tokens as estimate_tokens
+from shared import log
+
 # Mock: small so compaction triggers quickly.
 # Real deployment: set this to your model's context window (e.g. 200_000).
 
@@ -47,6 +47,7 @@ AUTOCOMPACT_THRESHOLD = EFFECTIVE_CONTEXT_WINDOW - AUTOCOMPACT_BUFFER_TOKENS
 
 
 # ── Threshold queries ──────────────────────────────────────────────────────────
+
 
 def should_auto_compact(messages: list[dict], *, threshold: int | None = None) -> bool:
     """
@@ -79,14 +80,14 @@ def calculate_warning_state(messages: list[dict]) -> dict:
 
     percent_left = max(0, round((threshold - used) / threshold * 100))
     warning_at = effective - WARNING_THRESHOLD_BUFFER
-    error_at   = effective - ERROR_THRESHOLD_BUFFER
-    block_at   = effective - MANUAL_COMPACT_BUFFER
+    error_at = effective - ERROR_THRESHOLD_BUFFER
+    block_at = effective - MANUAL_COMPACT_BUFFER
 
     return {
-        "tokens_used":          used,
-        "percent_left":         percent_left,
-        "is_above_warning":     used >= warning_at,
-        "is_above_error":       used >= error_at,
-        "is_above_threshold":   used >= AUTOCOMPACT_THRESHOLD,
+        "tokens_used": used,
+        "percent_left": percent_left,
+        "is_above_warning": used >= warning_at,
+        "is_above_error": used >= error_at,
+        "is_above_threshold": used >= AUTOCOMPACT_THRESHOLD,
         "is_at_blocking_limit": used >= block_at,
     }

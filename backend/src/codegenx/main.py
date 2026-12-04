@@ -16,19 +16,19 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from codegenx.ai_service.api.memory_router import memory_admin_router
 from codegenx.ai_service.api.eval_router import eval_router
 from codegenx.ai_service.api.internal_router import internal_router
+from codegenx.ai_service.api.memory_router import memory_admin_router
 from codegenx.ai_service.api.semantic_admin_router import semantic_admin_router
 from codegenx.app_service.router import router as app_router
-from codegenx.resource_service.router import router as resource_router
 from codegenx.gateway.api.blacklist import router as blacklist_router
 from codegenx.gateway.api.chat import router as chat_router
 from codegenx.gateway.api.health import router as health_router
 from codegenx.gateway.middleware.ip_blacklist import IpBlacklistMiddleware
+from codegenx.resource_service.router import router as resource_router
 from codegenx.user_service.router import router as user_router
-from shared.config.config import get_settings
 from shared import log
+from shared.config.config import get_settings
 from shared.exceptions.business_exception import BusinessException
 from shared.exceptions.error_code import ErrorCode
 from shared.utils.result_utils import error
@@ -54,14 +54,17 @@ class TraceIdMiddleware(BaseHTTPMiddleware):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # 启动 SystemApp 全局容器（hook 冻结/基础设施/注册表/runtime/后台任务，docs/SystemApp架构设计.md §3.3）
-    from codegenx.ai_service.system_app import  init_app, start_app, stop_app
+    from codegenx.ai_service.system_app import init_app, start_app, stop_app
+
     # 两段式启动：init_app 注册组件+广播同步钩子；start_app 在事件循环内完成异步启动
     app = init_app()
     await start_app(app)
     # 评测任务队列 worker（eval.enabled 时启动；服务重启后自动恢复遗留 pending 任务）
     from codegenx.ai_service.utils.config import config as ai_config
+
     if ai_config.eval_config.enabled:
         from codegenx.ai_service.eval.run import runner as eval_runner
+
         eval_runner.ensure_worker()
     log.info("codegenx monolith startup completed")
     try:
@@ -145,10 +148,9 @@ def create_app() -> FastAPI:
             content=error(ErrorCode.SYSTEM_ERROR.get_code(), "系统错误").model_dump(by_alias=True),
         )
 
-    from codegenx.ai_service.api.router import (
-        chat_router as ai_chat_router
-    )
-    from codegenx.ai_service.api.trace_router import monitor_router, metrics_router
+    from codegenx.ai_service.api.router import chat_router as ai_chat_router
+    from codegenx.ai_service.api.trace_router import metrics_router, monitor_router
+
     app.include_router(health_router, prefix=settings.app_base_path)
     app.include_router(user_router, prefix=settings.app_base_path)
     app.include_router(app_router, prefix=settings.app_base_path)

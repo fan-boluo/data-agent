@@ -1,4 +1,5 @@
 """平台资源（tool/skill）与项目授权接口模型。"""
+
 from __future__ import annotations
 
 from datetime import datetime
@@ -9,6 +10,7 @@ from pydantic import Field
 from shared.schema.common import CamelBaseModel
 
 # ---------------------- 平台资源 ----------------------
+
 
 class PlatformToolVO(CamelBaseModel):
     tool_code: str = Field(alias="toolCode")
@@ -46,8 +48,10 @@ class SkillUpdateRequest(CamelBaseModel):
 
 # ---------------------- 平台智能体（全局层，无 app 级授权） ----------------------
 
+
 class AgentModelStateVO(CamelBaseModel):
     """单个模型的熔断状态（available=False 表示熔断打开且冷却期内）。"""
+
     model: str
     state: str
     available: bool
@@ -58,8 +62,8 @@ class PlatformAgentVO(CamelBaseModel):
     agent_name: str | None = Field(default=None, alias="agentName")
     role: str | None = None
     description: str | None = None
-    is_enabled: bool = Field(default=True, alias="isEnabled")       # 手动总开关（DB）
-    is_available: bool = Field(default=True, alias="isAvailable")   # LLM 可用性（实时计算）
+    is_enabled: bool = Field(default=True, alias="isEnabled")  # 手动总开关（DB）
+    is_available: bool = Field(default=True, alias="isAvailable")  # LLM 可用性（实时计算）
     unavailable_reason: str | None = Field(default=None, alias="unavailableReason")
     models: list[AgentModelStateVO] = Field(default_factory=list)
     remark: str | None = None
@@ -75,13 +79,16 @@ class AgentUpdateRequest(CamelBaseModel):
 
 # ---------------------- 项目授权 ----------------------
 
+
 class AppToolGrantVO(CamelBaseModel):
     tool_code: str = Field(alias="toolCode")
     tool_name: str | None = Field(default=None, alias="toolName")
     description: str | None = None
     is_platform_enabled: bool = Field(default=True, alias="isPlatformEnabled")
     is_enabled: bool = Field(default=False, alias="isEnabled")
-    default_config: dict[str, Any] = Field(default_factory=dict, alias="defaultConfig")   # 平台工具原始配置（覆写弹窗初值）
+    default_config: dict[str, Any] = Field(
+        default_factory=dict, alias="defaultConfig"
+    )  # 平台工具原始配置（覆写弹窗初值）
     override_config: dict[str, Any] = Field(default_factory=dict, alias="overrideConfig")
     remark: str | None = None
     operator_id: str | None = Field(default=None, alias="operatorId")

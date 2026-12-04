@@ -1,14 +1,13 @@
 import asyncio
 import contextlib
 import json
+from collections.abc import AsyncGenerator
 from functools import lru_cache
+from typing import Any
 
-from openai.types.chat import ChatCompletionMessage
-
-from shared import log
-from typing import AsyncGenerator, Dict, Any, List, Optional
-from codegenx.ai_service.utils.config import config
 from codegenx.ai_service.llm.client_registry import get_openai_client
+from codegenx.ai_service.utils.config import config
+from shared import log
 
 
 def _safe_build_tool_calls(tool_calls_buffer: dict) -> list[dict[str, Any]]:
@@ -23,14 +22,17 @@ def _safe_build_tool_calls(tool_calls_buffer: dict) -> list[dict[str, Any]]:
             except (json.JSONDecodeError, TypeError) as exc:
                 log.warning(
                     "Failed to parse tool call arguments for {}, using raw string: {}",
-                    v.get("name", "unknown"), exc,
+                    v.get("name", "unknown"),
+                    exc,
                 )
                 args = {"_raw_arguments": raw_args}
-        tool_calls_list.append({
-            "id": v["id"],
-            "name": v["name"],
-            "arguments": args,
-        })
+        tool_calls_list.append(
+            {
+                "id": v["id"],
+                "name": v["name"],
+                "arguments": args,
+            }
+        )
     return tool_calls_list
 
 
@@ -67,7 +69,7 @@ async def _stream_chunk_generator(agen, timeout_seconds: float):
                     raise pump_task.exception()
                 return
             yield item
-    except (asyncio.TimeoutError, asyncio.CancelledError):
+    except (TimeoutError, asyncio.CancelledError):
         if not pump_task.done():
             pump_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -80,9 +82,11 @@ async def _stream_chunk_generator(agen, timeout_seconds: float):
                 await pump_task
         raise
 
+
 class AsyncLLMClient:
     """Async LLM Client wrapping OpenAI's Async interface."""
-    def __init__(self, model_name: Optional[str] = None):
+
+    def __init__(self, model_name: str | None = None):
         # 默认选用第一个
         self.model_name = model_name or config.get_default_model()
         provider_config = config.get_provider_by_model_name(self.model_name)
@@ -96,8 +100,8 @@ class AsyncLLMClient:
 
     async def invoke(
         self,
-        messages: List[Dict[str, str]],
-        tools: Optional[List[Dict]] = None,
+        messages: list[dict[str, str]],
+        tools: list[dict] | None = None,
         max_tokens: int = 2048,
         temperature: float = 0.0,
     ) -> tuple[dict[Any, Any], Any]:
@@ -132,12 +136,12 @@ class AsyncLLMClient:
 
     async def invoke_stream(
         self,
-        messages: List[Dict[str, str]],
-        tools: Optional[List[Dict]] = None,
+        messages: list[dict[str, str]],
+        tools: list[dict] | None = None,
         max_tokens: int = 8192,
         temperature: float = 0.0,
-        timeout: Optional[float] = None,
-    ) -> AsyncGenerator[Dict[str, Any], None]:
+        timeout: float | None = None,
+    ) -> AsyncGenerator[dict[str, Any], None]:
         """
         Yields parsed chunks of execution:
         - {"type": "content", "data": "chunk_string"}
@@ -167,7 +171,7 @@ class AsyncLLMClient:
             finish_reason = None
             captured_usage: Any = None  # P1：机会性采集 usage（部分 provider 在末尾 chunk 携带）
 
-            def _response_info() -> Dict[str, Any]:
+            def _response_info() -> dict[str, Any]:
                 # BUG-5 接线：response_info 扩为 finish_reason + 真实 usage + 实际服务模型，
                 # 供调用方落 chat_message 用量四列（model/prompt_tokens/completion_tokens/finish_reason）
                 usage = None
@@ -179,6 +183,7 @@ class AsyncLLMClient:
                 return {"finish_reason": finish_reason, "usage": usage, "model": self.model_name}
 
             try:
+
                 async def _consume_stream():
                     nonlocal finish_reason, captured_usage
                     async for chunk in stream:
@@ -201,7 +206,9 @@ class AsyncLLMClient:
                                     tool_calls_buffer[idx] = {
                                         "id": tc.id or "",
                                         "name": tc.function.name if tc.function else "",
-                                        "arguments": tc.function.arguments if tc.function and tc.function.arguments else ""
+                                        "arguments": tc.function.arguments
+                                        if tc.function and tc.function.arguments
+                                        else "",
                                     }
                                 else:
                                     if tc.function and tc.function.arguments:
@@ -214,7 +221,7 @@ class AsyncLLMClient:
                 async for chunk_item in chunk_source:
                     yield chunk_item
 
-            except (asyncio.TimeoutError, asyncio.CancelledError):
+            except (TimeoutError, asyncio.CancelledError):
                 # 流中断时仍然返回已累积的 tool_calls 和 finish_reason
                 log.warning("LLM stream interrupted (timeout/cancel), returning partial result")
                 if tool_calls_buffer:
@@ -239,7 +246,7 @@ class AsyncLLMClient:
 
 
 @lru_cache(maxsize=8)
-def get_llm(model_name: Optional[str] = None) -> AsyncLLMClient:
+def get_llm(model_name: str | None = None) -> AsyncLLMClient:
     """进程级 AsyncLLMClient 复用入口：相同 model_name 返回同一实例。
 
     AsyncLLMClient 本身无状态（模型名 + 共享底层客户端），可安全并发使用；

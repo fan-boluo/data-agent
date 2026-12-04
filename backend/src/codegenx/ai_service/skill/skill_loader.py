@@ -3,15 +3,16 @@
 原 SkillManager._skills_cache 类属性（全局一份却挂在会话类上）上收为容器组件：
 启动时装载一次（on_init）；热更新走显式 reload()，而不是再 new loader。
 """
+
 import json
 import re
 from pathlib import Path
 from threading import Lock
-from typing import Optional
+
 import yaml
 from pydantic import BaseModel
 
-from codegenx.ai_service.system_app import SystemApp, BaseComponent, ComponentType
+from codegenx.ai_service.system_app import BaseComponent, ComponentType, SystemApp
 from shared import log
 
 BUILTIN_SKILLS_DIR = Path(__file__).parent
@@ -30,7 +31,7 @@ class SkillManager(BaseComponent):
 
     name = ComponentType.SKILL_MANAGER
 
-    def __init__(self, system_app: Optional[SystemApp] = None) -> None:
+    def __init__(self, system_app: SystemApp | None = None) -> None:
         super().__init__(system_app)
         self._skills: list[Skill] | None = None
 
@@ -64,12 +65,7 @@ class SkillManager(BaseComponent):
                     continue
                 skill_content = self._parse_content(content)
                 skill_name = metadata.get("name") or skill_file.parent.name
-                skill = Skill(
-                    name=skill_name,
-                    content=skill_content,
-                    metadata=metadata,
-                    path=skill_file
-                )
+                skill = Skill(name=skill_name, content=skill_content, metadata=metadata, path=skill_file)
                 skills.append(skill)
                 count += 1
             except Exception as e:
@@ -109,8 +105,7 @@ class SkillManager(BaseComponent):
 
     # ------------------------------------------------------------------ prompt
 
-    def build_prompt(self, allowlist: list[str] | None = None,
-                     disabled: set[str] | None = None) -> str:
+    def build_prompt(self, allowlist: list[str] | None = None, disabled: set[str] | None = None) -> str:
         """skill 目录 prompt（P4：allowlist 过滤智能体可见范围）。
 
         - None=全量；空列表=不注入任何 skill（与 tools 白名单 None=全量/[]=无 差异化语义对齐）；
@@ -156,7 +151,7 @@ def initialize_skill(system_app: SystemApp) -> SkillManager:
     return system_app.register(SkillManager)
 
 
-def get_skill_manager(system_app: Optional[SystemApp] = None) -> SkillManager:
+def get_skill_manager(system_app: SystemApp | None = None) -> SkillManager:
     """取全局 skill 注册表（未指定容器时回落 get_app()；未初始化 fail fast）。"""
     if system_app is None:
         from codegenx.ai_service.system_app import get_app

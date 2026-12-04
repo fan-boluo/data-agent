@@ -40,6 +40,7 @@ def _loads(value: Any) -> Any:
 
 # ============================================================= 业务库取数（供题集入库复用）
 
+
 async def read_rows(db_name: str, sql: str) -> tuple[list[dict[str, Any]] | None, str | None]:
     """业务库只读取行（题集参考结果回填复用）；返回 (行, 错误)。"""
     return await score_repo.fetch_all(db_name, sql)
@@ -73,8 +74,7 @@ def _classify_sql_error(exc: Exception | None) -> str:
     return "execution_error"
 
 
-def _efficiency_metrics(gold_cost: float | None, pred_cost: float | None,
-                        threshold: float) -> dict[str, Any] | None:
+def _efficiency_metrics(gold_cost: float | None, pred_cost: float | None, threshold: float) -> dict[str, Any] | None:
     """成本指标：cost_ratio=pred/gold（gold 为 0 或缺失记 null），超阈值标 high；仅报告不判错。"""
     if gold_cost is None and pred_cost is None:
         return None
@@ -82,12 +82,13 @@ def _efficiency_metrics(gold_cost: float | None, pred_cost: float | None,
     if gold_cost and pred_cost is not None:
         ratio = round(pred_cost / gold_cost, 4)
     flag = "high" if (ratio is not None and ratio > threshold) else ""
-    return {"gold_cost": gold_cost, "pred_cost": pred_cost,
-            "cost_ratio": ratio, "cost_flag": flag}
+    return {"gold_cost": gold_cost, "pred_cost": pred_cost, "cost_ratio": ratio, "cost_flag": flag}
 
 
 async def _collect_eff(
-    db_name: str, sqls: list[tuple[str, str, str]], case: dict[str, Any],
+    db_name: str,
+    sqls: list[tuple[str, str, str]],
+    case: dict[str, Any],
 ) -> dict[str, Any] | None:
     """efficiency=true 时采集计划成本（§4.4，序列成本之和口径，含探查 SQL）。"""
     if not case.get("efficiency") or not db_name:
@@ -101,8 +102,7 @@ async def _collect_eff(
         return None
     gold = await score_repo.sum_explain_cost(db_name, [gold_sql]) if gold_sql else None
     pred = await score_repo.sum_explain_cost(db_name, pred_sqls) if pred_sqls else None
-    metrics = _efficiency_metrics(
-        gold, pred, float(config.eval_config.efficiency_cost_ratio_threshold))
+    metrics = _efficiency_metrics(gold, pred, float(config.eval_config.efficiency_cost_ratio_threshold))
     if metrics and pred_sqls:
         metrics["pred_sql_count"] = len(pred_sqls)  # 多 SQL 时 ratio 是序列成本比
     return metrics
@@ -115,11 +115,13 @@ def _sql_attempts(calls: list[ToolCallDTO]) -> list[tuple[str, str, str]]:
         args = _loads(call.tool_args) or {}
         sql = str(args.get("sql") or "").strip()
         if sql:
-            out.append((
-                sql,
-                str(args.get("datasource") or args.get("db_name") or ""),
-                "ok" if call.success else "error",
-            ))
+            out.append(
+                (
+                    sql,
+                    str(args.get("datasource") or args.get("db_name") or ""),
+                    "ok" if call.success else "error",
+                )
+            )
     return out
 
 
@@ -148,8 +150,7 @@ async def score_case(trace_id: str, case: dict[str, Any]) -> ScoreResultDTO:
     if answer_type == "text":
         answer = submits[-1][1] if submits else ""
         if not answer:
-            return ScoreResultDTO(error_type="response_type_error",
-                               detail="文本题未通过 submit_answer 提交最终回答")
+            return ScoreResultDTO(error_type="response_type_error", detail="文本题未通过 submit_answer 提交最终回答")
         res = compare.check_text(answer, _loads(case.get("text_config")) or {})
         if res["passed"]:
             return ScoreResultDTO(ex=1.0, detail="提交回答要点覆盖（待人工复核）")
@@ -163,32 +164,38 @@ async def score_case(trace_id: str, case: dict[str, Any]) -> ScoreResultDTO:
     # valid_sql：至少一条过程 SQL 成功执行（报告指标，与提交成败无关）
     valid = 1.0 if any(status == "ok" for _, _, status in sqls) else 0.0
     # 表召回率（§2.7）：全体 SQL（含探查）覆盖 tables_used 的比例
-    recall = compare.check_table_coverage(
-        [sql for sql, _, _ in sqls], _loads(case.get("tables_used")) or [])
+    recall = compare.check_table_coverage([sql for sql, _, _ in sqls], _loads(case.get("tables_used")) or [])
     submit_sql = submits[-1][0] if submits else ""
     if not submit_sql:
-        return ScoreResultDTO(valid=valid, table_recall=recall, error_type="response_type_error",
-                           detail="SQL 题未通过 submit_answer 提交最终 SQL")
+        return ScoreResultDTO(
+            valid=valid,
+            table_recall=recall,
+            error_type="response_type_error",
+            detail="SQL 题未通过 submit_answer 提交最终 SQL",
+        )
 
     # 目标业务库：最后一次 execute_postgresql 的库，缺省回落题目库
     db_name = next((db for _, db, _ in reversed(sqls) if db), case.get("db_name") or "")
     if not db_name:
-        return ScoreResultDTO(valid=valid, table_recall=recall, error_type="execution_error",
-                           detail="无法确定目标业务库")
+        return ScoreResultDTO(
+            valid=valid, table_recall=recall, error_type="execution_error", detail="无法确定目标业务库"
+        )
     efficiency = await _collect_eff(db_name, sqls, case)
     base = {"valid": valid, "table_recall": recall, "efficiency": efficiency}
     # 只执行提交的 SQL 与 expected 比对（中间结果不比）
     pred_rows, exc = await score_repo.execute_rows(db_name, submit_sql, _max_rows())
     if pred_rows is None:
-        return ScoreResultDTO(**base, error_type=_classify_sql_error(exc),
-                           detail=f"提交 SQL 执行失败：{str(exc)[:300]}")
+        return ScoreResultDTO(
+            **base, error_type=_classify_sql_error(exc), detail=f"提交 SQL 执行失败：{str(exc)[:300]}"
+        )
     res = compare.compare_results(
-        expected, compare_cfg, pred_rows, ref_tz_name="Asia/Shanghai",
-        default_window=_default_window())
+        expected, compare_cfg, pred_rows, ref_tz_name="Asia/Shanghai", default_window=_default_window()
+    )
     if res["passed"]:
         return ScoreResultDTO(**base, ex=1.0, pred_rows=len(pred_rows))
-    return ScoreResultDTO(**base, error_type=res["error_type"] or "business_misunderstood",
-                          detail=res["detail"], pred_rows=len(pred_rows))
+    return ScoreResultDTO(
+        **base, error_type=res["error_type"] or "business_misunderstood", detail=res["detail"], pred_rows=len(pred_rows)
+    )
 
 
 async def write_scores(trace_id: str, case_id: int, result: ScoreResultDTO) -> None:
@@ -197,23 +204,30 @@ async def write_scores(trace_id: str, case_id: int, result: ScoreResultDTO) -> N
     efficiency / table_recall 作为报告指标随评分落 eval_scores（comment 存 JSON 明细）。
     """
     rows: list[EvalScoreInputDTO] = [
-        EvalScoreInputDTO(case_id=case_id, name="EX", value=result.ex,
-                          comment=result.error_type),
+        EvalScoreInputDTO(case_id=case_id, name="EX", value=result.ex, comment=result.error_type),
         EvalScoreInputDTO(case_id=case_id, name="valid_sql", value=result.valid),
-        EvalScoreInputDTO(case_id=case_id, name="error_type", value=None,
-                          comment=result.error_type),
+        EvalScoreInputDTO(case_id=case_id, name="error_type", value=None, comment=result.error_type),
     ]
     if result.detail:
-        rows.append(EvalScoreInputDTO(
-            case_id=case_id, name="detail", value=None, comment=result.detail[:1000]))
+        rows.append(EvalScoreInputDTO(case_id=case_id, name="detail", value=None, comment=result.detail[:1000]))
     if isinstance(result.table_recall, dict):
-        rows.append(EvalScoreInputDTO(
-            case_id=case_id, name="table_recall", value=result.table_recall.get("recall"),
-            comment=json.dumps(result.table_recall, ensure_ascii=False)))
+        rows.append(
+            EvalScoreInputDTO(
+                case_id=case_id,
+                name="table_recall",
+                value=result.table_recall.get("recall"),
+                comment=json.dumps(result.table_recall, ensure_ascii=False),
+            )
+        )
     if isinstance(result.efficiency, dict):
-        rows.append(EvalScoreInputDTO(
-            case_id=case_id, name="efficiency", value=None,
-            comment=json.dumps(result.efficiency, ensure_ascii=False)))
+        rows.append(
+            EvalScoreInputDTO(
+                case_id=case_id,
+                name="efficiency",
+                value=None,
+                comment=json.dumps(result.efficiency, ensure_ascii=False),
+            )
+        )
     await score_repo.replace_scores(trace_id, _EVAL_EVALUATOR, rows)
 
 
@@ -221,8 +235,13 @@ async def list_scores(trace_ids: list[str], evaluator: str) -> list[EvalScoreDTO
     """指定 trace 集合内某 evaluator 的评分行（人工复核/报告复用）。"""
     return [
         EvalScoreDTO(
-            id=row.id, trace_id=row.trace_id, case_id=row.case_id, name=row.name,
-            value=row.value, comment=row.comment or "", evaluator=row.evaluator,
+            id=row.id,
+            trace_id=row.trace_id,
+            case_id=row.case_id,
+            name=row.name,
+            value=row.value,
+            comment=row.comment or "",
+            evaluator=row.evaluator,
             created_at=row.created_at,
         )
         for row in await score_repo.scores(trace_ids, evaluator)
@@ -230,8 +249,12 @@ async def list_scores(trace_ids: list[str], evaluator: str) -> list[EvalScoreDTO
 
 
 async def upsert_score(
-    trace_id: str, case_id: int | None, evaluator: str, name: str,
-    value: float | None, comment: str = "",
+    trace_id: str,
+    case_id: int | None,
+    evaluator: str,
+    name: str,
+    value: float | None,
+    comment: str = "",
 ) -> None:
     """同名评分覆盖写（同 trace + evaluator + name 只保留最新结论）。"""
     await score_repo.upsert_score(trace_id, case_id, evaluator, name, value, comment)

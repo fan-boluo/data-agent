@@ -10,12 +10,13 @@ hot 不进向量库、无时间衰减（P0-11），每轮对话全量注入 syst
   - 运行期：万一仍超 token 预算，按裁剪优先级保留高优先级部分，但必须打
     ERROR 日志（告警指标为 P1-12）——静默截断 = 硬约束失效，是正确性事故
 """
+
 from __future__ import annotations
 
-from shared import log
-from codegenx.ai_service.utils.config import config
 from codegenx.ai_service.memory import metrics
-from codegenx.ai_service.memory.models import MemoryEntry, HOT_TYPE_PRIORITY, estimate_text_tokens
+from codegenx.ai_service.memory.models import HOT_TYPE_PRIORITY, MemoryEntry, estimate_text_tokens
+from codegenx.ai_service.utils.config import config
+from shared import log
 
 
 async def load_hot_entries(app_id: str, user_id: str) -> list[MemoryEntry]:
@@ -25,6 +26,7 @@ async def load_hot_entries(app_id: str, user_id: str) -> list[MemoryEntry]:
     单用户 hot 条数有硬上限，排序成本可忽略（设计 §3.3）。
     """
     from codegenx.ai_service.memory.memory_store import load_hot
+
     entries = await load_hot(app_id, user_id)
     entries.sort(
         key=lambda e: (HOT_TYPE_PRIORITY.get(e.memory_type, 0.0), e.updated_at),
@@ -44,10 +46,11 @@ async def format_hot_prompt(app_id: str, user_id: str) -> str:
 
     # ── 取条目：缓存优先 ─────────────────────────────────────────────────────────
     from codegenx.ai_service.memory import hot_cache
+
     cached = await hot_cache.get_cached_entries(app_id, user_id)
     if cached is not None:
         items = cached  # list[dict]
-        hot_count = len(items)
+        len(items)
     else:
         try:
             entries = await load_hot_entries(app_id, user_id)
@@ -55,7 +58,7 @@ async def format_hot_prompt(app_id: str, user_id: str) -> str:
             metrics.inc_degrade("mysql")
             log.error("hot 层加载失败（本轮降级为无 hot 约束）:{}", exc)
             return ""
-        hot_count = len(entries)
+        len(entries)
         await hot_cache.set_cached_entries(app_id, user_id, hot_cache.to_cache_items(entries))
         items = hot_cache.to_cache_items(entries)
     if not items:
@@ -80,7 +83,9 @@ async def format_hot_prompt(app_id: str, user_id: str) -> str:
         # P0-13：截断必须可感知
         log.error(
             "hot 层超 token 预算({}/{}),截断 {} 条低优先级约束,需触发 consolidate 扩容/压缩",
-            used, budget, dropped,
+            used,
+            budget,
+            dropped,
         )
     if not kept:
         return ""

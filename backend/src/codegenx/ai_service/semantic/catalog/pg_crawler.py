@@ -1,4 +1,4 @@
-﻿"""
+"""
 PG 元数据采集器：把目标库的 catalog 落到 semantic schema。
 
 采集内容（S0）：
@@ -14,6 +14,7 @@ PG 元数据采集器：把目标库的 catalog 落到 semantic schema。
   python -m codegenx.ai_service.semantic.catalog.pg_crawler \
       --name pagila --dsn "postgresql://user:pass@host:5432/pagila"
 """
+
 from __future__ import annotations
 
 import argparse
@@ -23,8 +24,8 @@ import os
 
 import asyncpg
 
-from shared import log
 from codegenx.ai_service.semantic.store import pg_store
+from shared import log
 
 _TABLES_SQL = """
 SELECT n.nspname AS schema_name,
@@ -96,10 +97,7 @@ ORDER BY 1, 2, 7, gs.i
 
 def _source_hash(comment: str, columns: list[dict]) -> str:
     """表结构指纹：注释 + 列名/类型/可空，用于后续增量同步判重。"""
-    raw = "|".join(
-        [comment]
-        + [f"{c['column_name']}:{c['data_type']}:{c['nullable']}" for c in columns]
-    )
+    raw = "|".join([comment] + [f"{c['column_name']}:{c['data_type']}:{c['nullable']}" for c in columns])
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
@@ -140,15 +138,21 @@ async def crawl(
     fk_edges: dict[tuple, dict] = {}
     for row in fks:
         key = (
-            row["schema_name"], row["table_name"],
-            row["ref_schema"], row["ref_table"], row["constraint_name"],
+            row["schema_name"],
+            row["table_name"],
+            row["ref_schema"],
+            row["ref_table"],
+            row["constraint_name"],
         )
         edge = fk_edges.setdefault(key, {"from": [], "to": []})
         edge["from"].append(row["column_name"])
         edge["to"].append(row["ref_column"])
 
     ds_id = await pg_store.upsert_datasource(
-        name, dialect="postgres", dsn_secret_ref=dsn_secret_ref, description=description,
+        name,
+        dialect="postgres",
+        dsn_secret_ref=dsn_secret_ref,
+        description=description,
     )
 
     tables_by_schema: dict[str, list[dict]] = {}
@@ -198,9 +202,16 @@ async def crawl(
             await pg_store.prune_columns(table_id, [c["column_name"] for c in cols])
 
             if embed:
-                text = " ".join(filter(None, [
-                    table["table_name"], comment, schema_name,
-                ]))
+                text = " ".join(
+                    filter(
+                        None,
+                        [
+                            table["table_name"],
+                            comment,
+                            schema_name,
+                        ],
+                    )
+                )
                 embed_targets.append((table_id, text))
 
         await pg_store.prune_tables(schema_id, [t["table_name"] for t in schema_tables])
@@ -211,12 +222,14 @@ async def crawl(
         to_id = table_ids.get((ref_schema, ref_table))
         if from_id is None or to_id is None:
             continue
-        edges.append({
-            "from_table_id": from_id,
-            "to_table_id": to_id,
-            "from_columns": pair["from"],
-            "to_columns": pair["to"],
-        })
+        edges.append(
+            {
+                "from_table_id": from_id,
+                "to_table_id": to_id,
+                "from_columns": pair["from"],
+                "to_columns": pair["to"],
+            }
+        )
     relation_count = await pg_store.replace_fk_relations(ds_id, edges)
 
     embedded = 0
@@ -247,7 +260,7 @@ async def _embed_tables(targets: list[tuple[int, str]]) -> int:
         return 0
 
     count = 0
-    for (table_id, _text), vec in zip(targets, vectors):
+    for (table_id, _text), vec in zip(targets, vectors, strict=False):
         await pg_store.update_table_embedding(table_id, vec)
         count += 1
     return count
@@ -256,8 +269,9 @@ async def _embed_tables(targets: list[tuple[int, str]]) -> int:
 def main() -> None:
     parser = argparse.ArgumentParser(description="采集 PG 元数据到 semantic schema")
     parser.add_argument("--name", required=True, help="数据源名称（工具参数 datasource 的取值）")
-    parser.add_argument("--dsn", default=os.getenv("SEMANTIC_TARGET_DSN", ""),
-                        help="目标库只读 DSN，默认取环境变量 SEMANTIC_TARGET_DSN")
+    parser.add_argument(
+        "--dsn", default=os.getenv("SEMANTIC_TARGET_DSN", ""), help="目标库只读 DSN，默认取环境变量 SEMANTIC_TARGET_DSN"
+    )
     parser.add_argument("--description", default="", help="数据源说明")
     parser.add_argument("--domain", default="", help="主题域（如 销售/会员）")
     parser.add_argument("--no-embed", action="store_true", help="跳过表卡向量化")
@@ -266,10 +280,15 @@ def main() -> None:
     if not args.dsn:
         parser.error("缺少 --dsn 或环境变量 SEMANTIC_TARGET_DSN")
 
-    summary = asyncio.run(crawl(
-        args.name, args.dsn,
-        description=args.description, domain=args.domain, embed=not args.no_embed,
-    ))
+    summary = asyncio.run(
+        crawl(
+            args.name,
+            args.dsn,
+            description=args.description,
+            domain=args.domain,
+            embed=not args.no_embed,
+        )
+    )
     print(summary)
 
 

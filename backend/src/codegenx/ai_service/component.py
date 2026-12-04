@@ -16,8 +16,8 @@ from __future__ import annotations
 
 import threading
 from abc import ABC, abstractmethod
-from enum import Enum
-from typing import Dict, Optional, Type, TypeVar, Union
+from enum import StrEnum
+from typing import TypeVar
 
 from shared import log
 
@@ -38,7 +38,7 @@ class LifeCycle:
         """关闭主钩子（stop_app() 逆序广播：后台任务/连接池释放）。"""
 
 
-class ComponentType(str, Enum):
+class ComponentType(StrEnum):
     """组件名注册表：name 用枚举，落库/日志统一转 .value 字符串。"""
 
     LLM_FACADE = "llm_facade"
@@ -67,22 +67,22 @@ _EMPTY_DEFAULT_COMPONENT = "_EMPTY_DEFAULT_COMPONENT"
 class BaseComponent(LifeCycle, ABC):
     """组件基类：所有进程级组件继承并实现 init_app；生命周期钩子按需重写。"""
 
-    name: Union[str, ComponentType] = "base_component"
+    name: str | ComponentType = "base_component"
 
-    def __init__(self, system_app: Optional["SystemApp"] = None):
+    def __init__(self, system_app: SystemApp | None = None):
         if system_app is not None:
             self.init_app(system_app)
 
     @abstractmethod
-    def init_app(self, system_app: "SystemApp"):
+    def init_app(self, system_app: SystemApp):
         """持有容器引用（组件内经 self.system_app / get_app() 访问其他组件）。"""
 
     @classmethod
     def get_instance(
-        cls: Type[T],
-        system_app: "SystemApp",
+        cls: type[T],
+        system_app: SystemApp,
         default_component=_EMPTY_DEFAULT_COMPONENT,
-        or_register_component: Optional[Type[T]] = None,
+        or_register_component: type[T] | None = None,
         *args,
         **kwargs,
     ) -> T:
@@ -112,13 +112,13 @@ class SystemApp(LifeCycle):
     """
 
     def __init__(self) -> None:
-        self.components: Dict[str, BaseComponent] = {}
+        self.components: dict[str, BaseComponent] = {}
         self._stop_event = threading.Event()
         self._stop_event.clear()
 
     # ------------------------------------------------------------ 注册
 
-    def register(self, component: Type[T], *args, **kwargs) -> T:
+    def register(self, component: type[T], *args, **kwargs) -> T:
         """按组件类注册：构造实例（传入容器）并登记。"""
         instance = component(self, *args, **kwargs)
         self.register_instance(instance)
@@ -138,10 +138,10 @@ class SystemApp(LifeCycle):
 
     def get_component(
         self,
-        name: Union[str, ComponentType],
-        component_type: Type,
+        name: str | ComponentType,
+        component_type: type,
         default_component=_EMPTY_DEFAULT_COMPONENT,
-        or_register_component: Optional[Type[T]] = None,
+        or_register_component: type[T] | None = None,
         *args,
         **kwargs,
     ) -> T:
@@ -186,6 +186,9 @@ class SystemApp(LifeCycle):
             try:
                 await component.async_before_stop()
             except Exception as exc:
-                log.error("component {} async_before_stop 失败（继续其余组件收尾）: {}",
-                          getattr(component, "name", component), exc)
+                log.error(
+                    "component {} async_before_stop 失败（继续其余组件收尾）: {}",
+                    getattr(component, "name", component),
+                    exc,
+                )
         self._stop_event.set()

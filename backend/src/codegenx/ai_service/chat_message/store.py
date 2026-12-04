@@ -17,6 +17,7 @@
   （与原 jsonl 行为一致：上下文里保留完整参数，落库只留结构）；
 - content_tokens 为 len//4 估算（本服务无本地 tokenizer）。
 """
+
 from __future__ import annotations
 
 import json
@@ -24,13 +25,13 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from codegenx.ai_service.component import BaseComponent, ComponentType
 from db.postgres.postgres_client import (
     memory_execute,
     memory_fetch,
     memory_fetchval,
     memory_transaction,
 )
-from codegenx.ai_service.component import BaseComponent, ComponentType
 from shared import log
 from shared.constants import EVAL_TENANT_USER_ID
 
@@ -46,9 +47,7 @@ async def ensure_partitions(months_ahead: int = 3) -> int:
 
     供应用启动钩子调用；内部实现为幂等的 PL/pgSQL 函数。
     """
-    created = await memory_fetchval(
-        "SELECT agent.ensure_chat_message_partitions($1)", int(months_ahead)
-    )
+    created = await memory_fetchval("SELECT agent.ensure_chat_message_partitions($1)", int(months_ahead))
     return int(created or 0)
 
 
@@ -67,10 +66,8 @@ async def _ensure_partitions_once() -> None:
 def _blob_path(user_id, app_id, session_id: str, seq: int) -> Path:
     # blob 归属会话目录，随会话过期整体删除
     from shared.constants import get_session_dir
-    return (
-        get_session_dir(user_id, app_id) / str(session_id)
-        / "message_blobs" / f"{seq}.json"
-    )
+
+    return get_session_dir(user_id, app_id) / str(session_id) / "message_blobs" / f"{seq}.json"
 
 
 class ChatMessageStore(BaseComponent):
@@ -84,7 +81,11 @@ class ChatMessageStore(BaseComponent):
     # === 写入 ===
 
     async def append_message(
-        self, user_id: str, app_id: str, session_id: str, message: dict,
+        self,
+        user_id: str,
+        app_id: str,
+        session_id: str,
+        message: dict,
         meta: dict | None = None,
     ) -> int:
         """追加一条聊天消息，返回分配的会话内 seq。不改动传入的 message 对象。
@@ -149,9 +150,7 @@ class ChatMessageStore(BaseComponent):
 
     # === 读取 ===
 
-    async def read_since(
-        self, session_id: str, after_seq: int = 0, limit: int | None = None
-    ) -> list[tuple[int, dict]]:
+    async def read_since(self, session_id: str, after_seq: int = 0, limit: int | None = None) -> list[tuple[int, dict]]:
         """按 seq 升序读取水位之后的消息，返回 [(seq, message_dict), ...]。
 
         供记忆提取增量消费；解析失败的行跳过（坏行不阻断水位推进）。
@@ -182,24 +181,27 @@ class ChatMessageStore(BaseComponent):
             "SELECT message_uid, session_id, seq, role, content, created_at "
             "FROM agent.chat_message WHERE message_uid = ANY($1::text[]) "
             "ORDER BY session_id, seq ASC LIMIT $2",
-            list(message_uids[:500]), int(limit),
+            list(message_uids[:500]),
+            int(limit),
         )
         result: list[dict] = []
         for uid, sid, seq, role, content, created_at in rows:
             message = _parse_content(content) or {}
-            result.append({
-                "message_uid": str(uid),
-                "session_id": str(sid or ""),
-                "seq": int(seq or 0),
-                "role": str(role or message.get("role") or ""),
-                "content": message.get("content"),
-                "create_time": created_at.isoformat() if isinstance(created_at, datetime) else str(created_at or ""),
-            })
+            result.append(
+                {
+                    "message_uid": str(uid),
+                    "session_id": str(sid or ""),
+                    "seq": int(seq or 0),
+                    "role": str(role or message.get("role") or ""),
+                    "content": message.get("content"),
+                    "create_time": created_at.isoformat()
+                    if isinstance(created_at, datetime)
+                    else str(created_at or ""),
+                }
+            )
         return result
 
-    async def get_recent(
-        self, user_id: str, session_id: str, limit: int = 50
-    ) -> list[dict]:
+    async def get_recent(self, user_id: str, session_id: str, limit: int = 50) -> list[dict]:
         """读取会话最近 N 条消息（按 seq 升序返回），供前端会话历史展示。
 
         每条消息补 create_time / seq / user_id（与原 jsonl 时代响应字段对齐）。
@@ -208,7 +210,9 @@ class ChatMessageStore(BaseComponent):
             "SELECT seq, user_id, content, created_at FROM agent.chat_message "
             "WHERE session_id = $1 AND user_id = $2 "
             "ORDER BY seq DESC LIMIT $3",
-            session_id, str(user_id), int(limit),
+            session_id,
+            str(user_id),
+            int(limit),
         )
         result: list[dict] = []
         for seq, row_user_id, content, created_at in reversed(rows):
@@ -217,12 +221,18 @@ class ChatMessageStore(BaseComponent):
                 continue
             message["seq"] = int(seq)
             message["user_id"] = str(row_user_id)
-            message["create_time"] = created_at.isoformat() if isinstance(created_at, datetime) else str(created_at or "")
+            message["create_time"] = (
+                created_at.isoformat() if isinstance(created_at, datetime) else str(created_at or "")
+            )
             result.append(message)
         return result
 
     async def list_sessions(
-        self, user_id: str, app_id: str, limit: int = 5, days: int | None = None,
+        self,
+        user_id: str,
+        app_id: str,
+        limit: int = 5,
+        days: int | None = None,
     ) -> list[dict]:
         """列出「用户 + app」下最近的会话（直接聚合 chat_message 表，无独立索引）。
 
@@ -258,11 +268,7 @@ class ChatMessageStore(BaseComponent):
             {
                 "session_id": str(sid or ""),
                 "first_message": str(first_message or ""),
-                "create_time": (
-                    created_at.isoformat()
-                    if isinstance(created_at, datetime)
-                    else str(created_at or "")
-                ),
+                "create_time": (created_at.isoformat() if isinstance(created_at, datetime) else str(created_at or "")),
             }
             for sid, first_message, created_at in rows
         ]
@@ -292,6 +298,7 @@ class ChatMessageStore(BaseComponent):
 
 
 # === 内部 ===
+
 
 def _storage_view(message: dict) -> dict:
     """存储视图：assistant 消息的 tool_calls.arguments 简化为 {"参数名": null}。
@@ -354,6 +361,7 @@ def _parse_content(raw) -> dict | None:
 
 
 # === 组件访问 ===
+
 
 def get_chat_message_store() -> ChatMessageStore:
     """取聊天消息存储组件（经容器查表；须在 initialize_components 注册之后）。"""

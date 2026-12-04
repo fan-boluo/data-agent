@@ -7,20 +7,19 @@ from math import ceil
 from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from codegenx.user_service.models.user import User
+from codegenx.user_service.schema.user import LoginUserVO, UserVO
+from codegenx.user_service.security_utils import encrypt_password
+from codegenx.user_service.user_enums import UserRole
 from shared.constants import (
     DEFAULT_PAGE_NUM,
     DEFAULT_PAGE_SIZE,
     MAX_PAGE_SIZE,
 )
-from shared.exceptions.error_code import ErrorCode
-
-from codegenx.user_service.user_enums import UserRole
-from codegenx.user_service.security_utils import encrypt_password
 from shared.exceptions.business_exception import BusinessException
-from codegenx.user_service.models.user import User
+from shared.exceptions.error_code import ErrorCode
 from shared.schema.common import PageData
 from shared.utils.id_utils import generate_user_id
-from codegenx.user_service.schema.user import LoginUserVO, UserVO
 
 
 class UserService:

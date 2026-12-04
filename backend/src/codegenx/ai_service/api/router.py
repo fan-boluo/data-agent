@@ -12,27 +12,25 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
-from codegenx.ai_service.hook import hook_manager, HookEvent, HookContext, HookAction
-from codegenx.ai_service.system_app import get_app
+
 from codegenx.ai_service.chat_message import get_chat_message_store
+from codegenx.ai_service.hook import HookAction, HookContext, HookEvent, hook_manager
+from codegenx.ai_service.schema.ai_schema import (
+    AiServiceStopRequest,
+    AiServiceStopResponse,
+    UserAIRequest,
+)
+from codegenx.ai_service.system_app import get_app
 from codegenx.ai_service.utils.config import config
 from codegenx.app_service.services.access import require_participant_by_id
 from codegenx.gateway.middleware.auth import require_login
 from codegenx.gateway.middleware.jwt_auth import JWTUser
 from db.mysql.session import get_db_session
 from shared import log
+from shared.constants import PUBLIC_DATASETS, PUBLIC_SCHEMAS
 from shared.exceptions.business_exception import BusinessException
 from shared.exceptions.error_code import ErrorCode
-from codegenx.ai_service.schema.ai_schema import (
-    UserAIRequest,
-    AiServiceStopRequest,
-    AiServiceStopResponse,
-)
-from shared.constants import PUBLIC_DATASETS, PUBLIC_SCHEMAS
-
 from shared.utils.result_utils import success
-
-
 
 # ── 对话 / 会话历史 ──────────────────────────────────────────
 
@@ -67,8 +65,8 @@ async def generate_code_stream(
         log.warning("忽略非法 currentDb: {}", request.current_db)
         request.current_db = None
     trace_id, request_id, session_id = _validate_call_context(request)
-    ctx = HookContext(event=HookEvent.ON_USER_INPUT,data={"user_input":request.message})
-    res = await hook_manager.emit(HookEvent.ON_USER_INPUT,ctx)
+    ctx = HookContext(event=HookEvent.ON_USER_INPUT, data={"user_input": request.message})
+    res = await hook_manager.emit(HookEvent.ON_USER_INPUT, ctx)
     if res.action == HookAction.BLOCKED:
         raise BusinessException(ErrorCode.FORBIDDEN_ERROR, str(res.message))
     log.info(
@@ -82,6 +80,7 @@ async def generate_code_stream(
     log.info("ai-service public stream request {} ", request.model_dump_json())
     try:
         stream = get_app().chat_service.stream_message(request)
+
         async def event_stream():
             async for chunk in stream:
                 yield chunk
@@ -151,7 +150,9 @@ async def list_sessions(
     """
     await require_participant_by_id(db, app_id, login_user)
     entries = await get_chat_message_store().list_sessions(
-        user_id=str(login_user.user_id), app_id=str(app_id), limit=limit,
+        user_id=str(login_user.user_id),
+        app_id=str(app_id),
+        limit=limit,
         days=config.session.history_days,
     )
     return success([SessionListItem(**e) for e in entries])
@@ -207,7 +208,9 @@ async def get_output_file(
     身份取 JWT 登录态；路径限定在 output_dir/ 内，禁止 .. 穿越与绝对路径。
     """
     from pathlib import Path as _Path
+
     from fastapi.responses import FileResponse
+
     from shared.constants import get_output_dir
 
     rel = str(path or "").strip().lstrip("/\\")
@@ -219,7 +222,9 @@ async def get_output_file(
         raise BusinessException(ErrorCode.NOT_FOUND_ERROR, "文件不存在")
     return FileResponse(target)
 
+
 # ── 请求上下文校验 ──────────────────────────────────────────
+
 
 def _validate_call_context(request: UserAIRequest) -> tuple[str, str, str]:
     trace_id = str(request.trace_id or "").strip()

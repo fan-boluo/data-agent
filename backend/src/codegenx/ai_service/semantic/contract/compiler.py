@@ -6,6 +6,7 @@
   - JOIN 只消费 gates 产出的 verified 路径，缺路径直接失败（禁止隐式笛卡尔积）；
   - 过滤与时间值一律参数化（$1..$n），LIMIT 强制且从 config.qa 读取上下限。
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -188,9 +189,7 @@ def compile_query(
         # 同环比：UNION ALL 两段（本期 / 基期），结果带 period 列
         if resolved.time is None:
             raise QAError(ErrorCode.E_COMPILE_FAILED, "对比查询缺少时间区间")
-        prev_start, prev_end = previous_period(
-            resolved.time.start, resolved.time.end, resolved.compare
-        )
+        prev_start, prev_end = previous_period(resolved.time.start, resolved.time.end, resolved.compare)
         current_sql = build_branch("current", time_bounds)
         previous_sql = build_branch("previous", (prev_start, prev_end))
         order_parts = _order_clause(resolved, alias_map, allow_primary_key=False)
@@ -200,7 +199,8 @@ def compile_query(
             + current_sql
             + "\nUNION ALL\n"
             + previous_sql
-            + f'\n) AS "q"\nORDER BY ' + ", ".join(order_parts)
+            + '\n) AS "q"\nORDER BY '
+            + ", ".join(order_parts)
             + f"\nLIMIT {limit}"
         )
     else:
@@ -271,7 +271,7 @@ def _join_clause(step: JoinStep) -> str:
     right_table = _table_ref(step.right_schema, step.right_table)
     ons = [
         f"{left_table}.{_quote(left)} = {right_table}.{_quote(right)}"
-        for left, right in zip(step.left_columns, step.right_columns)
+        for left, right in zip(step.left_columns, step.right_columns, strict=False)
     ]
     join_type = "LEFT JOIN" if step.join_type == "left" else "INNER JOIN"
     return f"{join_type} {right_table} ON " + " AND ".join(ons)
@@ -327,8 +327,7 @@ def _order_clause(
     else:
         # 明细查询：主键兜底；主键缺失时退回维度别名
         candidates = [
-            f"{_table_ref(resolved.base_schema, resolved.base_table)}.{_quote(pk)}"
-            for pk in resolved.base_primary_key
+            f"{_table_ref(resolved.base_schema, resolved.base_table)}.{_quote(pk)}" for pk in resolved.base_primary_key
         ] or dimension_aliases
 
     for item in candidates:

@@ -6,6 +6,7 @@ PostgreSQL 异步连接池（asyncpg）。
 两个池共用本模块缓存与生命周期：语义层 semantic、记忆域 memory，
 统一由 shutdown_postgres_engine() 释放；业务库通道见 business_client.py。
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -35,7 +36,13 @@ class PoolCache:
         self._command_timeout = command_timeout
 
     async def get(
-        self, key: str, dsn: str, *, min_size: int, max_size: int, label: str,
+        self,
+        key: str,
+        dsn: str,
+        *,
+        min_size: int,
+        max_size: int,
+        label: str,
     ) -> asyncpg.Pool:
         pool = self._pools.get(key)
         if pool is None:
@@ -55,7 +62,7 @@ class PoolCache:
 
     async def close(self, key: str | None = None) -> None:
         """关闭指定 key 的池；key 为空关闭全部（均幂等）。"""
-        for k in ([key] if key else list(self._pools)):
+        for k in [key] if key else list(self._pools):
             pool = self._pools.pop(k, None)
             if pool is not None:
                 await pool.close()
@@ -74,6 +81,7 @@ def postgres_dsn() -> str:
         f"{quote_plus(s.postgres_user)}:{quote_plus(s.postgres_password)}"
         f"@{s.postgres_host}:{s.postgres_port}/{s.postgres_db}"
     )
+
 
 async def get_postgres_pool() -> asyncpg.Pool:
     s = get_settings()
@@ -181,4 +189,3 @@ async def memory_transaction() -> AsyncIterator[asyncpg.Connection]:
 
 async def close_memory_pool() -> None:
     await _pool.close("memory")
-

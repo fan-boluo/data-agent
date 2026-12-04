@@ -1,11 +1,8 @@
 import json
 from abc import ABC, abstractmethod
-from typing import Any, Generic, Type, TypeVar, Union
+from typing import Any
 
 from pydantic import BaseModel
-
-# 允许 Action 解析出的目标类型：单个 BaseModel / BaseModel 列表 / None
-T = TypeVar("T", bound=Union[BaseModel, list[BaseModel], None])
 
 
 class ActOutput(BaseModel):
@@ -18,11 +15,11 @@ class ActOutput(BaseModel):
     """
 
     success: bool = True
-    output: Any = None   # 结构化结果：dict / BaseModel / list[BaseModel]
-    message: str = ""    # 失败原因或给user|agent的文本
+    output: Any = None  # 结构化结果：dict / BaseModel / list[BaseModel]
+    message: str = ""  # 失败原因或给user|agent的文本
 
 
-class Action(ABC, Generic[T]):
+class Action[T: BaseModel | list[BaseModel] | None](ABC):
     """act 方法要执行的动作基类。
 
     Action 是 BaseReActAgent.act 链式执行的单元：
@@ -58,13 +55,13 @@ class Action(ABC, Generic[T]):
             # 去掉首行 ``` 或 ```json 围栏头
             first_newline = text.find("\n")
             if first_newline != -1:
-                text = text[first_newline + 1:]
+                text = text[first_newline + 1 :]
             # 去掉结尾 ``` 围栏尾
             if text.rstrip().endswith("```"):
                 text = text.rstrip()[:-3]
         return text.strip()
 
-    def parse_ai_message(self, ai_message: ActOutput | None, cls: Type[T]) -> T | None:
+    def parse_ai_message(self, ai_message: ActOutput | None, cls: type[T]) -> T | None:
         """解析 ai_message 成 cls 类型（子类可覆盖定制解析逻辑）。
 
         默认实现：从 ActOutput.output（dict 的 content 字段或纯字符串）中提取内容，

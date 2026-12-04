@@ -4,14 +4,12 @@ from shared.constants import get_code_dir
 from shared.utils.log_util import log
 
 
-async def collect_csv_info(user_id:str,app_id:str,show_limit:int=20) -> str:
-    """扫描当前用户项目 code_dir 下前xx csv
-    """
-    return await collect_info(user_id,app_id,show_limit=show_limit,suffix="csv")
+async def collect_csv_info(user_id: str, app_id: str, show_limit: int = 20) -> str:
+    """扫描当前用户项目 code_dir 下前xx csv"""
+    return await collect_info(user_id, app_id, show_limit=show_limit, suffix="csv")
 
 
-
-async def collect_info(user_id:str,app_id:str,suffix:str=None,show_limit:int=20) -> str:
+async def collect_info(user_id: str, app_id: str, suffix: str = None, show_limit: int = 20) -> str:
     """扫描当前用户项目 code_dir 下前xx 文件
     suffix 为空时不做后缀过滤，直接列出目录下所有文件
     """
@@ -30,14 +28,11 @@ async def collect_info(user_id:str,app_id:str,suffix:str=None,show_limit:int=20)
         try:
             size = fp.stat().st_size
             size_mb = size / 1024 / 1024
-            parts.append(
-                f"### 文件: {fp.name} ({size_mb:.2f}MB)\n"
-            )
+            parts.append(f"### 文件: {fp.name} ({size_mb:.2f}MB)\n")
         except Exception as exc:
             log.warning("文件元信息失败 {}: {}", fp.name, exc)
             parts.append(f"### 文件: {fp.name}（大小获取失败: {exc}）")
     return "\n\n".join(parts)
-
 
 
 def build_directory_skeleton(root: Path, *, max_entries: int = 40, max_depth: int = 2) -> str:
@@ -46,10 +41,23 @@ def build_directory_skeleton(root: Path, *, max_entries: int = 40, max_depth: in
         return ""
 
     _IGNORED_DIRS = {
-        ".git", "node_modules", "__pycache__", ".data",
-        "dist", "build", ".next", ".nuxt",
-        "venv", ".venv", "env", ".env", ".tox",
-        ".eggs", ".mypy_cache", ".pytest_cache", ".ruff_cache",
+        ".git",
+        "node_modules",
+        "__pycache__",
+        ".data",
+        "dist",
+        "build",
+        ".next",
+        ".nuxt",
+        "venv",
+        ".venv",
+        "env",
+        ".env",
+        ".tox",
+        ".eggs",
+        ".mypy_cache",
+        ".pytest_cache",
+        ".ruff_cache",
     }
 
     lines: list[str] = []

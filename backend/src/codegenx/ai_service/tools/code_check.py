@@ -3,11 +3,11 @@ CodeCheckTool — 纯静态语法检查，零执行风险。
 用 ast.parse 检查 Python 文件语法，返回逐行错误信息。
 安全可自动注册（继承 BaseTool）。
 """
+
 from __future__ import annotations
 
 import ast
 import asyncio
-import os
 from pathlib import Path
 from typing import Any
 
@@ -42,11 +42,7 @@ def _check_file(path: Path) -> tuple[bool, list[str]]:
         for i in range(start, end):
             prefix = f"{i + 1:>5} | "
             context_lines.append(prefix + lines[i].rstrip())
-        error_msg = (
-            f"  SyntaxError: {e.msg}\n"
-            f"  位置: 第 {line_no} 行, 第 {col} 列\n"
-            + "\n".join(context_lines)
-        )
+        error_msg = f"  SyntaxError: {e.msg}\n  位置: 第 {line_no} 行, 第 {col} 列\n" + "\n".join(context_lines)
         return False, [error_msg]
     except Exception as e:
         return False, [f"解析异常: {type(e).__name__}: {e}"]
@@ -55,7 +51,6 @@ def _check_file(path: Path) -> tuple[bool, list[str]]:
 
 
 class CodeCheckTool(BaseTool):
-
     @property
     def name(self) -> str:
         return "code_check"
@@ -102,7 +97,9 @@ class CodeCheckTool(BaseTool):
             raise
         except Exception as exc:
             log.warning("code_check 执行异常: {}", exc)
-            return ToolResult(success=False, message=f"检查失败: {exc}", render=f"语法检查失败: {params.get('path', '')}")
+            return ToolResult(
+                success=False, message=f"检查失败: {exc}", render=f"语法检查失败: {params.get('path', '')}"
+            )
 
     async def _do_execute(
         self,
@@ -124,19 +121,19 @@ class CodeCheckTool(BaseTool):
             raise asyncio.CancelledError("Operation aborted")
 
         if not file_path.exists():
-            return ToolResult(success=False, message=f"文件不存在: {file_path}",render=f"{self.name} 文件不存在 {file_path.name}")
+            return ToolResult(
+                success=False, message=f"文件不存在: {file_path}", render=f"{self.name} 文件不存在 {file_path.name}"
+            )
 
         suffix = file_path.suffix.lower()
         if suffix not in SUPPORTED_SUFFIXES:
             return ToolResult(
                 success=False,
                 message=f"不支持的文件类型 '{suffix}'，当前仅支持: {', '.join(sorted(SUPPORTED_SUFFIXES))}",
-                render=f"{self.name} 不支持的文件类型 '{suffix}"
+                render=f"{self.name} 不支持的文件类型 '{suffix}",
             )
 
-        is_valid, errors = await asyncio.get_event_loop().run_in_executor(
-            None, _check_file, file_path
-        )
+        is_valid, errors = await asyncio.get_event_loop().run_in_executor(None, _check_file, file_path)
 
         if signal and signal.is_set():
             raise asyncio.CancelledError("Operation aborted")

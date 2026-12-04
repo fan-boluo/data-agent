@@ -1,4 +1,4 @@
-﻿"""
+"""
 记忆写入器 —— 提炼候选 → 准入校验 → 分层落库（设计方案 v2.1 §4）。
 
 写入语义（相对 v1 的关键简化，§4.4/§4.5）：
@@ -11,27 +11,28 @@ conflict_detect（P1）。
 （pgvector 单表，无异步补写通道）。embedding 失败整批放弃并由任务重试，
 保证不存在「行存在但检索不到」的不可见记忆。
 """
+
 from __future__ import annotations
 
 import re
-from typing import Awaitable, Callable
+from collections.abc import Awaitable, Callable
 
-from shared import log
-from codegenx.ai_service.utils.config import config
+from codegenx.ai_service.llm.embedding import get_embedding_client
 from codegenx.ai_service.memory import metrics
-from codegenx.ai_service.memory.models import (
-    MemoryEntry,
-    LAYER_HOT,
-    SOURCE_INFERRED,
-    BUILTIN_MEMORY_TYPES,
-    layer_of,
-    estimate_text_tokens,
-)
 from codegenx.ai_service.memory.memory_store import (
     append_warm,
     upsert_hot_slot,
 )
-from codegenx.ai_service.llm.embedding import get_embedding_client
+from codegenx.ai_service.memory.models import (
+    BUILTIN_MEMORY_TYPES,
+    LAYER_HOT,
+    SOURCE_INFERRED,
+    MemoryEntry,
+    estimate_text_tokens,
+    layer_of,
+)
+from codegenx.ai_service.utils.config import config
+from shared import log
 
 # LLM 调用签名：v2 写入链路不再使用 LLM（判重已移除），参数保留以对齐
 # scheduler 调用形态，conflict_detect（P1）复用同一约定。
@@ -101,7 +102,9 @@ async def write_memories(
     for entry in hot_entries:
         try:
             new_id = await upsert_hot_slot(
-                app_id, user_id, entry,
+                app_id,
+                user_id,
+                entry,
                 hot_max_entries=hot_max,
                 # 达硬上限转投 consolidate（P0-13），DAO 不反向依赖 scheduler
                 consolidate_enqueuer=_enqueue_consolidate,
@@ -117,14 +120,12 @@ async def write_memories(
     # （避免留下「行存在但检索不到」的不可见记忆，这也是删掉对账子系统的前提）。
     if warm_entries:
         try:
-            vectors = await get_embedding_client().embed_texts(
-                [e.inject_text() for e in warm_entries]
-            )
+            vectors = await get_embedding_client().embed_texts([e.inject_text() for e in warm_entries])
         except Exception as exc:  # noqa: BLE001 — 归因到 embedding 侧
             metrics.inc_degrade("embedding")
             log.error("warm 向量生成失败，本批 {} 条放弃写入，任务将重试: {}", len(warm_entries), exc)
             raise
-        for entry, vec in zip(warm_entries, vectors):
+        for entry, vec in zip(warm_entries, vectors, strict=False):
             try:
                 entry.id = await append_warm(app_id, user_id, entry, embedding=vec)
                 written_ids.append(entry.memory_id)
@@ -179,7 +180,8 @@ def _build_entry(user_id: str, app_id: str, session_id: str, cand: dict) -> Memo
 async def _enqueue_consolidate() -> None:
     """hot 硬上限触发时转投整理任务（延迟导入避免循环依赖）。"""
     from codegenx.ai_service.schedule.memory_task_store import (
-        get_memory_task_store,
         TASK_CONSOLIDATE,
+        get_memory_task_store,
     )
+
     await get_memory_task_store().enqueue(TASK_CONSOLIDATE, app_id="*")

@@ -10,6 +10,7 @@ from shared.schema.common import CamelBaseModel
 
 class ScoreResultDTO(CamelBaseModel):
     """单题评分结果：正确性 + 失败分类 + 报告指标。"""
+
     ex: float = 0.0
     valid: float = 0.0
     error_type: str = ""
@@ -22,6 +23,7 @@ class ScoreResultDTO(CamelBaseModel):
 
 class EvalScoreDTO(CamelBaseModel):
     """eval_scores 一行（读）。"""
+
     id: int | None = None
     trace_id: str
     case_id: int | None = None
@@ -34,6 +36,7 @@ class EvalScoreDTO(CamelBaseModel):
 
 class EvalScoreInputDTO(CamelBaseModel):
     """eval_scores 一条待写入评分（trace/evaluator 由调用方给定）。"""
+
     case_id: int | None = None
     name: str
     value: float | None = None

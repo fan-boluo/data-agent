@@ -1,20 +1,17 @@
-import asyncio
 import importlib
 import inspect
-import json
-import sys
-from abc import ABC
 from pathlib import Path
-from typing import Any, Callable
-from pydantic import BaseModel
+from typing import Any
+
 from codegenx.ai_service.component import BaseComponent, ComponentType
-from codegenx.ai_service.tools.base import Tool, BaseTool
-from codegenx.ai_service.tools.file import WriteFileTool, ReadFileTool
+from codegenx.ai_service.tools.base import BaseTool, Tool
+from codegenx.ai_service.tools.file import ReadFileTool, WriteFileTool
 from codegenx.ai_service.utils.config import config
 from shared import log
 
 # 内置工具实现目录：agent/tools/ 只放执行链路，工具实现在 ai_service/tools/
 BUILTIN_TOOLS_DIR = Path(__file__).resolve().parents[2] / "tools"
+
 
 class ToolRegistry(BaseComponent):
     """启动扫描一次的全局工具注册表（进程级组件，子代理用 child_view 出过滤视图）。"""
@@ -49,13 +46,13 @@ class ToolRegistry(BaseComponent):
                 module = importlib.import_module(f"codegenx.ai_service.tools.{module_name}")
                 # log.debug(f"导入模块成功: {module_name}")
                 # 遍历模块里所有成员
-                for name, obj in vars(module).items():
+                for _name, obj in vars(module).items():
                     # 筛选：是类 + 继承自 BaseTool + 不是自身 + 不是抽象基类
                     if (
-                            isinstance(obj, type)  # 是类
-                            and issubclass(obj, BaseTool)  # 继承 BaseTool
-                            and obj is not BaseTool  # 排除基类自身
-                            and not inspect.isabstract(obj)  # 排除抽象基类（SemanticTool 等）
+                        isinstance(obj, type)  # 是类
+                        and issubclass(obj, BaseTool)  # 继承 BaseTool
+                        and obj is not BaseTool  # 排除基类自身
+                        and not inspect.isabstract(obj)  # 排除抽象基类（SemanticTool 等）
                     ):
                         classes.append(obj)
                         # log.debug(f"✅ 找到工具类: {module_name}.{name}")
@@ -65,7 +62,7 @@ class ToolRegistry(BaseComponent):
         # 注册时即排除不启用的工具（config.tools.excluded），build_tool 直接构建无需再过滤
         excluded_names = {str(n).strip() for n in (self.config.tools.excluded or [])}
         for tool_cls in classes:
-            try :
+            try:
                 tool_instance = tool_cls()
                 name = getattr(tool_instance, "name", None)
                 if name in excluded_names:
@@ -97,9 +94,7 @@ class ToolRegistry(BaseComponent):
 
         log.info(f"\n🎉 工具加载完成，总计加载: {len(self.tools)} 个工具")
 
-
-    def child_view(self, excluded: set[str] | None = None,
-                   allowed: list[str] | None = None) -> "ToolRegistry":
+    def child_view(self, excluded: set[str] | None = None, allowed: list[str] | None = None) -> "ToolRegistry":
         """产出过滤子视图：浅拷贝 tool 列表，不重扫目录（P3，docs/SystemApp架构设计.md §6）。
 
         excluded 先剔除（如 subagent/compact），allowed 再白名单裁剪（None=不裁剪）。
@@ -169,12 +164,8 @@ def initialize_tools(system_app) -> ToolRegistry:
     return system_app.register(ToolRegistry)
 
 
-
-if __name__ == '__main__':
-    write_params = {"path": "test_write_tool.txt",
-              "content": "aaaaaaaaaaaaa\naj急急急安51234rf!@#$%^^&&*(())_"
-              }
-
+if __name__ == "__main__":
+    write_params = {"path": "test_write_tool.txt", "content": "aaaaaaaaaaaaa\naj急急急安51234rf!@#$%^^&&*(())_"}
 
     async def test_write():
         write_tool = WriteFileTool()
@@ -182,9 +173,10 @@ if __name__ == '__main__':
         result = await write_tool.execute(write_params)
         print(result)
 
+    read_params = {
+        "path": "test_write_tool.txt",
+    }
 
-    read_params = {"path": "test_write_tool.txt",
-                   }
     async def test_read():
         tool = ReadFileTool()
         tool.validate_params(read_params)

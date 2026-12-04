@@ -9,6 +9,7 @@
   - 存储：resolve_datasource / load_meta / save_contract / load_contract /
           load_recent_contract / save_snapshot
 """
+
 from codegenx.ai_service.semantic.contract.compiler import compile_query
 from codegenx.ai_service.semantic.contract.errors import CLARIFIABLE_CODES, ErrorCode, QAError
 from codegenx.ai_service.semantic.contract.gates import (

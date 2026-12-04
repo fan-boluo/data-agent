@@ -15,6 +15,7 @@ class AppMember(Base):
     项目属主由 app.owner 表达，本表只存普通成员，不设 role 列；
     移除成员走逻辑删除（isDelete=1），重新加入恢复原记录。
     """
+
     __tablename__ = "app_member"
     __table_args__ = (
         Index("uk_app_user", "appId", "userId", unique=True),

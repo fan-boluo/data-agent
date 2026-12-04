@@ -7,6 +7,7 @@
   save_image=true 时才落 PNG（report 内嵌引用/下载用，message_type=IMAGE）；
 - 过期图片清理统一由 `schedule/retention.py` 负责（被报告引用的永久保留）。
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -23,8 +24,9 @@ SUPPORTED_CHART_TYPES = ("bar", "line", "pie", "scatter")
 MAX_SERIES = 4
 
 
-def build_chart_option(chart_type: str, title: str, categories: list[str],
-                       series: list[dict], x_label: str = "", y_label: str = "") -> dict:
+def build_chart_option(
+    chart_type: str, title: str, categories: list[str], series: list[dict], x_label: str = "", y_label: str = ""
+) -> dict:
     """把绘图参数转成 ECharts option（前端直接 setOption 渲染，无需落盘）。
 
     参数已由 execute 校验（chart_type 合法、values 与 categories 等长）。
@@ -37,13 +39,16 @@ def build_chart_option(chart_type: str, title: str, categories: list[str],
             "title": {"text": title, "left": "center"},
             "tooltip": {"trigger": "item"},
             "legend": {"bottom": 0},
-            "series": [{
-                "name": names[0], "type": "pie", "radius": ["35%", "65%"],
-                "avoidLabelOverlap": True,
-                "label": {"show": True, "formatter": "{b}: {d}%"},
-                "data": [{"name": str(c), "value": s0["values"][i]}
-                         for i, c in enumerate(categories)],
-            }],
+            "series": [
+                {
+                    "name": names[0],
+                    "type": "pie",
+                    "radius": ["35%", "65%"],
+                    "avoidLabelOverlap": True,
+                    "label": {"show": True, "formatter": "{b}: {d}%"},
+                    "data": [{"name": str(c), "value": s0["values"][i]} for i, c in enumerate(categories)],
+                }
+            ],
         }
 
     # bar / line / scatter：类目轴 + 多系列
@@ -111,7 +116,8 @@ class PlotChartTool(BaseTool):
                 },
                 "title": {"type": "string", "description": "图表标题（同时作为文件名主体）"},
                 "categories": {
-                    "type": "array", "items": {"type": "string"},
+                    "type": "array",
+                    "items": {"type": "string"},
                     "description": "横轴类目（如月份、品类）；scatter 时为 x 值",
                 },
                 "series": {
@@ -120,8 +126,11 @@ class PlotChartTool(BaseTool):
                         "type": "object",
                         "properties": {
                             "name": {"type": "string", "description": "系列名（图例）"},
-                            "values": {"type": "array", "items": {"type": "number"},
-                                       "description": "与 categories 等长的数值序列"},
+                            "values": {
+                                "type": "array",
+                                "items": {"type": "number"},
+                                "description": "与 categories 等长的数值序列",
+                            },
                         },
                         "required": ["name", "values"],
                     },
@@ -139,15 +148,18 @@ class PlotChartTool(BaseTool):
         }
 
     async def execute(
-        self, params: dict, signal: asyncio.Event | None = None,
+        self,
+        params: dict,
+        signal: asyncio.Event | None = None,
     ) -> ToolResult:
         chart_type = str(params.get("chart_type") or "").strip().lower()
         title = str(params.get("title") or "").strip()
         categories = [str(c) for c in (params.get("categories") or [])]
         series = list(params.get("series") or [])
         if chart_type not in SUPPORTED_CHART_TYPES:
-            return ToolResult(success=False,
-                              message=f"chart_type 仅支持 {'/'.join(SUPPORTED_CHART_TYPES)}，收到: {chart_type}")
+            return ToolResult(
+                success=False, message=f"chart_type 仅支持 {'/'.join(SUPPORTED_CHART_TYPES)}，收到: {chart_type}"
+            )
         if not title:
             return ToolResult(success=False, message="title 为空，请提供图表标题")
         if not categories:
@@ -161,19 +173,22 @@ class PlotChartTool(BaseTool):
                 return ToolResult(
                     success=False,
                     message=f"系列「{s.get('name')}」的 values 长度（{len(values)}）"
-                            f"必须与 categories 数量（{len(categories)}）一致",
+                    f"必须与 categories 数量（{len(categories)}）一致",
                 )
             if not all(isinstance(v, (int, float)) for v in values):
-                return ToolResult(success=False,
-                                  message=f"系列「{s.get('name')}」的 values 必须是数字")
+                return ToolResult(success=False, message=f"系列「{s.get('name')}」的 values 必须是数字")
         if chart_type == "pie" and len(series) > 1:
             log.warning("plot_chart pie 只取第一组系列（共 {} 组）", len(series))
             series = series[:1]
 
         # ── 主产物：ECharts option（前端交互式渲染） ──
         option = build_chart_option(
-            chart_type, title, categories, series,
-            str(params.get("x_label") or ""), str(params.get("y_label") or ""),
+            chart_type,
+            title,
+            categories,
+            series,
+            str(params.get("x_label") or ""),
+            str(params.get("y_label") or ""),
         )
 
         # ── 可选产物：PNG（报告内嵌/下载；仅此路径才引入 matplotlib） ──
@@ -197,11 +212,13 @@ class PlotChartTool(BaseTool):
             extras={"chart_option": option, "images": images},
         )
 
-    async def _save_png(self, params: dict, chart_type: str, title: str,
-                        categories: list[str], series: list[dict]) -> ToolResult:
+    async def _save_png(
+        self, params: dict, chart_type: str, title: str, categories: list[str], series: list[dict]
+    ) -> ToolResult:
         """渲染 PNG 到系统产物目录 charts/（Agg 后端 + 中文字体，固定尺寸）。"""
         try:
             import matplotlib
+
             matplotlib.use("Agg")
             import matplotlib.pyplot as plt
         except ImportError as exc:
@@ -216,8 +233,7 @@ class PlotChartTool(BaseTool):
             if chart_type == "bar":
                 width = 0.8 / len(series)
                 for i, s in enumerate(series):
-                    ax.bar([xi + i * width for xi in x], s["values"], width,
-                           label=str(s.get("name") or f"系列{i + 1}"))
+                    ax.bar([xi + i * width for xi in x], s["values"], width, label=str(s.get("name") or f"系列{i + 1}"))
                 ax.set_xticks([xi + 0.4 - width / 2 for xi in x])
                 ax.set_xticklabels(categories, fontsize=9)
             elif chart_type == "line":
@@ -248,14 +264,12 @@ class PlotChartTool(BaseTool):
             chart_dir = (sess.output_dir() / "charts").resolve()
             chart_dir.mkdir(parents=True, exist_ok=True)
             safe_title = re.sub(r'[\\/:*?"<>|\s]+', "_", title)[:50] or "chart"
-            filename = str(params.get("filename") or "").strip() or \
-                f"{safe_title}_{time.strftime('%Y%m%d_%H%M%S')}.png"
+            filename = str(params.get("filename") or "").strip() or f"{safe_title}_{time.strftime('%Y%m%d_%H%M%S')}.png"
             if not filename.lower().endswith(".png"):
                 filename += ".png"
             file_path = chart_dir / filename
             fig.savefig(file_path)
-            log.info("PlotChartTool PNG 已落盘 | path={} | type={} | series={}",
-                     file_path, chart_type, len(series))
+            log.info("PlotChartTool PNG 已落盘 | path={} | type={} | series={}", file_path, chart_type, len(series))
             return ToolResult(success=True, extras={"images": [f"charts/{filename}"]})
         except OSError as exc:
             return ToolResult(success=False, message=f"图表保存失败: {exc}")

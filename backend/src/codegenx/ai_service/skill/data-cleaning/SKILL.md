@@ -51,27 +51,29 @@ import pandas as pd
 from sklearn.preprocessing import StandardScaler
 
 # 1.读取原始数据
-df = pd.read_csv('data/raw.csv')
+df = pd.read_csv("data/raw.csv")
+
 
 def analysis_data(df):
     # 数据质量探查
-    
+
     # ①缺失值探查：字段缺失率降序排序
     missing = df.isna().mean().sort_values(ascending=False)
-    
+
     # ②日期类型规范化
-    if 'date' in df.columns:
-        df['date'] = pd.to_datetime(df['date'], errors='coerce')
-    
+    if "date" in df.columns:
+        df["date"] = pd.to_datetime(df["date"], errors="coerce")
+
     # ③IQR四分位标记amount数值异常
-    q1 = df['amount'].quantile(0.25)
-    q3 = df['amount'].quantile(0.75)
+    q1 = df["amount"].quantile(0.25)
+    q3 = df["amount"].quantile(0.75)
     ir = q3 - q1
     # True=异常数据
-    df['amount_outlier'] = ~df['amount'].between(q1 - 1.5*ir, q3 + 1.5*ir)
+    df["amount_outlier"] = ~df["amount"].between(q1 - 1.5 * ir, q3 + 1.5 * ir)
 
     # 可扩展：去重df.drop_duplicates()、缺失填充、分箱离散、多源合并等逻辑
-    
+
+
 # 探查数据情况，输出数据质量信息
 analysis_data(df)
 

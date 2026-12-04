@@ -7,6 +7,7 @@ PostgreSQL 业务库裸 SQL 通道（asyncpg，按库名分池）。
     跨库只读场景使用；池按 datasource 库名分池，与元数据库池隔离；
   - 池类复用 postgres_client.PoolCache，关闭统一由 shutdown_postgres_engine() 触发。
 """
+
 from __future__ import annotations
 
 import re

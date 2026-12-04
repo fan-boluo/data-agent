@@ -11,7 +11,6 @@
 from __future__ import annotations
 
 import datetime
-from typing import List
 
 from jinja2 import Template
 from pydantic import BaseModel, Field
@@ -87,16 +86,16 @@ class PromptConfig(BaseModel):
     desc: str = ""
     is_retry_chat: bool = False
     retry_goal: str = ""
-    retry_constraints: List[str] = Field(default_factory=list)
-    constraints: List[str] = Field(default_factory=list)
+    retry_constraints: list[str] = Field(default_factory=list)
+    constraints: list[str] = Field(default_factory=list)
     resource_prompt: str = ""  # 项目信息
     expand_prompt: str = ""
     now_time: str = ""
     examples: str = ""
     out_schema: str = ""
-    memory_prompt:str = "",
-    taskbord_prompt:str = ""
-    skill_prompt:str = ""
+    memory_prompt: str = ("",)
+    taskbord_prompt: str = ""
+    skill_prompt: str = ""
 
     def resolve_fields(self, params: dict | None = None) -> dict:
         """预渲染各字段中嵌入的 {{...}} 变量，返回最终字段值。
@@ -115,9 +114,7 @@ class PromptConfig(BaseModel):
 
     def render(self, resolved: dict) -> str:
         """用已解析的字段值渲染主模板（不再二次解析嵌套变量）。"""
-        now_time = resolved.get("now_time") or datetime.datetime.now().strftime(
-            "%Y-%m-%d %H:%M:%S"
-        )
+        now_time = resolved.get("now_time") or datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         template = Template(_DEFAULT_SYSTEM_TEMPLATE)
         return template.render(
             role=resolved.get("role", ""),

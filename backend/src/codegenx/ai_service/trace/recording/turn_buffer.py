@@ -1,4 +1,5 @@
 """单条 trace 的内存记录：运行中快照、turn span、子 span 与聚合指标。"""
+
 from __future__ import annotations
 
 import time
@@ -69,12 +70,19 @@ class TurnBuffer:
         tags = dict(self.trace_row.tags)
         tags.update({"tool_calls": tool_calls, "context_usage": round(self.max_context_usage, 4)})
         self.trace_row = replace(
-            self.trace_row, status=status, error=error or None,
+            self.trace_row,
+            status=status,
+            error=error or None,
             total_tokens=prompt_tokens + completion_tokens,
-            prompt_tokens=prompt_tokens, completion_tokens=completion_tokens, model=model,
-            duration_ms=duration, ended_at=datetime.fromtimestamp(
-                finished_at or time.time(), tz=UTC,
-            ), tags=tags,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            model=model,
+            duration_ms=duration,
+            ended_at=datetime.fromtimestamp(
+                finished_at or time.time(),
+                tz=UTC,
+            ),
+            tags=tags,
         )
         self.turn_span.duration_ms = duration
         self.turn_span.status = status

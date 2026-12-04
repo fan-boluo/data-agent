@@ -1,8 +1,10 @@
-from enum import Enum
+from enum import StrEnum
 from typing import Any
+
 from pydantic import BaseModel
 
-class AgentState(str, Enum):
+
+class AgentState(StrEnum):
     SUCCESS = "success"
     ERROR = "error"
     IDLE = "idle"
@@ -12,7 +14,7 @@ class AgentState(str, Enum):
     STOPPED = "stopped"
 
 
-class AgentEventType(str, Enum):
+class AgentEventType(StrEnum):
     ON_TURN_START = "OnTurnStart"
     LLM_THINKING_START = "LLM_Thinking_Start"
     LLM_RESPONSE_CHUNK = "LLM_Response_Chunk"
@@ -26,7 +28,8 @@ class AgentEventType(str, Enum):
     # HITL 闸门：高风险工具调用挂起，等待人工审批（前端弹窗消费）
     APPROVAL_REQUIRED = "ApprovalRequired"
 
-class MessageType(str, Enum):
+
+class MessageType(StrEnum):
     TEXT = "TEXT"
     # CHART：ECharts option（JSON）驱动前端交互式渲染
     # IMAGE：普通图片（PNG/SVG 等）文件渲染
@@ -36,10 +39,10 @@ class MessageType(str, Enum):
 
 
 class AgentEvent(BaseModel):
-    session_id:str
-    request_id:str
-    round_counter:int
+    session_id: str
+    request_id: str
+    round_counter: int
     event_type: AgentEventType
     data: Any = None
     state: AgentState
-    message_type : MessageType = MessageType.TEXT
+    message_type: MessageType = MessageType.TEXT

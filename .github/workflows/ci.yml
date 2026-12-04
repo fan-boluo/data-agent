@@ -23,10 +23,9 @@ jobs:
       - run: uv --directory backend lock --check
 
   # 静态检查 + 类型检查
-  # 存量代码尚未 lint-clean（约 548 条），先只报告不阻塞；清零后移除 continue-on-error
+  # lint 债已清零（ruff/format/mypy/tach/yamllint 全绿），恢复为阻塞门禁
   quality:
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6

@@ -1,15 +1,15 @@
-﻿"""
+"""
 语义层在线检索：embedding + 混合召回 + 上下文组装。
 
 职责边界：
   - 只做“召回与格式化”，不生成 SQL、不调用 LLM；
   - embedding 失败/超时自动降级为关键词通道（不要让向量服务拖垮分析主链路）。
 """
+
 from __future__ import annotations
 
 import asyncio
 
-from shared import log
 from codegenx.ai_service.semantic.model.cards import (
     fmt_metric_card,
     fmt_table_card,
@@ -17,6 +17,7 @@ from codegenx.ai_service.semantic.model.cards import (
 )
 from codegenx.ai_service.semantic.store import pg_store
 from codegenx.ai_service.utils.config import config
+from shared import log
 
 # embedding 属于共享基础设施（与记忆系统共用模型配置），此处只借用客户端
 
@@ -50,42 +51,64 @@ async def _with_keyword_fallback(call, *args, embedding: list[float] | None, **k
 
 
 async def search_tables(
-    query: str, *, datasource: str | None = None, domain: str | None = None,
-    top_k: int | None = None, embedding: list[float] | None = None,
+    query: str,
+    *,
+    datasource: str | None = None,
+    domain: str | None = None,
+    top_k: int | None = None,
+    embedding: list[float] | None = None,
 ) -> list[dict]:
     s = config.semantic
     emb = embedding if embedding is not None else await embed_query(query)
     return await _with_keyword_fallback(
-        pg_store.search_tables, query, embedding=emb,
-        datasource=datasource, domain=domain,
+        pg_store.search_tables,
+        query,
+        embedding=emb,
+        datasource=datasource,
+        domain=domain,
         top_k=top_k or s.recall_top_k,
-        min_score=s.min_score, vector_weight=s.hybrid_vector_weight,
+        min_score=s.min_score,
+        vector_weight=s.hybrid_vector_weight,
     )
 
 
 async def search_metrics(
-    query: str, *, datasource: str | None = None,
-    top_k: int | None = None, embedding: list[float] | None = None,
+    query: str,
+    *,
+    datasource: str | None = None,
+    top_k: int | None = None,
+    embedding: list[float] | None = None,
 ) -> list[dict]:
     s = config.semantic
     emb = embedding if embedding is not None else await embed_query(query)
     return await _with_keyword_fallback(
-        pg_store.search_metrics, query, embedding=emb,
-        datasource=datasource, top_k=top_k or s.metric_top_k,
-        min_score=s.min_score, vector_weight=s.hybrid_vector_weight,
+        pg_store.search_metrics,
+        query,
+        embedding=emb,
+        datasource=datasource,
+        top_k=top_k or s.metric_top_k,
+        min_score=s.min_score,
+        vector_weight=s.hybrid_vector_weight,
     )
 
 
 async def search_verified_queries(
-    question: str, *, datasource: str | None = None,
-    top_k: int | None = None, embedding: list[float] | None = None,
+    question: str,
+    *,
+    datasource: str | None = None,
+    top_k: int | None = None,
+    embedding: list[float] | None = None,
 ) -> list[dict]:
     s = config.semantic
     emb = embedding if embedding is not None else await embed_query(question)
     return await _with_keyword_fallback(
-        pg_store.search_verified_queries, question, embedding=emb,
-        datasource=datasource, top_k=top_k or s.verified_query_top_k,
-        min_score=s.min_score, vector_weight=s.hybrid_vector_weight,
+        pg_store.search_verified_queries,
+        question,
+        embedding=emb,
+        datasource=datasource,
+        top_k=top_k or s.verified_query_top_k,
+        min_score=s.min_score,
+        vector_weight=s.hybrid_vector_weight,
     )
 
 

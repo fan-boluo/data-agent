@@ -23,20 +23,20 @@ from __future__ import annotations
 
 import asyncio
 import json
-import re
 import traceback
 from contextlib import suppress
 from pathlib import Path
-from codegenx.ai_service.context.session_context import SummaryState
-from shared import log
-from shared.constants import get_session_dir
-from codegenx.ai_service.component import BaseComponent, ComponentType
+
 from codegenx.ai_service.compact.prompt import get_compact_user_summary_message
+from codegenx.ai_service.component import BaseComponent, ComponentType
+from codegenx.ai_service.context.session_context import SummaryState
 from codegenx.ai_service.llm.async_client import get_llm
 from codegenx.ai_service.llm.errors import classify_llm_error
 from codegenx.ai_service.llm.resilience import get_breaker, resilient_invoke
-from codegenx.ai_service.utils.context_utils import rough_tokens
 from codegenx.ai_service.utils.config import config, split_model_chain
+from codegenx.ai_service.utils.context_utils import rough_tokens
+from shared import log
+from shared.constants import get_session_dir
 
 # 单次摘要提取最多喂入的消息条数（水位增量超限时从最老开始截断，剩余下轮补摘）
 MAX_EXTRACT_MESSAGES = config.compact.summary_extract_max_messages or 200
@@ -134,7 +134,8 @@ class SessionSummaryService(BaseComponent):
         BaseComponent.__init__(self, system_app)
         # 初始化即解析摘要模型链（压缩族共用 compact.model_name，逗号分隔，空则默认模型）
         self._model_chain: list[str] = split_model_chain(
-            config.compact.model_name, config.get_default_model(),
+            config.compact.model_name,
+            config.get_default_model(),
         )
 
     def init_app(self, system_app) -> None:
@@ -152,7 +153,6 @@ class SessionSummaryService(BaseComponent):
     def model_chain(self) -> list[str]:
         return list(self._model_chain)
 
-
     # ── 对外接口 ──────────────────────────────────────────────────────────────
 
     def load(self, *, user_id: str, app_id: str, session_id: str) -> str:
@@ -166,8 +166,12 @@ class SessionSummaryService(BaseComponent):
             return ""
 
     def save_state(
-        self, state: SummaryState, *,
-        user_id: str, app_id: str, session_id: str,
+        self,
+        state: SummaryState,
+        *,
+        user_id: str,
+        app_id: str,
+        session_id: str,
     ) -> None:
         """SummaryState 水位落盘（摘要推进或 compact 重置后调用，会话恢复时可还原）。"""
         path = get_session_summary_state_path(user_id, app_id, session_id)
@@ -183,7 +187,11 @@ class SessionSummaryService(BaseComponent):
             log.warning("[summary] 水位落盘失败: {}", exc)
 
     def load_state(
-        self, *, user_id: str, app_id: str, session_id: str,
+        self,
+        *,
+        user_id: str,
+        app_id: str,
+        session_id: str,
     ) -> dict | None:
         """读取 SummaryState 落盘文件；不存在或损坏返回 None。"""
         path = get_session_summary_state_path(user_id, app_id, session_id)
@@ -212,8 +220,10 @@ class SessionSummaryService(BaseComponent):
         """构造合成 user/assistant 对（注入 chat_messages 首部，格式与 compact Path A 一致）。"""
         return (
             {"role": "user", "content": get_compact_user_summary_message(summary)},
-            {"role": "assistant",
-             "content": "I'll continue from where we left off. I have the context from the previous session."},
+            {
+                "role": "assistant",
+                "content": "I'll continue from where we left off. I have the context from the previous session.",
+            },
         )
 
     def fire_extract(
@@ -239,8 +249,11 @@ class SessionSummaryService(BaseComponent):
         messages_snapshot = list(messages)
         state.extract_task = asyncio.create_task(
             self._extract(
-                state, messages_snapshot,
-                user_id=user_id, app_id=app_id, session_id=session_id,
+                state,
+                messages_snapshot,
+                user_id=user_id,
+                app_id=app_id,
+                session_id=session_id,
                 trigger=trigger,
             )
         )
@@ -293,9 +306,14 @@ class SessionSummaryService(BaseComponent):
             current_notes = self._load_from_path(path)
             # 后台提取独立 root trace：llm span/token 归因真实 app（docs/链路追踪设计.md §5）
             from codegenx.ai_service.trace import background_trace
+
             async with background_trace(
-                "session_summary", session_id=session_id, app_id=app_id, user_id=user_id,
-                note=f"摘要提取 {len(fed)} 条消息", trigger_event=trigger,
+                "session_summary",
+                session_id=session_id,
+                app_id=app_id,
+                user_id=user_id,
+                note=f"摘要提取 {len(fed)} 条消息",
+                trigger_event=trigger,
             ):
                 summary = await self._summarize(fed, current_notes, str(path))
             if summary is None:
@@ -306,12 +324,12 @@ class SessionSummaryService(BaseComponent):
             # 摘要写盘成功 → 推进水位到实际喂入的下一条 index（单写者=本后台任务）
             state.extract_msg_idx = consumed_idx
             # 水位随写盘落盘，保证会话恢复时能还原
-            self.save_state(
-                state, user_id=user_id, app_id=app_id, session_id=session_id
-            )
+            self.save_state(state, user_id=user_id, app_id=app_id, session_id=session_id)
             log.debug(
                 "session summary 压缩完成:{} 水位 {} → {}",
-                path, start_idx, consumed_idx,
+                path,
+                start_idx,
+                consumed_idx,
             )
         except Exception as exc:
             err_class = classify_llm_error(exc)

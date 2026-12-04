@@ -8,6 +8,7 @@
   - 熔断（与 LLM/工具级同构的三态状态机）：服务硬宕时快速失败，
     避免每批都付出全额重试超时；调用方已有降级路径（关键词召回/留待补写）
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -17,10 +18,10 @@ from functools import lru_cache
 import httpx
 from openai import AsyncOpenAI
 
-from shared import log
 from codegenx.ai_service.llm.resilience import CircuitBreaker
 from codegenx.ai_service.trace.metrics import classify_embedding_error, feed_embedding_call
 from codegenx.ai_service.utils.config import config
+from shared import log
 
 BATCH_SIZE = 10
 RETRY_TIMES = 2
@@ -41,12 +42,14 @@ class EmbeddingClient:
         if not api_key:
             # 兼容只配了全局 AI_* 环境变量的部署
             from shared.config.config import get_settings
+
             api_key = get_settings().ai_api_key
             api_base = api_base if provider.api_base else get_settings().ai_base_url
 
         # 显式禁用代理（避免继承 Windows 系统代理导致 Connection error）
         http_client = httpx.AsyncClient(
-            proxy=None, trust_env=False,
+            proxy=None,
+            trust_env=False,
             timeout=httpx.Timeout(float(emb.api_timeout_seconds), connect=15.0),
         )
         self.client = AsyncOpenAI(
@@ -58,7 +61,9 @@ class EmbeddingClient:
         log.info(
             "embedding 客户端初始化: provider={} base_url={} model={} dim={}",
             config.get_provider_name_by_model_name(self.model_name),
-            api_base.rstrip("/"), self.model_name, self.dimensions,
+            api_base.rstrip("/"),
+            self.model_name,
+            self.dimensions,
         )
         # embedding 级熔断器：key=provider:model，指标前缀 embedding_*
         self._breaker = CircuitBreaker(
@@ -81,7 +86,7 @@ class EmbeddingClient:
         results: list[list[float]] = []
         try:
             for start in range(0, len(texts), BATCH_SIZE):
-                batch = texts[start:start + BATCH_SIZE]
+                batch = texts[start : start + BATCH_SIZE]
                 results.extend(await self._embed_batch_with_retry(batch))
         except asyncio.CancelledError:
             await self._breaker.release()  # 取消：归还半开探测名额

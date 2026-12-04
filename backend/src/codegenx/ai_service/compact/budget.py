@@ -23,6 +23,7 @@ from dataclasses import dataclass
 
 from codegenx.ai_service.compact.thresholds import estimate_tokens
 from shared import log
+
 # ── 占位文案（尽量短，驱逐本身也要省 tokens） ────────────────────────────────
 TOOL_PLACEHOLDER = "[工具 {name} 的结果已因上下文预算移出，需要时请重新调用该工具]"
 HISTORY_PLACEHOLDER = "[该历史消息已因上下文预算移出，原文见会话记录]"
@@ -81,19 +82,14 @@ def enforce_budget_inplace(
 
     # 分区：最后一条 user 之前 = 中段历史（只降级 assistant 文本，user 提问永不驱逐）；
     # tool 消息全列表收集（均在循环区）
-    last_user_idx = max(
-        (i for i, m in enumerate(messages) if m.get("role") == "user"), default=-1
-    )
+    last_user_idx = max((i for i, m in enumerate(messages) if m.get("role") == "user"), default=-1)
     history_idx = [
-        i for i in range(0, last_user_idx)
-        if messages[i].get("role") == "assistant" and messages[i].get("content")
+        i for i in range(0, last_user_idx) if messages[i].get("role") == "assistant" and messages[i].get("content")
     ]
     tool_idx = [i for i, m in enumerate(messages) if m.get("role") == "tool"]
 
     # 优先级 1：工具结果原文降级（保护最近 N 条；原文可经重新调用工具回捞）
-    evictable_tools = (
-        tool_idx[:-protect_last_n_tool_results] if protect_last_n_tool_results > 0 else tool_idx
-    )
+    evictable_tools = tool_idx[:-protect_last_n_tool_results] if protect_last_n_tool_results > 0 else tool_idx
     for i in evictable_tools:
         if report.ok:
             break
@@ -131,7 +127,7 @@ SECTION_EVICTION_ORDER = (
     "expand_prompt",
     "taskbord_prompt",
     "examples",
-    "tool_schema"
+    "tool_schema",
 )
 
 # 分区驱逐占位文案：清空分区时在原位留一句短提示，让模型感知该信息被临时移出、
@@ -165,11 +161,7 @@ def schema_tokens(tools: list[dict]) -> int:
 def _strip_param_descriptions(schema):
     """递归移除 JSON Schema 里的 description（保留 name/type/enum/required）。"""
     if isinstance(schema, dict):
-        return {
-            k: _strip_param_descriptions(v)
-            for k, v in schema.items()
-            if k != "description"
-        }
+        return {k: _strip_param_descriptions(v) for k, v in schema.items() if k != "description"}
     if isinstance(schema, list):
         return [_strip_param_descriptions(item) for item in schema]
     return schema
@@ -221,6 +213,5 @@ def compress_tool_catalog(
     # 第 3 级：描述压到首句长度（仍不删工具）
     compressed = _truncate_descriptions(compressed, 80, strip_params=True)
     after = schema_tokens(compressed)
-    log.warning("tools schema 压缩后仍超预算：{} -> {} tokens（budget={}），保留全部工具",
-                before, after, budget)
+    log.warning("tools schema 压缩后仍超预算：{} -> {} tokens（budget={}），保留全部工具", before, after, budget)
     return compressed, before, after

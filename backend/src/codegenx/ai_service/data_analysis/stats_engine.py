@@ -15,12 +15,11 @@ from typing import Any
 
 import numpy as np
 
-
 # 采样阈值：(max_rows, sample_pct)
 _SAMPLE_THRESHOLDS = [
-    (100_000, 100),   # < 10万 → 全量
-    (500_000, 10),    # 10万-50万 → 10%
-    (2_000_000, 5),   # 50万-200万 → 5%
+    (100_000, 100),  # < 10万 → 全量
+    (500_000, 10),  # 10万-50万 → 10%
+    (2_000_000, 5),  # 50万-200万 → 5%
     (float("inf"), 1),  # > 200万 → 1%
 ]
 
@@ -53,6 +52,7 @@ def _sample_indices(total_rows: int, sample_pct: int) -> np.ndarray:
 
 # ── 数值统计 ──────────────────────────────────────────────
 
+
 def compute_numeric_stats(values: np.ndarray, sample_pct: int = 100) -> dict[str, Any]:
     """对一维数值数组计算描述性统计。
     values 中 NaN 会被自动跳过。
@@ -81,6 +81,7 @@ def compute_numeric_stats(values: np.ndarray, sample_pct: int = 100) -> dict[str
 
 # ── 类别统计 ──────────────────────────────────────────────
 
+
 def compute_categorical_stats(values: np.ndarray, max_distinct: int = MAX_DISTINCT_VALUES) -> dict[str, Any]:
     """对一维类别数组做频率统计。
     去重值超过 max_distinct 时截断并标注。
@@ -104,8 +105,7 @@ def compute_categorical_stats(values: np.ndarray, max_distinct: int = MAX_DISTIN
     sorted_idx = np.argsort(counts)[::-1]
     top_n = min(MAX_CATEGORY_TOP, len(unique_vals))
     top_items = [
-        {"value": str(unique_vals[i]), "count": int(counts[i]),
-         "pct": round(float(counts[i]) / max(total, 1) * 100, 1)}
+        {"value": str(unique_vals[i]), "count": int(counts[i]), "pct": round(float(counts[i]) / max(total, 1) * 100, 1)}
         for i in sorted_idx[:top_n]
     ]
 
@@ -120,7 +120,10 @@ def compute_categorical_stats(values: np.ndarray, max_distinct: int = MAX_DISTIN
 
 # ── 相关性 ────────────────────────────────────────────────
 
-def compute_correlation(matrix: np.ndarray, col_names: list[str], max_pairs: int = MAX_CORRELATION_PAIRS) -> dict[str, Any]:
+
+def compute_correlation(
+    matrix: np.ndarray, col_names: list[str], max_pairs: int = MAX_CORRELATION_PAIRS
+) -> dict[str, Any]:
     """计算数值列之间的 Pearson 相关系数矩阵。
     返回绝对值最大的 N 对。
     """
@@ -132,11 +135,13 @@ def compute_correlation(matrix: np.ndarray, col_names: list[str], max_pairs: int
     pairs = []
     for i in range(n_cols):
         for j in range(i + 1, n_cols):
-            pairs.append({
-                "col_a": col_names[i],
-                "col_b": col_names[j],
-                "correlation": round(float(corr[i, j]), 4),
-            })
+            pairs.append(
+                {
+                    "col_a": col_names[i],
+                    "col_b": col_names[j],
+                    "correlation": round(float(corr[i, j]), 4),
+                }
+            )
 
     pairs.sort(key=lambda x: abs(x["correlation"]), reverse=True)
     return {"pairs": pairs[:max_pairs]}
@@ -144,14 +149,15 @@ def compute_correlation(matrix: np.ndarray, col_names: list[str], max_pairs: int
 
 # ── 列类型推断 ────────────────────────────────────────────
 
+
 def _safe_isna(values: np.ndarray):
     """跨平台的缺失值检查（不依赖 pandas）。"""
-    if values.dtype.kind in ('f', 'c'):  # float/complex
+    if values.dtype.kind in ("f", "c"):  # float/complex
         return np.isnan(values)
-    if values.dtype.kind in ('U', 'S', 'O'):  # string/object
+    if values.dtype.kind in ("U", "S", "O"):  # string/object
         # 检查 None 和空字符串
         is_none = np.array([v is None for v in values])
-        is_empty = np.array([str(v).strip() == '' for v in values])
+        is_empty = np.array([str(v).strip() == "" for v in values])
         return is_none | is_empty
     return np.zeros(len(values), dtype=bool)
 
@@ -160,14 +166,18 @@ def _try_to_datetime(values: np.ndarray) -> bool:
     """判断 values 是否可被解析为时间。不依赖 pandas。"""
     try:
         from datetime import datetime
+
         # 采样 5 个值尝试解析
         sample = values[~_safe_isna(values)][:5]
         for v in sample:
             s = str(v).strip()
             # 尝试常见的日期时间格式
             formats = [
-                "%Y-%m-%d", "%Y-%m-%d %H:%M:%S", "%Y/%m/%d",
-                "%Y-%m-%dT%H:%M:%S", "%m/%d/%Y",
+                "%Y-%m-%d",
+                "%Y-%m-%d %H:%M:%S",
+                "%Y/%m/%d",
+                "%Y-%m-%dT%H:%M:%S",
+                "%m/%d/%Y",
             ]
             parsed = False
             for fmt in formats:
@@ -205,10 +215,11 @@ def _infer_dtype(values: np.ndarray) -> str:
 
 def infer_column_types(col_names: list[str], columns: list[np.ndarray]) -> dict[str, str]:
     """批量推断所有列的类型。"""
-    return {name: _infer_dtype(col) for name, col in zip(col_names, columns)}
+    return {name: _infer_dtype(col) for name, col in zip(col_names, columns, strict=False)}
 
 
 # ── 格式化输出 ────────────────────────────────────────────
+
 
 def format_numeric_stats(col_name: str, stats: dict) -> str:
     """单列数值统计 → 字符串。"""
@@ -220,8 +231,7 @@ def format_numeric_stats(col_name: str, stats: dict) -> str:
         f"    count={stats.get('~count', stats.get('count'))}, "
         f"missing={stats.get('~missing', stats.get('missing'))}"
         f" ({stats.get('~missing_pct', stats.get('missing_pct'))}%)",
-        f"    mean{est}={stats.get('~mean', stats.get('mean'))}, "
-        f"std{est}={stats.get('~std', stats.get('std'))}",
+        f"    mean{est}={stats.get('~mean', stats.get('mean'))}, std{est}={stats.get('~std', stats.get('std'))}",
         f"    min{est}={stats.get('~min', stats.get('min'))}, "
         f"p25{est}={stats.get('~p25', stats.get('p25'))}, "
         f"p50{est}={stats.get('~p50', stats.get('p50'))}, "
@@ -235,8 +245,7 @@ def format_categorical_stats(col_name: str, stats: dict) -> str:
     """单列类别统计 → 字符串。"""
     truncated = " [去重统计已截断]" if stats.get("truncated") else ""
     lines = [
-        f"  {col_name}: distinct={stats['distinct']}{truncated}, "
-        f"missing={stats['missing']} ({stats['missing_pct']}%)",
+        f"  {col_name}: distinct={stats['distinct']}{truncated}, missing={stats['missing']} ({stats['missing_pct']}%)",
     ]
     for item in stats.get("top_values", []):
         lines.append(f"    {item['value']}: {item['count']} ({item['pct']}%)")
@@ -256,6 +265,7 @@ def format_correlation(corr: dict) -> str:
 # 尝试 import pandas（可选依赖，CSV 工具需要）
 try:
     import pandas as pd
+
     _HAS_PANDAS = True
 except ImportError:
     pd = None  # type: ignore

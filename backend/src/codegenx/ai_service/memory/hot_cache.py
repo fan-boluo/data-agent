@@ -9,12 +9,13 @@ key: mem:hot:{app_id}:{user_id}  String(JSON)  TTL 24h
 
 Redis 只做缓存绝不做真源：不可用时直接回落 MySQL（idx_hot_load 单点查很快）。
 """
+
 from __future__ import annotations
 
 import json
 
-from shared import log
 from codegenx.ai_service.memory import metrics
+from shared import log
 
 HOT_CACHE_TTL_SECONDS = 86400  # 24h
 
@@ -25,6 +26,7 @@ def _key(app_id: str, user_id: str) -> str:
 
 def _redis():
     from db.redis.redis_client import redis_client
+
     return redis_client
 
 

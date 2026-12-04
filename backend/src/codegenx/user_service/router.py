@@ -12,11 +12,6 @@ from pydantic import BaseModel
 from codegenx.gateway.middleware.auth import login_and_create_token, require_login
 from codegenx.gateway.middleware.jwt_auth import JWTAuth, JWTUser
 from codegenx.gateway.services.jwt_revocation_service import get_revocation_service
-from codegenx.user_service.user_service import UserService
-from db.mysql.session import get_db_session
-from shared.exceptions.business_exception import BusinessException
-from shared.exceptions.error_code import ErrorCode
-from shared.schema.common import BaseResponse, DeleteRequest, PageData
 from codegenx.user_service.schema.user import (
     LoginUserVO,
     UserAddRequest,
@@ -26,6 +21,11 @@ from codegenx.user_service.schema.user import (
     UserUpdateRequest,
     UserVO,
 )
+from codegenx.user_service.user_service import UserService
+from db.mysql.session import get_db_session
+from shared.exceptions.business_exception import BusinessException
+from shared.exceptions.error_code import ErrorCode
+from shared.schema.common import BaseResponse, DeleteRequest, PageData
 from shared.utils.result_utils import success
 
 router = APIRouter(prefix="/user", tags=["user"])
@@ -33,6 +33,7 @@ router = APIRouter(prefix="/user", tags=["user"])
 
 class LogoutAllRequest(BaseModel):
     """Request to revoke all user tokens across all devices."""
+
     revoke_all: bool = False
 
 

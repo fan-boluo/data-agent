@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any
+
+from pydantic import BaseModel
 
 from codegenx.ai_service.agent.action import ActOutput
-from pydantic import BaseModel
 from codegenx.ai_service.agent.runtime_schema import RuntimeSessionState
 from codegenx.ai_service.prompt.prompt_manager import PromptConfig
 
@@ -17,6 +17,7 @@ class Agent(ABC):
     在系统初始化时读取配置并填充 agent_config 类属性；register() 类方法
     将自身规格注册到 AgentRegistry。
     """
+
     name: str = ""
     agent_config: Any = None  # 由 resolve_agent_config() 类方法填充
     profile: PromptConfig = None
@@ -42,12 +43,13 @@ class Agent(ABC):
         """Send a message to another agent (recipient 为对方 role，"*" 广播)."""
 
     @abstractmethod
-    async def act(self, llm_response: dict[str, Any], session_state: RuntimeSessionState,
-                  **kwargs) -> ActOutput:
+    async def act(self, llm_response: dict[str, Any], session_state: RuntimeSessionState, **kwargs) -> ActOutput:
         """Perform actions."""
 
     @abstractmethod
-    async def think(self, messages: list[dict[str, Any]],is_stream:bool,session_state:RuntimeSessionState) -> dict[Any, Any]:
+    async def think(
+        self, messages: list[dict[str, Any]], is_stream: bool, session_state: RuntimeSessionState
+    ) -> dict[Any, Any]:
         """Think and reason about the current task goal."""
 
     @abstractmethod
@@ -56,7 +58,8 @@ class Agent(ABC):
 
     @abstractmethod
     async def observation(self, msg: AgentMessage, act_output: ActOutput, llm_response: dict[Any, Any]) -> AgentMessage:
-        """  action之后的操作，根据action的结果决定下一步操作"""
+        """action之后的操作，根据action的结果决定下一步操作"""
+
     # ------------------------------------------------------------------ 类方法：配置解析与注册
 
     @classmethod
@@ -65,6 +68,8 @@ class Agent(ABC):
 
         子类（如 BaseReActAgent）可覆盖以读取更丰富的配置字段。
         """
+        # 默认无配置：非抽象扩展点，未覆盖的子类不做任何处理
+        return None
 
     @classmethod
     def register(cls) -> None:
@@ -72,6 +77,8 @@ class Agent(ABC):
 
         从类属性 id/role/name/desc + cls 本身构建 AgentSpec 并注册。
         """
+        # 默认不注册：由 BaseReActAgent 等中间基类统一覆盖
+        return None
 
 
 class AgentMessage(BaseModel):
@@ -87,22 +94,20 @@ class AgentMessage(BaseModel):
     """
 
     # ── 信封：路由与追踪（调度器 AutoPlanManager 消费） ──
-    sender: str = ""               # 发送方 agent_name；"user" 表示用户
-    recipient: str = ""            # 接收方 agent_name；"user" 表示面向用户的终答
-    request_id: str = ""           # 任务关联 ID（复用请求 ID）
+    sender: str = ""  # 发送方 agent_name；"user" 表示用户
+    recipient: str = ""  # 接收方 agent_name；"user" 表示面向用户的终答
+    request_id: str = ""  # 任务关联 ID（复用请求 ID）
     session_id: str = ""
 
     # ── 载荷：接收方消费 ──
-    task: str = ""                 # 要求接收方完成的任务文本
-    result: str = ""               # 发送方执行结果 / 面向用户的答复
-    task_id: int | None = None     # 看板任务 ID：派发下传、回传原样带回（计划链路闭环握手）
-    step_id: int | None = None     # 计划步骤号（计划任务派发携带）
+    task: str = ""  # 要求接收方完成的任务文本
+    result: str = ""  # 发送方执行结果 / 面向用户的答复
+    task_id: int | None = None  # 看板任务 ID：派发下传、回传原样带回（计划链路闭环握手）
+    step_id: int | None = None  # 计划步骤号（计划任务派发携带）
 
     # ── 状态与低频扩展 ──
-    success: bool | None = None    # 发送方执行成败
+    success: bool | None = None  # 发送方执行成败
     metadata: dict[str, Any] = {}  # 低频扩展；禁止承载上述一等字段语义
 
     def show(self):
-        return f"{self.sender} ->{self.recipient}\n" \
-                f"task: {self.task_id}: {self.task}\n" \
-                f"metadata: {self.metadata}\n"
+        return f"{self.sender} ->{self.recipient}\ntask: {self.task_id}: {self.task}\nmetadata: {self.metadata}\n"

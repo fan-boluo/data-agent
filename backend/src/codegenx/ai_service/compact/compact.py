@@ -22,47 +22,49 @@ Failure handling（统一出口）
   • Path A 不经 LLM、不受熔断影响（永远安全且零成本）；其读取失败仅降级
     尝试 Path B，不直接进入兜底。
 """
+
 from __future__ import annotations
 
 from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Any
 
-from codegenx.ai_service.llm.errors import classify_llm_error
-from codegenx.ai_service.llm.resilience import get_breaker, resilient_invoke
-from codegenx.ai_service.llm.async_client import get_llm
-from codegenx.ai_service.component import BaseComponent, ComponentType
-from codegenx.ai_service.utils.config import config, split_model_chain
-from codegenx.ai_service.compact.thresholds import (
-    estimate_tokens,
-    MAX_OUTPUT_TOKENS_FOR_SUMMARY,
-)
 from codegenx.ai_service.compact.prompt import (
     BASE_COMPACT_PROMPT,
     format_compact_summary,
     get_compact_user_summary_message,
 )
-
+from codegenx.ai_service.compact.thresholds import (
+    MAX_OUTPUT_TOKENS_FOR_SUMMARY,
+    estimate_tokens,
+)
+from codegenx.ai_service.component import BaseComponent, ComponentType
+from codegenx.ai_service.llm.async_client import get_llm
+from codegenx.ai_service.llm.errors import classify_llm_error
+from codegenx.ai_service.llm.resilience import get_breaker, resilient_invoke
+from codegenx.ai_service.utils.config import config, split_model_chain
 from shared import log
 
 # ── Session-memory fast-path constants ────────────────────────────────────────
 # Mirrors config in sessionMemoryCompact.ts (getSessionMemoryCompactConfig)
 
-MIN_TEXT_MESSAGES = 5        # always keep at least this many user/assistant turns
-MAX_TOKENS_AFTER  = 1_200    # token budget for kept messages (scale up for real LLM)
-MIN_TOKENS_AFTER  = 200      # don't truncate below this even if over budget
+MIN_TEXT_MESSAGES = 5  # always keep at least this many user/assistant turns
+MAX_TOKENS_AFTER = 1_200  # token budget for kept messages (scale up for real LLM)
+MIN_TOKENS_AFTER = 200  # don't truncate below this even if over budget
 
 # ── CompactResult type ────────────────────────────────────────────────────────
+
 
 @dataclass
 class CompactResult:
     """Outcome of a single compaction run."""
-    messages:    list[dict]
-    summary:     str
-    path_used:   str   # "session_memory" | "llm" | "none"
+
+    messages: list[dict]
+    summary: str
+    path_used: str  # "session_memory" | "llm" | "none"
     messages_removed: int = 0
-    tokens_before:    int = 0
-    tokens_after:     int = 0
+    tokens_before: int = 0
+    tokens_after: int = 0
 
 
 @dataclass
@@ -71,7 +73,7 @@ class ContextBudgetResult:
 
     system_prompt: str
     tools: list[dict]
-    payload_messages: list[dict]    # 预算后的消息视图（不含 system；组装由 context.assemble 负责）
+    payload_messages: list[dict]  # 预算后的消息视图（不含 system；组装由 context.assemble 负责）
     total_budget: int = 0
     tools_tokens_before: int = 0
     tools_tokens_after: int = 0
@@ -81,10 +83,10 @@ class ContextBudgetResult:
     tokens_after: int = 0
     evicted_tools: int = 0
     evicted_histories: int = 0
-    sections: list = field(default_factory=list)   # list[SectionReport]
+    sections: list = field(default_factory=list)  # list[SectionReport]
     compact_path: str = ""
     truncated: bool = False
-    micro_compacted: bool = False   # 工具结果微压缩实际生效
+    micro_compacted: bool = False  # 工具结果微压缩实际生效
 
     @property
     def context_usage(self) -> float:
@@ -92,8 +94,8 @@ class ContextBudgetResult:
         if not self.total_budget:
             return 0.0
         return round(
-            (self.tools_tokens_after + self.system_tokens + self.tokens_after)
-            / self.total_budget, 4,
+            (self.tools_tokens_after + self.system_tokens + self.tokens_after) / self.total_budget,
+            4,
         )
 
     @property
@@ -129,6 +131,7 @@ class ContextBudgetResult:
 
 # ── Path A — session-memory fast path ─────────────────────────────────────────
 
+
 def _has_text_content(msg: dict) -> bool:
     """True if this message has at least one plain-text content item."""
     content = msg.get("content", "")
@@ -136,7 +139,8 @@ def _has_text_content(msg: dict) -> bool:
         return bool(content.strip())
     if isinstance(content, list):
         return any(
-            isinstance(item, str) and item.strip()
+            isinstance(item, str)
+            and item.strip()
             or (isinstance(item, dict) and item.get("type") == "text" and item.get("text", "").strip())
             for item in content
         )
@@ -158,11 +162,7 @@ def _keep_last_n_messages(
 
     for msg in reversed(messages):
         msg_tokens = estimate_tokens([msg])
-        if (
-            token_acc + msg_tokens > max_tokens
-            and text_count >= min_keep
-            and token_acc > MIN_TOKENS_AFTER
-        ):
+        if token_acc + msg_tokens > max_tokens and text_count >= min_keep and token_acc > MIN_TOKENS_AFTER:
             break
         kept.insert(0, msg)
         token_acc += msg_tokens
@@ -172,7 +172,10 @@ def _keep_last_n_messages(
 
 
 def _session_memory_compact(
-    messages: list[dict], session_summary: str, *, watermark: int = 0,
+    messages: list[dict],
+    session_summary: str,
+    *,
+    watermark: int = 0,
     tail_budget: int | None = None,
 ) -> CompactResult:
     """
@@ -190,16 +193,12 @@ def _session_memory_compact(
     }
     assistant_ack = {
         "role": "assistant",
-        "content": (
-            "I'll continue from where we left off. "
-            "I have the context from the previous session."
-        ),
+        "content": ("I'll continue from where we left off. I have the context from the previous session."),
     }
     synthetic_tokens = estimate_tokens([user_context, assistant_ack])
     # tail 预算优先用统一预算器传入的消息预算（封顶 MAX_TOKENS_AFTER），
     # 保证压缩结果 ≤ 调用方预算，避免「越压越大」被判无效
-    target = MAX_TOKENS_AFTER if not tail_budget else max(
-        MIN_TOKENS_AFTER, min(int(tail_budget), MAX_TOKENS_AFTER))
+    target = MAX_TOKENS_AFTER if not tail_budget else max(MIN_TOKENS_AFTER, min(int(tail_budget), MAX_TOKENS_AFTER))
     tail_max = max(MIN_TOKENS_AFTER, target - synthetic_tokens)
     # 水位失效防御：超出列表长度按 0 处理（全量）
     if watermark >= len(messages):
@@ -223,15 +222,14 @@ def _session_memory_compact(
 
 # ── Path B — LLM summarization ────────────────────────────────────────────────
 
+
 async def _call_llm_for_summary(messages: list[dict], chain: list[str]) -> str:
     """
     Send the full conversation plus the compact prompt to the compaction model
     chain（经韧性层 resilient_invoke：模型级熔断/同模型重试/链上降级都在其中），
     then return the cleaned summary string. 失败向上抛出，由调用方统一兜底。
     """
-    compact_messages = list(messages) + [
-        {"role": "user", "content": BASE_COMPACT_PROMPT}
-    ]
+    compact_messages = list(messages) + [{"role": "user", "content": BASE_COMPACT_PROMPT}]
     # 标准化内容，避免 dict/list 等非字符串 content 导致 LLM API 拒绝
     for msg in compact_messages:
         content = msg.get("content")
@@ -241,14 +239,19 @@ async def _call_llm_for_summary(messages: list[dict], chain: list[str]) -> str:
     # 摘要输出上限：不设限的摘要可能比原文还长（本测试曾出现 3178 token 摘要，
     # 压缩结果 +20% 被判无效），限幅后压缩结果才能进预算
     raw = await resilient_invoke(
-        compact_messages, chain=chain, label="compact",
+        compact_messages,
+        chain=chain,
+        label="compact",
         max_tokens=MAX_OUTPUT_TOKENS_FOR_SUMMARY,
     )
-    return format_compact_summary(raw.get("content",""))
+    return format_compact_summary(raw.get("content", ""))
 
 
 async def _llm_compact(
-    messages: list[dict], chain: list[str], *, tail_budget: int | None = None,
+    messages: list[dict],
+    chain: list[str],
+    *,
+    tail_budget: int | None = None,
 ) -> CompactResult | None:
     """
     Path B: ask the LLM to summarise the conversation, then rebuild messages.
@@ -262,7 +265,8 @@ async def _llm_compact(
     except Exception as exc:
         log.warning(
             "LLM compact failed ({}): {}",
-            classify_llm_error(exc).value, exc,
+            classify_llm_error(exc).value,
+            exc,
         )
         return None
 
@@ -277,8 +281,7 @@ async def _llm_compact(
     assistant_ack = {
         "role": "assistant",
         "content": (
-            "Understood. I have the context from the previous session "
-            "and will continue from where we left off."
+            "Understood. I have the context from the previous session and will continue from where we left off."
         ),
     }
 
@@ -286,8 +289,7 @@ async def _llm_compact(
     # tail 预算优先用统一预算器传入的消息预算（封顶 MAX_TOKENS_AFTER），
     # 保证压缩结果 ≤ 调用方预算，避免「越压越大」被判无效
     synthetic_tokens = estimate_tokens([user_context, assistant_ack])
-    target = MAX_TOKENS_AFTER if not tail_budget else max(
-        MIN_TOKENS_AFTER, min(int(tail_budget), MAX_TOKENS_AFTER))
+    target = MAX_TOKENS_AFTER if not tail_budget else max(MIN_TOKENS_AFTER, min(int(tail_budget), MAX_TOKENS_AFTER))
     tail_max = max(MIN_TOKENS_AFTER, target - synthetic_tokens)
     # 最多保留 N-2 条消息，避免压缩后消息数反而增加
     max_tail = max(MIN_TEXT_MESSAGES, len(messages) - 2)
@@ -326,7 +328,8 @@ class CompactionService(BaseComponent):
         BaseComponent.__init__(self, system_app)
         # 初始化即解析压缩模型链（compact.model_name 逗号分隔，空则回落默认模型）
         self._model_chain: list[str] = split_model_chain(
-            config.compact.model_name, config.get_default_model(),
+            config.compact.model_name,
+            config.get_default_model(),
         )
         # system 日志缓存（按 agent）：全量只打一次，之后分区内容变化才打印对应分区
         self._prompt_logged: set[str] = set()
@@ -347,7 +350,7 @@ class CompactionService(BaseComponent):
     def model_chain(self) -> list[str]:
         return list(self._model_chain)
 
-# ------------------------预算分配------------------------------------------
+    # ------------------------预算分配------------------------------------------
     async def token_budget(
         self,
         *,
@@ -452,9 +455,13 @@ class CompactionService(BaseComponent):
         if _exceeded() and _msg_budget() >= MIN_TOKENS_AFTER:
             async for data in context.compact(token_budget=_msg_budget()):
                 compact_path = str((data or {}).get("path_used") or "compact")
-                log.info("【预算】{} 触发上下文压缩 path={} {}→{}",
-                            agent_name, compact_path,
-                            (data or {}).get("tokens_before"), (data or {}).get("tokens_after"))
+                log.info(
+                    "【预算】{} 触发上下文压缩 path={} {}→{}",
+                    agent_name,
+                    compact_path,
+                    (data or {}).get("tokens_before"),
+                    (data or {}).get("tokens_after"),
+                )
 
         # 视图绑定真相源：micro_compact/compact 会重建 chat_messages，组装前统一取最新列表
         payload_messages = context.chat_messages
@@ -472,9 +479,13 @@ class CompactionService(BaseComponent):
             )
             payload_messages = context.drop_orphan_tool_pairs(view)
             truncated = True
-            log.warning("【预算】{} 降级为保尾硬截断（仅 payload 视图）：{} → {} tokens（budget={}）",
-                        agent_name, estimate_tokens(context.chat_messages),
-                        estimate_tokens(payload_messages), _msg_budget())
+            log.warning(
+                "【预算】{} 降级为保尾硬截断（仅 payload 视图）：{} → {} tokens（budget={}）",
+                agent_name,
+                estimate_tokens(context.chat_messages),
+                estimate_tokens(payload_messages),
+                _msg_budget(),
+            )
 
         # 4. 仍超：system 分区驱逐（逐个驱逐、逐个复量；skill/memory 可工具回捞）
         if _exceeded():
@@ -490,8 +501,13 @@ class CompactionService(BaseComponent):
                         budget=tool_budget,
                         description_max_chars=int(config.compact.tool_description_max_chars),
                     )
-                    log.info("【预算】{} tool_schema 瘦身: {}→{} tokens（budget={}）",
-                                agent_name, section_before[name], tools_after, tool_budget)
+                    log.info(
+                        "【预算】{} tool_schema 瘦身: {}→{} tokens（budget={}）",
+                        agent_name,
+                        section_before[name],
+                        tools_after,
+                        tool_budget,
+                    )
                     continue
                 # 清空分区但原位留占位提示，让模型感知信息被临时移出、可尝试工具捞回；
                 # 空态分区（如「暂无相关记忆」）占位比原文还大，驱逐无收益，跳过
@@ -501,15 +517,11 @@ class CompactionService(BaseComponent):
                 resolved[name] = placeholder
                 system_prompt = profile.render(resolved)
                 system_tokens = estimate_tokens([{"role": "system", "content": system_prompt}])
-                log.info("【预算】{} 分区驱逐: {}（{} tokens → 占位提示）",
-                            agent_name, name, section_before[name])
-
+                log.info("【预算】{} 分区驱逐: {}（{} tokens → 占位提示）", agent_name, name, section_before[name])
 
         # 历史占位消息对模型无信息量（原文无法经工具回捞），payload 视图直接剔除；
         # 真相源保留占位以维持摘要水位 extract_msg_idx 对齐
-        payload_messages = [
-            m for m in payload_messages if m.get("content") != HISTORY_PLACEHOLDER
-        ]
+        payload_messages = [m for m in payload_messages if m.get("content") != HISTORY_PLACEHOLDER]
         msg_tokens_after = estimate_tokens(payload_messages)
 
         # ── 日志：总账 + 逐分区结果（用户可见，每 step 一条）──────────────
@@ -520,35 +532,43 @@ class CompactionService(BaseComponent):
             before = section_before.get(name, 0)
             final_val = resolved.get(name)
             after = estimate_tokens([{"content": final_val}]) if isinstance(final_val, str) and final_val else 0
-            section_reports.append(SectionReport(
-                name=name, before=before, after=after,
-                evicted=before > 0 and final_val == section_evicted_placeholder(name),
-            ))
+            section_reports.append(
+                SectionReport(
+                    name=name,
+                    before=before,
+                    after=after,
+                    evicted=before > 0 and final_val == section_evicted_placeholder(name),
+                )
+            )
         section_tokens = sum(r.after for r in section_reports)
         log.info(
             "【预算】{} 总预算={} tools={}→{} system={}(固定{}+分区{}) 消息={}→{}"
             " 驱逐[工具={} 历史={}] compact={} 截断={}",
-            agent_name, total_budget, tools_before, tools_after, system_tokens,
-            max(0, system_tokens - section_tokens), section_tokens,
-            msg_tokens_before, msg_tokens_after,
-            evicted_tools, evicted_histories,
-            compact_path or "none", truncated,
+            agent_name,
+            total_budget,
+            tools_before,
+            tools_after,
+            system_tokens,
+            max(0, system_tokens - section_tokens),
+            section_tokens,
+            msg_tokens_before,
+            msg_tokens_after,
+            evicted_tools,
+            evicted_histories,
+            compact_path or "none",
+            truncated,
         )
         log.info(
             "【预算】{} 分区: {}",
             agent_name,
-            " | ".join(
-                f"{r.name} {r.after}/{r.before}" + ("(驱逐)" if r.evicted else "")
-                for r in section_reports
-            ),
+            " | ".join(f"{r.name} {r.after}/{r.before}" + ("(驱逐)" if r.evicted else "") for r in section_reports),
         )
         # system 日志（变化才打印）：首次打印全量；之后仅分区内容变化时打印该分区，
         # 固定区（含时间戳）不重复打印
         if agent_name not in self._prompt_logged:
             self._prompt_logged.add(agent_name)
             self._section_log_cache[agent_name] = {
-                name: str(resolved.get(name) or "")
-                for name in SECTION_EVICTION_ORDER if name != "tool_schema"
+                name: str(resolved.get(name) or "") for name in SECTION_EVICTION_ORDER if name != "tool_schema"
             }
             log.debug("【预算】{} system_prompt:\n{}", agent_name, system_prompt)
         else:
@@ -581,14 +601,14 @@ class CompactionService(BaseComponent):
             micro_compacted=micro_compacted,
         )
 
-# ------------------------压缩------------------------------------------
+    # ------------------------压缩------------------------------------------
     async def compact_if_needed(
         self,
         messages: list[dict],
         *,
-        summary_loader: Any = None,          # Callable[[], str] | None
-        summary_watermark: int = 0,          # 摘要覆盖到的内存 index 水位
-        threshold: int | None = None,        # 统一预算器给出的消息预算
+        summary_loader: Any = None,  # Callable[[], str] | None
+        summary_watermark: int = 0,  # 摘要覆盖到的内存 index 水位
+        threshold: int | None = None,  # 统一预算器给出的消息预算
     ) -> tuple[list[dict], CompactResult | None]:
         """
         Run the full compaction pipeline if the threshold is exceeded.
@@ -605,12 +625,17 @@ class CompactionService(BaseComponent):
         # 短对话直接跳过：摘要合成对 + 尾部保留的成本高于原文，压缩注定无效，
         # 交给预算级联的历史驱逐/硬截断处理，避免每 step 空耗一次摘要调用
         if tokens_before <= MAX_TOKENS_AFTER:
-            log.info("【压缩】消息量较小（{}≤{} tokens），跳过摘要，交由预算级联驱逐/截断处理",
-                     tokens_before, MAX_TOKENS_AFTER)
+            log.info(
+                "【压缩】消息量较小（{}≤{} tokens），跳过摘要，交由预算级联驱逐/截断处理",
+                tokens_before,
+                MAX_TOKENS_AFTER,
+            )
             return messages, None
 
         result = await self._run_compaction(
-            messages, summary_loader=summary_loader, summary_watermark=summary_watermark,
+            messages,
+            summary_loader=summary_loader,
+            summary_watermark=summary_watermark,
             tail_budget=threshold,
         )
         if result is None or result.tokens_after >= result.tokens_before:
@@ -619,7 +644,8 @@ class CompactionService(BaseComponent):
             if result is not None:
                 log.info(
                     "Compaction ineffective ({}→{} tokens, +{:.0f}%); falling back to truncation.",
-                    result.tokens_before, result.tokens_after,
+                    result.tokens_before,
+                    result.tokens_after,
                     (result.tokens_after - result.tokens_before) / max(1, result.tokens_before) * 100,
                 )
             # Conservative truncation: keep last messages that fit within the
@@ -628,13 +654,13 @@ class CompactionService(BaseComponent):
             # context instead of returning the input unchanged.
 
             from codegenx.ai_service.compact.thresholds import EFFECTIVE_CONTEXT_WINDOW
-            fallback_budget = (
-                max(MIN_TOKENS_AFTER, int(threshold)) if threshold else EFFECTIVE_CONTEXT_WINDOW
-            )
+
+            fallback_budget = max(MIN_TOKENS_AFTER, int(threshold)) if threshold else EFFECTIVE_CONTEXT_WINDOW
             truncated = _keep_last_n_messages(messages, min_keep=MIN_TEXT_MESSAGES, max_tokens=fallback_budget)
             log.warning(
                 "All compaction paths failed; falling back to conservative truncation: {}→{} messages.",
-                len(messages), len(truncated),
+                len(messages),
+                len(truncated),
             )
             return truncated, CompactResult(
                 messages=truncated,
@@ -671,7 +697,8 @@ class CompactionService(BaseComponent):
                 if summary and summary.strip():
                     log.info("Compaction: using session-memory fast-path.")
                     return _session_memory_compact(
-                        messages, summary, watermark=summary_watermark, tail_budget=tail_budget)
+                        messages, summary, watermark=summary_watermark, tail_budget=tail_budget
+                    )
             except Exception as exc:
                 log.warning("Session-memory fast-path failed: {}; trying LLM.", exc)
 

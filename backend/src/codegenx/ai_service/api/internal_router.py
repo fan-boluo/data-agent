@@ -21,7 +21,8 @@ from shared.exceptions.business_exception import BusinessException
 from shared.exceptions.error_code import ErrorCode
 
 internal_router = APIRouter(
-    prefix="/ai/internal", tags=["ai-internal"],
+    prefix="/ai/internal",
+    tags=["ai-internal"],
     dependencies=[Depends(require_internal_token)],
 )
 
@@ -35,8 +36,13 @@ async def internal_chat_stream(request: UserAIRequest):
     res = await hook_manager.emit(HookEvent.ON_USER_INPUT, ctx)
     if res.action == HookAction.BLOCKED:
         raise BusinessException(ErrorCode.FORBIDDEN_ERROR, str(res.message))
-    log.info("ai-service internal stream traceId={} requestId={} appId={} messageLen={}",
-             request.trace_id, request.request_id, request.app_id, len(request.message))
+    log.info(
+        "ai-service internal stream traceId={} requestId={} appId={} messageLen={}",
+        request.trace_id,
+        request.request_id,
+        request.app_id,
+        len(request.message),
+    )
     stream = get_app().chat_service.stream_message(request)
 
     async def event_stream():

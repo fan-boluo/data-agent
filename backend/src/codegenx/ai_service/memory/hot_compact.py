@@ -20,27 +20,28 @@ hot 只进不出——活跃用户的 hot 层迟早写满，之后新约束/偏�
 触发：scheduler._do_consolidate 每日执行（warm 合并之后），LLM 与
 conflict_detect 共用同一 invoke（凌晨 idle 时段，成本可控）。
 """
+
 from __future__ import annotations
 
-from shared import log
-from codegenx.ai_service.utils.config import config
 from codegenx.ai_service.memory import metrics
-from codegenx.ai_service.memory.models import (
-    MemoryEntry,
-    SOURCE_MANUAL,
-    STATUS_SUPERSEDED,
-    estimate_text_tokens,
-)
 from codegenx.ai_service.memory.memory_store import (
     load_hot,
     mark_inactive,
     upsert_hot_slot,
+)
+from codegenx.ai_service.memory.models import (
+    SOURCE_MANUAL,
+    STATUS_SUPERSEDED,
+    MemoryEntry,
+    estimate_text_tokens,
 )
 from codegenx.ai_service.memory.prompts import (
     HOT_COMPRESS_SYSTEM_PROMPT,
     format_constraints_for_conflict,
     parse_compressed_memory,
 )
+from codegenx.ai_service.utils.config import config
+from shared import log
 
 # 单租户单次压缩的 LLM 组数上限（封顶成本，剩余留给次日）
 _MAX_GROUPS_PER_RUN = 10
@@ -51,16 +52,14 @@ def _compress_config() -> tuple[bool, int, float, set[str]]:
     enabled = bool(getattr(cfg, "hot_compress_enabled", True))
     hot_max = int(getattr(cfg, "hot_max_entries", 80) or 80)
     ratio = float(getattr(cfg, "hot_compress_threshold_ratio", 0.8) or 0.8)
-    exclude = {
-        t.strip() for t in str(getattr(cfg, "hot_compress_exclude_types", "") or "").split(",")
-        if t.strip()
-    }
+    exclude = {t.strip() for t in str(getattr(cfg, "hot_compress_exclude_types", "") or "").split(",") if t.strip()}
     return enabled, hot_max, ratio, exclude
 
 
 async def compress_hot_all_apps(invoke_llm) -> dict:
     """全租户 hot 压缩（scheduler._do_consolidate 调用）。单租户失败不阻断。"""
     from codegenx.ai_service.memory.memory_store import list_tenants
+
     try:
         tenants = await list_tenants()
     except Exception as exc:  # noqa: BLE001 — MySQL 不可用本轮放弃
@@ -108,7 +107,8 @@ async def compress_hot(app_id: str, user_id: str, invoke_llm) -> dict:
         groups.setdefault((e.subject, e.memory_type), []).append(e)
     candidate_groups = sorted(
         (items for items in groups.values() if len(items) >= 2),
-        key=len, reverse=True,
+        key=len,
+        reverse=True,
     )
     if not candidate_groups:
         stats["skipped"] = "no_compressible_group"
@@ -140,7 +140,9 @@ async def compress_hot(app_id: str, user_id: str, invoke_llm) -> dict:
         try:
             # 临时放宽上限 len(group)-1：插完立刻失效组内旧条（净减），见 docstring
             new_id = await upsert_hot_slot(
-                app_id, user_id, new_entry,
+                app_id,
+                user_id,
+                new_entry,
                 hot_max_entries=hot_max + len(group) - 1,
                 consolidate_enqueuer=None,
             )
@@ -152,36 +154,52 @@ async def compress_hot(app_id: str, user_id: str, invoke_llm) -> dict:
             continue
         # 组内旧条全部失效（同槽那条已被 upsert 置 superseded，此处幂等）
         await mark_inactive(
-            app_id, user_id, [e.memory_id for e in group],
-            STATUS_SUPERSEDED, superseded_by=new_entry.memory_id,
+            app_id,
+            user_id,
+            [e.memory_id for e in group],
+            STATUS_SUPERSEDED,
+            superseded_by=new_entry.memory_id,
         )
         current_count -= len(group) - 1
         stats["groups_compressed"] += 1
         stats["entries_merged"] += len(group)
         metrics.log_event(
-            "hot_compressed", app_id=str(app_id), user_id=str(user_id),
-            memory_type=memory_type, merged_from=len(group),
+            "hot_compressed",
+            app_id=str(app_id),
+            user_id=str(user_id),
+            memory_type=memory_type,
+            merged_from=len(group),
             new_memory_id=new_entry.memory_id,
         )
         log.info(
             "[hot_compress] app {}/{} 类型 {} 合并 {} 条 → 1 条（当前 {}）",
-            app_id, user_id, memory_type, len(group), current_count,
+            app_id,
+            user_id,
+            memory_type,
+            len(group),
+            current_count,
         )
     return stats
 
 
 async def _merge_group(
-    app_id: str, user_id: str, invoke_llm,
-    memory_type: str, group: list[MemoryEntry],
+    app_id: str,
+    user_id: str,
+    invoke_llm,
+    memory_type: str,
+    group: list[MemoryEntry],
 ) -> dict | None:
     """LLM 合并一组同类记忆；放弃（merge=false / 解析失败 / LLM 异常）返回 None。"""
     try:
         raw = await invoke_llm(
             messages=[
                 {"role": "system", "content": HOT_COMPRESS_SYSTEM_PROMPT},
-                {"role": "user", "content": format_constraints_for_conflict(
-                    [f"({memory_type}) {e.inject_text()[:200]}" for e in group]
-                )},
+                {
+                    "role": "user",
+                    "content": format_constraints_for_conflict(
+                        [f"({memory_type}) {e.inject_text()[:200]}" for e in group]
+                    ),
+                },
             ],
             max_tokens=512,
         )

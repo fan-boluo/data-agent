@@ -89,6 +89,7 @@ eval_router = APIRouter(
 
 # ============================================================= 题集管理
 
+
 @eval_router.get("/datasets", response_model=BaseResponse[list[DatasetResponse]])
 async def list_datasets():
     return success(data=await dataset_service.list_datasets())
@@ -112,6 +113,7 @@ async def delete_dataset(dataset_id: int):
 
 # ============================================================= 题集版本
 
+
 @eval_router.post("/datasets/{dataset_id}/versions", response_model=BaseResponse[DatasetVersionResponse])
 async def publish_version(dataset_id: int, payload: VersionPublishRequest):
     return success(data=await dataset_service.publish_version(dataset_id, payload))
@@ -133,6 +135,7 @@ async def diff_version(version_id: int, against: int | None = Query(default=None
 
 
 # ============================================================= 题目管理
+
 
 @eval_router.get("/datasets/{dataset_id}/cases", response_model=BaseResponse[CasePageResponse])
 async def list_dataset_cases(dataset_id: int, query: CaseListRequest = Depends()):
@@ -177,6 +180,7 @@ async def verify_case(case_id: int):
 
 # ============================================================= 评测任务
 
+
 @eval_router.post("/runs", response_model=BaseResponse[RunCreateResponse])
 async def create_run(payload: RunCreateRequest):
     """建评测任务（pending）→ 队列 worker 串行消费，返回 runId 供前端轮询。"""
@@ -212,11 +216,14 @@ async def download_report(run_id: int):
     """报告下载（Markdown 文件流，非 JSON，不包 BaseResponse）。"""
     md = await run_service.get_run_report_md(run_id)
     return PlainTextResponse(
-        md, media_type="text/markdown; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="eval_report_run{run_id}.md"'})
+        md,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="eval_report_run{run_id}.md"'},
+    )
 
 
 # ============================================================= 对比
+
 
 @eval_router.get("/runs/{run_id}/compare", response_model=BaseResponse[CompareResponse])
 async def compare_runs(run_id: int, target: int | None = Query(default=None)):
@@ -224,6 +231,7 @@ async def compare_runs(run_id: int, target: int | None = Query(default=None)):
 
 
 # ============================================================= 人工复核
+
 
 @eval_router.get("/runs/{run_id}/review/pending", response_model=BaseResponse[list[PendingReviewItem]])
 async def list_pending_reviews(run_id: int):

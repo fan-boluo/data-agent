@@ -5,6 +5,7 @@
   - reject_unsafe_literals 扫描所有字符串，命中注入特征或 SQL 关键字即抛 E_UNSAFE_SQL；
   - 逻辑名仅允许字母数字下划线汉字点与空格，禁止引号。
 """
+
 from __future__ import annotations
 
 import json
@@ -17,28 +18,56 @@ from pydantic.alias_generators import to_camel
 from codegenx.ai_service.semantic.contract.errors import ErrorCode, QAError
 
 # ── 白名单 ────────────────────────────────────────────────
-OPERATORS = frozenset({
-    "eq", "ne", "gt", "gte", "lt", "lte",
-    "in", "not_in", "between", "like", "not_like",
-    "is_null", "is_not_null",
-})
+OPERATORS = frozenset(
+    {
+        "eq",
+        "ne",
+        "gt",
+        "gte",
+        "lt",
+        "lte",
+        "in",
+        "not_in",
+        "between",
+        "like",
+        "not_like",
+        "is_null",
+        "is_not_null",
+    }
+)
 
 # 符号写法统一归一为逻辑操作符
 _OP_ALIASES = {
-    "=": "eq", "==": "eq", "!=": "ne", "<>": "ne",
-    ">": "gt", ">=": "gte", "<": "lt", "<=": "lte",
-    "isnull": "is_null", "is not null": "is_not_null",
+    "=": "eq",
+    "==": "eq",
+    "!=": "ne",
+    "<>": "ne",
+    ">": "gt",
+    ">=": "gte",
+    "<": "lt",
+    "<=": "lte",
+    "isnull": "is_null",
+    "is not null": "is_not_null",
 }
 
-PRESETS = frozenset({
-    "today", "yesterday",
-    "this_week", "last_week",
-    "this_month", "last_month",
-    "this_quarter", "last_quarter",
-    "this_year", "last_year",
-    "mtd", "ytd",
-    "last_7d", "last_30d",
-})
+PRESETS = frozenset(
+    {
+        "today",
+        "yesterday",
+        "this_week",
+        "last_week",
+        "this_month",
+        "last_month",
+        "this_quarter",
+        "last_quarter",
+        "this_year",
+        "last_year",
+        "mtd",
+        "ytd",
+        "last_7d",
+        "last_30d",
+    }
+)
 
 INTENT_TYPES = frozenset({"query", "compare", "followup"})
 COMPARE_TYPES = frozenset({"yoy", "mom", "wow"})
@@ -98,9 +127,9 @@ class TimeSpec(IntentBase):
     preset: str = ""
     start: str = ""
     end: str = ""
-    basis: str = ""      # natural / rolling；空=平台默认
-    grain: str = ""      # day/week/month/quarter/year
-    timezone: str = ""   # IANA 时区名；空=平台默认
+    basis: str = ""  # natural / rolling；空=平台默认
+    grain: str = ""  # day/week/month/quarter/year
+    timezone: str = ""  # IANA 时区名；空=平台默认
 
     @field_validator("preset")
     @classmethod
@@ -225,7 +254,7 @@ class QueryIntent(IntentBase):
         return value
 
     @model_validator(mode="after")
-    def _v_compare_scope(self) -> "QueryIntent":
+    def _v_compare_scope(self) -> QueryIntent:
         if self.compare and self.intent_type != "compare":
             raise ValueError("compare 仅在 intent_type=compare 时允许")
         if self.intent_type == "compare" and not self.compare:
@@ -249,13 +278,13 @@ class QueryIntent(IntentBase):
                 )
 
     @classmethod
-    def parse(cls, payload: Any) -> "QueryIntent":
+    def parse(cls, payload: Any) -> QueryIntent:
         """把工具入参转为 intent；非法字段统一转 QAError。"""
         if isinstance(payload, str):
             try:
                 payload = json.loads(payload)
             except json.JSONDecodeError as exc:
-                raise QAError(ErrorCode.E_INTENT_INCOMPLETE, f"intent 不是合法 JSON: {exc}")
+                raise QAError(ErrorCode.E_INTENT_INCOMPLETE, f"intent 不是合法 JSON: {exc}") from exc
         if not isinstance(payload, dict):
             raise QAError(ErrorCode.E_INTENT_INCOMPLETE, "intent 必须是对象")
 
@@ -269,10 +298,10 @@ class QueryIntent(IntentBase):
                     ErrorCode.E_UNSAFE_SQL,
                     f"intent 含未定义字段: {first.get('loc', ('',))[-1]}",
                     hint="禁止在 intent 中携带自由表达式、表名或物理列名",
-                )
+                ) from exc
             raise QAError(
                 ErrorCode.E_INTENT_INCOMPLETE,
                 f"intent 字段非法: {first.get('msg', str(exc))}",
-            )
+            ) from exc
         intent.reject_unsafe_literals()
         return intent
