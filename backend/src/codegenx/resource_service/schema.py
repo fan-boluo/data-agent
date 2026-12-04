@@ -2,12 +2,11 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import Field
 
 from shared.schema.common import CamelBaseModel
-
 
 # ---------------------- 平台资源 ----------------------
 
@@ -82,8 +81,8 @@ class AppToolGrantVO(CamelBaseModel):
     description: str | None = None
     is_platform_enabled: bool = Field(default=True, alias="isPlatformEnabled")
     is_enabled: bool = Field(default=False, alias="isEnabled")
-    default_config: dict = Field(default_factory=dict, alias="defaultConfig")   # 平台工具原始配置（覆写弹窗初值）
-    override_config: dict = Field(default_factory=dict, alias="overrideConfig")
+    default_config: dict[str, Any] = Field(default_factory=dict, alias="defaultConfig")   # 平台工具原始配置（覆写弹窗初值）
+    override_config: dict[str, Any] = Field(default_factory=dict, alias="overrideConfig")
     remark: str | None = None
     operator_id: str | None = Field(default=None, alias="operatorId")
     update_time: datetime | None = Field(default=None, alias="updateTime")
@@ -110,5 +109,5 @@ class AppGrantUpdateRequest(CamelBaseModel):
     resource_type: Literal["tool", "skill"] = Field(alias="resourceType")
     resource_code: str = Field(alias="resourceCode")
     is_enabled: bool = Field(alias="isEnabled")
-    override_config: dict | None = Field(default=None, alias="overrideConfig")
+    override_config: dict[str, Any] | None = Field(default=None, alias="overrideConfig")
     remark: str | None = None
