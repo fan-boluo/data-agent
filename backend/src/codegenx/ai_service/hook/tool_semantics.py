@@ -14,15 +14,14 @@ import re
 import uuid
 from typing import Any
 
-from shared import log
-
 from codegenx.ai_service.hook import HookContext, HookEvent, on
 from codegenx.ai_service.utils.config import config
+from shared import log
 
 # execute_postgresql 输出首行提取行数
 _ROW_COUNT_RE = re.compile(r"共\s*(\d+)\s*行")
-# 结构化入参工具：sql 等字段被评测消费，不参与大字段落盘
-_STRUCTURED_ARG_TOOLS = {"execute_postgresql"}
+# 结构化入参工具：sql/answer 等字段被评测消费，不参与大字段落盘
+_STRUCTURED_ARG_TOOLS = {"execute_postgresql", "submit_answer"}
 
 
 def _generic_semantics(arguments: dict, result: Any) -> tuple[dict, dict]:
@@ -99,15 +98,13 @@ def _spill_large_args(tool_args: dict[str, Any], tool_call_id: str, session: Any
 
 @on(HookEvent.AFTER_TOOL_CALL, name="tool_semantics_recorder", priority=50)
 async def tool_semantics_recorder(ctx: HookContext) -> None:
-    """AFTER_TOOL_CALL：工具入参/结果写 telemetry.tool_semantics（TraceStore 批量落库）。
+    """AFTER_TOOL_CALL：工具入参/结果经 trace 公共用例批量落库。
 
-    观测监听器绝不抛错；trace 禁用或无 trace 身份时跳过。
+    观测监听器绝不抛错；trace 禁用或无 trace 身份时由写入用例跳过。
     """
     try:
-        from codegenx.ai_service.trace import recorder
+        from codegenx.ai_service.trace import record_tool_semantics
 
-        if not recorder._cfg().enabled:
-            return
         tc = ctx.data.get("tool_call") or {}
         name = str(tc.get("name") or "")
         arguments = tc.get("arguments") or {}
@@ -124,20 +121,14 @@ async def tool_semantics_recorder(ctx: HookContext) -> None:
         # 大入参先落盘（write_file content 等），再按 trace 配置截断兜底
         if name not in _STRUCTURED_ARG_TOOLS:
             tool_args = _spill_large_args(tool_args, tool_call_id, session)
-        # 载荷截断与 trace 同配置：rows_preview 限行、单字段字符上限
-        if isinstance(tool_result.get("rows_preview"), list):
-            tool_result["rows_preview"] = tool_result["rows_preview"][: recorder._cfg().rows_preview_limit]
-        tool_args, _ = recorder._clip(tool_args, recorder._cfg().payload_max_chars)
-        tool_result, _ = recorder._clip(tool_result, recorder._cfg().payload_max_chars)
-        recorder.store.enqueue("tool_semantics", {
-            "tool_call_id": tool_call_id,
-            "trace_id": trace_id,
-            "span_id": ctx.data.get("span_id"),
-            "tool_name": name,
-            "success": bool(getattr(result, "success", False)),
-            "tool_args": tool_args,
-            "tool_result": tool_result,
-            "created_at": recorder._utc(),
-        })
+        record_tool_semantics(
+            tool_call_id=tool_call_id,
+            trace_id=trace_id,
+            span_id=ctx.data.get("span_id"),
+            tool_name=name,
+            success=bool(getattr(result, "success", False)),
+            tool_args=tool_args,
+            tool_result=tool_result,
+        )
     except Exception as exc:  # noqa: BLE001 — 观测失败只降级
         log.warning("tool_semantics 记录失败: {}", exc)

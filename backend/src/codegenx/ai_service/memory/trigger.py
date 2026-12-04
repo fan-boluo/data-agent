@@ -19,6 +19,9 @@ last_seq 专属提炼 Worker（消费位点唯一写者），漏斗只累计信�
 
 兜底扫描（进程崩溃补投）在 scheduler：scan_stale_pending 找有积压信号
 且超时未处理的会话补投（见 schedule/memory.py）。
+
+总开关：memory.extract_enabled=false 时本漏斗不累计/不投递，scheduler 也不执行
+已入队的 warm_extract（兜底扫描同样跳过）。
 """
 from __future__ import annotations
 
@@ -26,6 +29,7 @@ import re
 import time
 
 from shared import log
+from shared.constants import EVAL_TENANT_USER_ID
 from codegenx.ai_service.hook import HookContext, HookEvent, on
 
 
@@ -76,6 +80,8 @@ async def process_turn_signal(
     agent_name：会话归属智能体（偏差①写门控：随任务下发供 scheduler 门控）。
     """
     try:
+        if not extract_enabled():
+            return
         cfg = config_memory_trigger()
         if not cfg.enabled:
             return
@@ -130,6 +136,8 @@ async def process_session_end(
 ) -> None:
     """on_session_end 调用：会话结束事件直接投递（§4.1 触发条件之一）。"""
     try:
+        if not extract_enabled():
+            return
         from codegenx.ai_service.schedule.memory_task_store import get_memory_task_store
         enqueued = await get_memory_task_store().enqueue(
             "warm_extract",
@@ -180,6 +188,12 @@ def config_memory_trigger():
     return config.memory.trigger
 
 
+def extract_enabled() -> bool:
+    """后台提炼总开关（memory.extract_enabled）：关闭则漏斗不投递、调度器不执行。"""
+    from codegenx.ai_service.utils.config import config
+    return bool(getattr(config.memory, "extract_enabled", True))
+
+
 # ── Hook 监听器：记忆信号接入事件总线（docs/Hook设计.md §4.2） ───────────────
 
 
@@ -190,6 +204,9 @@ async def memory_turn_signal(ctx: HookContext) -> None:
     depends_on persist_chat_snapshot：快照保存后再读末两条消息发信号。
     """
     session = ctx.session
+    # 评测租户不提取记忆：重放对话无用户偏好价值，入漏斗只会空转烧水位
+    if str(getattr(session, "user_id", "") or "") == EVAL_TENANT_USER_ID:
+        return
     try:
         chat = (session.context.chat_messages if session.context else None) or []
         round_messages = [m for m in chat[-2:] if isinstance(m, dict)]
