@@ -21,6 +21,7 @@
     要让第 2/3/4 个模型也经历 HALF_OPEN → CLOSED，必须把当前链首打回故障，把流量
     逼到下一个模型（见 README「全链恢复」）。
 """
+
 from __future__ import annotations
 
 import argparse
@@ -43,10 +44,10 @@ class FaultProxy:
 
     def __init__(self, upstream: str = UPSTREAM_DEFAULT):
         self.upstream = upstream.rstrip("/")
-        self.fault_all = False          # 全部请求故障
-        self.fault_models: set[str] = set()   # 按请求体 model 字段定点故障
-        self.ok = 0        # 正常转发次数
-        self.failed = 0    # 注入故障次数
+        self.fault_all = False  # 全部请求故障
+        self.fault_models: set[str] = set()  # 按请求体 model 字段定点故障
+        self.ok = 0  # 正常转发次数
+        self.failed = 0  # 注入故障次数
         self.app = self._build()
 
     def should_fail(self, model: str | None) -> bool:
@@ -154,9 +155,7 @@ def _request_model(body: bytes) -> str | None:
 def make_server(port: int = 8899, upstream: str = UPSTREAM_DEFAULT) -> tuple[FaultProxy, uvicorn.Server]:
     """构造代理与其 uvicorn server（供测试脚本同进程 await server.serve()）。"""
     proxy = FaultProxy(upstream)
-    server = uvicorn.Server(
-        uvicorn.Config(proxy.app, host="127.0.0.1", port=port, log_level="warning")
-    )
+    server = uvicorn.Server(uvicorn.Config(proxy.app, host="127.0.0.1", port=port, log_level="warning"))
     return proxy, server
 
 

@@ -16,24 +16,28 @@
     /compatible-mode/v1 前缀，否则 SDK 拼出的 /chat/completions 会被
     转发到上游根路径而 404。
 """
+
 from __future__ import annotations
 
 import argparse
 import sys
 from pathlib import Path
 
+import uvicorn
+
 _BACKEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_BACKEND / "src"))
-
-import uvicorn
 
 
 def _main() -> None:
     parser = argparse.ArgumentParser(description="带故障注入的服务启动器（需先起 llm_fault_proxy.py）")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8457)
-    parser.add_argument("--proxy-url", default="http://127.0.0.1:8899/compatible-mode/v1",
-                        help="故障代理地址，必须包含 /compatible-mode/v1 路径前缀")
+    parser.add_argument(
+        "--proxy-url",
+        default="http://127.0.0.1:8899/compatible-mode/v1",
+        help="故障代理地址，必须包含 /compatible-mode/v1 路径前缀",
+    )
     parser.add_argument("--log-level", default="warning")
     args = parser.parse_args()
 
@@ -48,7 +52,9 @@ def _main() -> None:
     # 预校验 PostgreSQL 连通性（记忆表与向量同库，PG 未就绪会导致 warm 召回失败）
     try:
         import socket as _sk
-        s = _sk.socket(); s.settimeout(2)
+
+        s = _sk.socket()
+        s.settimeout(2)
         s.connect((settings.postgres_host, int(settings.postgres_port)))
         s.close()
         print(f"[OK] PostgreSQL {settings.postgres_host}:{settings.postgres_port} 连通")
@@ -61,7 +67,7 @@ def _main() -> None:
 
     print(f"[OK] 服务监听 {args.host}:{args.port}")
     print(f"[OK] dashscope.api_base → {args.proxy_url}")
-    print(f"[OK] 故障注入：POST http://127.0.0.1:8899/__ctl/break")
+    print("[OK] 故障注入：POST http://127.0.0.1:8899/__ctl/break")
 
     uvicorn.run(create_app(), host=args.host, port=args.port, log_level=args.log_level)
 

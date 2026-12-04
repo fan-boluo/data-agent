@@ -19,6 +19,7 @@
     2）全链恢复：逐个把当前链首打回故障，把流量逼到下一个模型，验证链上每个模型
        都能经历 half_open → closed（全部「同时」closed 在该设计下不可达，见 README）。
 """
+
 from __future__ import annotations
 
 import argparse
@@ -39,7 +40,7 @@ _STATE_CODE = {"0.0": "closed", "1.0": "half_open", "2.0": "open", "0": "closed"
 async def _login(client: httpx.AsyncClient, account: str, password: str) -> str:
     resp = await client.post("/api/user/login", json={"userAccount": account, "userPassword": password})
     resp.raise_for_status()
-    token = (resp.json().get("data") or "")
+    token = resp.json().get("data") or ""
     if not token:
         raise RuntimeError(f"登录失败: {resp.text[:200]}")
     return token
@@ -48,16 +49,20 @@ async def _login(client: httpx.AsyncClient, account: str, password: str) -> str:
 async def _ask(client: httpx.AsyncClient, token: str, app_id: str, question: str) -> tuple[bool, float, str]:
     trace_id = f"cbtest-{uuid.uuid4().hex[:8]}"
     payload = {
-        "appId": app_id, "message": question,
+        "appId": app_id,
+        "message": question,
         "sessionId": f"cbtestsess-{trace_id}",
-        "traceId": trace_id, "requestId": f"cbtestreq-{trace_id}",
+        "traceId": trace_id,
+        "requestId": f"cbtestreq-{trace_id}",
         "clientVersion": "circuit-test",
     }
     t0 = time.monotonic()
     text = ""
     try:
         async with client.stream(
-            "POST", "/api/ai/chat/gen", json=payload,
+            "POST",
+            "/api/ai/chat/gen",
+            json=payload,
             headers={"Authorization": f"Bearer {token}"},
         ) as resp:
             if resp.status_code != 200:
@@ -128,8 +133,15 @@ async def main() -> None:
     parser.add_argument("--password", default="boluo123")
     parser.add_argument("--app-id", default="app_0001")
     parser.add_argument("--question", default="只回复两个字：收到")
-    parser.add_argument("--recovery-wait", type=float, default=45.0, help="冷却等待，需 > breaker recovery_timeout（默认30s）+ 几秒的 fallback 链延迟余量")
-    parser.add_argument("--chain", default="", help="模型链（逗号分隔，按 fallback 顺序）；默认从 backend/config.json 的默认智能体读取")
+    parser.add_argument(
+        "--recovery-wait",
+        type=float,
+        default=45.0,
+        help="冷却等待，需 > breaker recovery_timeout（默认30s）+ 几秒的 fallback 链延迟余量",
+    )
+    parser.add_argument(
+        "--chain", default="", help="模型链（逗号分隔，按 fallback 顺序）；默认从 backend/config.json 的默认智能体读取"
+    )
     parser.add_argument("--skip-full-chain", action="store_true", help="跳过 [4] 全链恢复验证（省约 1 分钟）")
     args = parser.parse_args()
 

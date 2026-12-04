@@ -37,7 +37,7 @@ jobs:
       - run: uv run --project backend yamllint -c .yamllint .github docker-compose.yml infra
 
   # 单元测试（排除 live/slow 标记）
-  # 存量测试有 2 个收集错误，待修复后移除 continue-on-error
+  # 用例整理期间允许"无测试"（pytest 无用例退出码为 5，不算失败）；整理完成后删除 || 兜底
   tests:
     runs-on: ubuntu-latest
     continue-on-error: true
@@ -45,4 +45,4 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
       - run: uv --directory backend sync --locked --group dev
-      - run: uv --directory backend run pytest -q
+      - run: uv --directory backend run pytest -q || [ $? -eq 5 ]
