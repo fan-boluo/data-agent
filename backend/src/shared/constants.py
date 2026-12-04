@@ -85,8 +85,53 @@ ANALYSIS_DB = "analysis"
 # 公共数据集（所有用户可见），agent 仅基于这些公共库做问答
 # value 格式 datasource.schema，datasource 名即 PG database 名，需与语义层 meta_datasource.name 一致
 PUBLIC_DATASETS = [
+    {"value": "business.car_biz", "label": "车辆业务库（car_biz）"},
     {"value": "business.dvdrental", "label": "DVD 租赁库（dvdrental）"},
     {"value": "tpcds_sf1.public", "label": "TPC-DS SF1 数仓"},
 ]
 # 权限白名单（后续权限管控时按用户圈定）
 PUBLIC_SCHEMAS = [d["value"] for d in PUBLIC_DATASETS]
+
+
+# 评测专用租户 id（内部端点重放时 userId=0）：chat_messages 不落库、记忆漏斗不提取，
+# 避免评测流量污染真实用户的会话历史与长期记忆
+EVAL_TENANT_USER_ID = "0"
+
+
+def resolve_db_schema(db_name: str) -> tuple[str, str]:
+    """解析 db 字段 → (datasource, schema)。
+
+    题集 db 字段是完整 'datasource.schema'（如 business.car_biz）；旧 --db 覆盖可能只传
+    裸 datasource。datasource 即 PG database 名，schema 取 '.' 之后部分；裸值时从
+    PUBLIC_SCHEMAS 反查（取首条匹配），查不到返回空串。
+    """
+    if not db_name:
+        return "", ""
+    if "." in db_name:
+        ds, _, sch = db_name.partition(".")
+        return ds, sch
+    sch = next(
+        (s.split(".", 1)[1] for s in PUBLIC_SCHEMAS
+         if "." in s and s.split(".", 1)[0] == db_name),
+        "",
+    )
+    return db_name, sch
+
+# ----------------------评测错误分类（docs/标准题集设计.md §4.6）----------------------
+# 自动判定项：程序可直接采信，无需人工复核
+EVAL_ERROR_AUTO = (
+    "response_type_error",   # 未按 answer_type 要求返回 SQL 或文本
+    "syntax_error",          # SQL 语法错误
+    "execution_error",       # 执行报错（字段不存在、类型错误等）
+    "wrong_columns",         # 列数不符、缺列、列类型无法兼容
+    "timeout",               # 执行超时
+)
+# 人工复核项：程序打标，由人工确认或修正标签
+EVAL_ERROR_HUMAN = (
+    "wrong_tables",          # 用错了表
+    "wrong_join",            # JOIN 条件错误或漏 JOIN
+    "wrong_filter",          # 过滤条件错误
+    "wrong_aggregation",     # 聚合逻辑错误
+    "business_misunderstood",  # SQL 能跑通但业务口径错误，或文本回答未覆盖必要业务判断要点
+)
+EVAL_ERROR_TYPES = EVAL_ERROR_AUTO + EVAL_ERROR_HUMAN

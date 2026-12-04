@@ -1,10 +1,13 @@
 import json
+
 from fastapi import Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import StreamingResponse
+
 from shared import log
 from shared.exceptions.business_exception import BusinessException
-from shared.exceptions.error_code import ERROR_MESSAGE_MAP, ErrorCode
+from shared.exceptions.error_code import ErrorCode
 from shared.utils import result_utils
+
 
 # 全局统一异常处理
 async def global_exception_handler(request: Request, exc: Exception):
@@ -21,8 +24,8 @@ async def global_exception_handler(request: Request, exc: Exception):
     # 2. 系统异常
     else:
         log.error("RuntimeException", exc_info=exc)
-        code = ErrorCode.SYSTEM_ERROR
-        msg = ERROR_MESSAGE_MAP.get(code)
+        code = ErrorCode.SYSTEM_ERROR.get_code()
+        msg = ErrorCode.SYSTEM_ERROR.get_message()
 
         if await handle_sse_error(request, code, msg):
             return empty_sse_response()
@@ -44,7 +47,7 @@ async def handle_sse_error(request: Request, code: int, msg: str) -> bool:
         async def sse_error_generator():
             error = json.dumps({"error": True, "code": code, "message": msg}, ensure_ascii=False)
             yield f"event: business-error\ndata: {error}\n\n"
-            yield f"event: done\ndata: {{}}\n\n"
+            yield "event: done\ndata: {}\n\n"
 
         # 把 SSE 错误直接作为响应返回（全局生效）
         request.state.sse_response = StreamingResponse(

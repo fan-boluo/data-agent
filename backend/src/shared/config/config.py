@@ -38,8 +38,12 @@ class Settings(BaseSettings):
     public_db_dialect:str = "postgres"
     postgres_host: str = "127.0.0.1"
     postgres_port: int = 5432
+    # 只读账号
+    postgres_readonly_user: str = "boluo"
+    postgres_readonly_password: str = ""
+    # 元数据库使用
     postgres_user: str = "postgres"
-    postgres_password: str = "password"
+    postgres_password: str = ""
     postgres_db: str = "postgres"
     postgres_pool_min: int = 1
     postgres_pool_max: int = 5
