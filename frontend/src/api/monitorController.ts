@@ -1,12 +1,5 @@
 import request from '@/request'
 
-export async function getMonitorOverview(options?: { [key: string]: any }) {
-  return request('/api/stats/admin/monitor/overview', {
-    method: 'GET',
-    ...(options || {}),
-  })
-}
-
 export async function getSessionPool(options?: { [key: string]: any }) {
   return request('/api/stats/admin/monitor/pool', {
     method: 'GET',
@@ -47,17 +40,6 @@ export async function getMonitorSessionDetail(sessionId: string, options?: { [ke
   })
 }
 
-export async function getMonitorTurnDetail(
-  sessionId: string,
-  turnId: string,
-  options?: { [key: string]: any }
-) {
-  return request(`/api/stats/admin/monitor/sessions/${sessionId}/turns/${turnId}`, {
-    method: 'GET',
-    ...(options || {}),
-  })
-}
-
 export async function getMonitorTurnSpans(
   sessionId: string,
   turnId: string,
@@ -65,19 +47,6 @@ export async function getMonitorTurnSpans(
 ) {
   return request(`/api/stats/admin/monitor/sessions/${sessionId}/turns/${turnId}/spans`, {
     method: 'GET',
-    ...(options || {}),
-  })
-}
-
-export async function listMonitorAlerts(
-  params?: Record<string, unknown>,
-  options?: { [key: string]: any }
-) {
-  return request('/api/stats/admin/monitor/alerts', {
-    method: 'GET',
-    params: {
-      ...(params || {}),
-    },
     ...(options || {}),
   })
 }
@@ -101,26 +70,6 @@ export async function getLlmDailyStats(
 ) {
   return request('/api/stats/admin/monitor/llm/daily', {
     method: 'GET',
-    params: {
-      ...(params || {}),
-    },
-    ...(options || {}),
-  })
-}
-
-export async function getMonitorConfig(options?: { [key: string]: any }) {
-  return request('/api/stats/admin/monitor/config', {
-    method: 'GET',
-    ...(options || {}),
-  })
-}
-
-export async function cleanupMonitorHistory(
-  params?: { retentionDays?: number; dryRun?: boolean },
-  options?: { [key: string]: any }
-) {
-  return request('/api/stats/admin/monitor/cleanup', {
-    method: 'POST',
     params: {
       ...(params || {}),
     },

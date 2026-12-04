@@ -11,15 +11,19 @@ export interface EvalDataset {
 
 export interface EvalRunMetrics {
   ex?: number | null
-  ves?: number | null
   valid_sql?: number | null
   tool_success_rate?: number | null
   avg_steps?: number | null
   avg_duration_ms?: number | null
   context_usage_avg?: number | null
   context_compress_ratio?: number | null
+  table_recall_avg?: number | null
+  recall_full_count?: number
+  efficiency_collected?: number
+  cost_ratio_avg?: number | null
+  cost_high_count?: number
   case_scored?: number
-  categories?: Record<string, number>
+  error_types?: Record<string, number>
 }
 
 export interface EvalRun {

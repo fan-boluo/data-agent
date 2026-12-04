@@ -187,7 +187,6 @@ import type {
   MonitorSpanNode,
   MonitorTurnSpanTree,
   MonitorTurnSummary,
-  PoolSessionSummary,
   SessionPoolStats,
 } from '@/types/monitor'
 
@@ -197,8 +196,6 @@ const turnLoading = ref(false)
 const spanLoading = ref(false)
 
 const poolStats = ref<SessionPoolStats>()
-// 池内快照仅用于概览卡片统计，列表数据来自后端合并接口
-const poolSessions = ref<PoolSessionSummary[]>([])
 const selectedPoolSession = ref<MergedSessionRow>()
 const sessionTurns = ref<MonitorTurnSummary[]>([])
 
@@ -268,7 +265,7 @@ const summaryCards = computed(() => [
   { label: '空闲', value: poolStats.value?.idleSessions ?? 0, theme: 'sand' },
   {
     label: '待处理请求',
-    value: poolSessions.value.reduce((sum, item) => sum + item.pendingRequests, 0),
+    value: poolStats.value?.pendingRequests ?? 0,
     theme: 'indigo',
   },
 ])
@@ -303,8 +300,7 @@ const fetchPool = async () => {
   try {
     const res = await getSessionPool()
     if (res.data.code === 0 && res.data.data) {
-      poolStats.value = res.data.data.stats
-      poolSessions.value = res.data.data.sessions || []
+      poolStats.value = res.data.data
       return
     }
     message.error(`获取会话池失败：${res.data.message}`)
@@ -369,7 +365,7 @@ const openSessionDetail = async (record: MergedSessionRow) => {
   try {
     const res = await getMonitorSessionDetail(record.sessionId)
     if (res.data.code === 0 && res.data.data) {
-      sessionTurns.value = res.data.data.turns || []
+      sessionTurns.value = res.data.data
     }
   } catch {
     // 会话尚无 Trace 记录时后端可能直接报错，按空态处理

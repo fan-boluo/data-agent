@@ -54,6 +54,12 @@ class EmbeddingClient:
             base_url=api_base.rstrip("/"),
             http_client=http_client,
         )
+        # 打印解析结果：模型/provider 未登记时会静默回落 custom，此类配错只能靠日志定位
+        log.info(
+            "embedding 客户端初始化: provider={} base_url={} model={} dim={}",
+            config.get_provider_name_by_model_name(self.model_name),
+            api_base.rstrip("/"), self.model_name, self.dimensions,
+        )
         # embedding 级熔断器：key=provider:model，指标前缀 embedding_*
         self._breaker = CircuitBreaker(
             f"{config.get_provider_name_by_model_name(self.model_name)}:{self.model_name}",

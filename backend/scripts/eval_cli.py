@@ -1,72 +1,108 @@
-"""T1 评测闭环 CLI（读库模式）：金标准题集 → 重放产生 trace → 读库评分写回 → 聚合报告。
+"""T1 评测闭环 CLI（读库模式）：标准题集 → 重放产生 trace → 读库评分写回 → 聚合报告。
 
 子命令：
-  import-cases  题集 JSON 导入 eval_cases（按 dataset+question upsert）
+  import-cases  题集 JSON（新格式）导入 eval_cases：Schema 校验 → 执行参考 SQL 回填
+                expected_result → 运行时校验 → 落库（设计 docs/标准题集设计.md 第 2/4 章）
   replay        逐题调用 POST /ai/chat/gen 产生 trace（trace_id 编码 case_id）
-  score         读 telemetry trace/spans 取 SQL，连业务库对比 gold_sql 算 EX/VES/ValidRate → 写 trace_scores
-  report        聚合 trace_scores 输出 Markdown 报告
+  score         读 telemetry trace 取模型输出，对比 eval_cases.expected_result 算正确性
+                与 error_type → 写 eval_scores
+  report        聚合 eval_scores 输出 Markdown 报告
 
-题集 JSON 格式：
-  {"dataset": "pg_test", "description": "...", "cases": [
-     {"question": "...", "gold_sql": "SELECT ...", "db_name": "business",
-      "difficulty": "simple", "ops": "agg", "grain": "city", "multi_hop": false}]}
-
+题集 JSON 顶层为数组，每题对象含 answer_type/sql.compare/text 等，详见设计文档 §2.1。
 运行（cwd 任意）：
-  backend/.venv/Scripts/python.exe backend/src/codegenx/ai_service/eval/eval.py <subcommand> ...
-
- d:/Project/agent/CodeGenX/backend/.venv/Scripts/python.exe backend/src/codegenx/ai_service/eval/eval.py replay --account boluo --password boluo123 --app-id app_0001 --ids 25,26,27,35,36,37,47,48,50
+  backend/.venv/Scripts/python.exe backend/scripts/eval_cli.py <subcommand> ...
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
-import hashlib
 import json
 import re
 import sys
 import time
 import uuid
-from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal
+from datetime import UTC, datetime
 from pathlib import Path
-from urllib.parse import quote_plus
 
 import asyncpg
 import httpx
 
-# 本文件位于 backend/src/codegenx/ai_service/eval/，向上 3 层为 backend/src
-_SRC = Path(__file__).resolve().parents[3]
+# 本文件位于 backend/scripts/，向上 1 层为 backend，源码根为 backend/src
+_SRC = Path(__file__).resolve().parents[1] / "src"
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
-_REPO = _SRC.parents[1]  # 仓库根目录（题集/报告等静态资源仍放 scripts/eval 下）
+_REPO = _SRC.parents[1]  # 仓库根目录（题集/报告等静态资源放 scripts/eval 下）
 
-from db.postgres.postgres_client import postgres_business, postgres_dsn  # noqa: E402
-from codegenx.ai_service.eval.scorer import (  # noqa: E402 — 评分口径唯一真源（CLI 与服务端共用）
-    LOOSE_ROW_LIMIT,
-    SQL_TIMEOUT_S,
-    TOP_N_TOLERANCE,
-    TRACE_WAIT_S,
-    _date_prefix_hit,
-    _depaginate,
-    _json_default,
-    _load_gold_cache,
-    _load_sqls,
-    _loose_tokens,
-    _norm_value,
-    _row_covered,
-    _row_values,
-    _sig,
-    fetch_rows,
-    rows_match,
-    rows_match_relaxed,
+from codegenx.ai_service.eval.case import service as case_service  # noqa: E402
+from codegenx.ai_service.eval.score.service import (  # noqa: E402
     score_case,
     write_scores,
 )
+from codegenx.ai_service.utils.config import config  # noqa: E402
+from db.postgres.postgres_client import postgres_dsn  # noqa: E402
 from shared.config.config import get_settings  # noqa: E402
-from shared.constants import PUBLIC_SCHEMAS  # noqa: E402
+from shared.constants import EVAL_TENANT_USER_ID, PUBLIC_SCHEMAS  # noqa: E402
 
-EVAL_PREFIX = "eval"          # 重放 trace_id 前缀：eval-{case_id}-{随机}，score 据此关联
+EVAL_PREFIX = "eval"      # 重放 trace_id 前缀：eval-{case_id}-{随机}，score 据此关联
+TRACE_WAIT_S = 15         # 重放后等 trace 落库超时（trace 异步 flush）
+INTERNAL_PATH = "/ai/internal/chat/gen"  # 内部重放端点
+
+
+def internal_headers(token: str) -> dict[str, str]:
+    """内部端点请求头（服务间静态凭证）。"""
+    return {"X-Internal-Token": token}
+
+
+def build_payload(case: dict, app_id: str) -> dict:
+    """构造 chat 请求（trace/session 编码 case，便于评分关联）。"""
+    trace_id = case["trace_id"]
+    payload: dict = {
+        "appId": app_id, "message": case["question"],
+        "userId": EVAL_TENANT_USER_ID,
+        "sessionId": f"evalsess-{trace_id}",
+        "traceId": trace_id, "requestId": f"evalreq-{trace_id}",
+        "clientVersion": "eval-script",
+    }
+    db_name = case.get("db_name") or case.get("db") or ""
+    if db_name:
+        payload["dbName"] = db_name
+        # currentDb 需是白名单中完整的 datasource.schema 值
+        current_db = (db_name if db_name in PUBLIC_SCHEMAS
+                      else next((s for s in PUBLIC_SCHEMAS
+                                 if s.split(".", 1)[0] == db_name), None))
+        if current_db:
+            payload["currentDb"] = current_db
+    return payload
+
+
+async def replay_case(client: httpx.AsyncClient, headers: dict[str, str],
+                      payload: dict) -> str | None:
+    """重放一题（SSE 读到流结束）；返回错误文本（成功为 None）。"""
+    async with client.stream("POST", INTERNAL_PATH, json=payload, headers=headers) as resp:
+        if resp.status_code != 200:
+            body = (await resp.aread())[:200].decode("utf-8", "replace")
+            return f"HTTP {resp.status_code}: {body}"
+        async for _ in resp.aiter_text():
+            pass
+    return None
+
+
+async def wait_trace(conn: asyncpg.Connection, trace_id: str) -> bool:
+    """轮询等 trace 落库（trace 异步 flush，落库后才可评分）。"""
+    deadline = time.time() + TRACE_WAIT_S
+    while time.time() < deadline:
+        if await conn.fetchval("SELECT 1 FROM telemetry.traces WHERE trace_id=$1", trace_id):
+            return True
+        await asyncio.sleep(0.5)
+    return False
+
+
+def _jb(obj) -> str | None:
+    """JSONB 列写入：序列化为字符串（与 trace/store.py 约定一致，配合 SQL 的 ::jsonb）。"""
+    if obj is None:
+        return None
+    return json.dumps(obj, ensure_ascii=False, default=str)
 
 
 # ============================================================ 元库访问
@@ -83,126 +119,51 @@ def _since(s: str) -> datetime:
     原先强制按 UTC 解释，导致本地 12:00 的时间点被当成 UTC 12:00（本地 20:00），
     本地 12:00~20:00 之间产生的 trace 全部被漏掉。
     """
-    dt = datetime.fromisoformat(s) if s else datetime(1970, 1, 1, tzinfo=timezone.utc)
+    dt = datetime.fromisoformat(s) if s else datetime(1970, 1, 1, tzinfo=UTC)
     if dt.tzinfo is None:
         dt = dt.astimezone()  # naive → 本机时区
-    return dt.astimezone(timezone.utc)
+    return dt.astimezone(UTC)
 
 
 # ============================================================ 子命令：import-cases
 
 async def cmd_import(args) -> None:
-    """题集 JSON → eval_datasets / eval_cases（dataset+question 唯一，upsert）。
+    """题集 JSON（新格式）→ eval_datasets / eval_cases。
 
-    支持两种格式：
-      1. {"dataset","description","cases":[...]}（标准格式）
-      2. 扁平数组 [{question, sql, difficulty, ops, ...}]（question.json 格式，
-         sql 映射为 gold_sql；dataset 名取 --name 或文件名，db_name 取 --db）
+    核心链路复用 case_service.import_cases_json（API 上传与 CLI 共用）：
+    Schema 校验 → 执行参考 SQL 回填 expected_result → 运行时语义校验 → 落库。
+    任一 case 出现 error 级问题则整批不入库，退回出题人修正；warning 仅提示。
     """
-    raw = json.loads(Path(args.file).read_text(encoding="utf-8"))
-    if isinstance(raw, list):
-        data = {
-            "dataset": args.name or Path(args.file).stem,
-            "description": args.description,
-            "cases": [{**c, "gold_sql": str(c.get("sql") or "")} for c in raw],
-        }
-    else:
-        data = raw
-        data["dataset"] = data.get("dataset") or args.name or Path(args.file).stem
-    name = data["dataset"]
-    conn = await meta_conn()
-    try:
-        ds_id = await conn.fetchval(
-            """
-            INSERT INTO telemetry.eval_datasets (name, description)
-            VALUES ($1, $2)
-            ON CONFLICT (name) DO UPDATE SET description = EXCLUDED.description
-            RETURNING id
-            """, name, data.get("description") or "")
-        n_new = n_upd = 0
-        for case in data.get("cases", []):
-            if isinstance(case.get("ops"), list):
-                case["ops"] = ",".join(str(o) for o in case["ops"])
-            question = str(case.get("question") or "").strip()
-            if not question:
-                continue
-            case_code = str(case.get("id") or "").strip() or None
-            # 优先按 case_code 覆盖（JSON 里的 id 字段），没 case_code 时按 question 兜底
-            if case_code:
-                row = await conn.fetchrow(
-                    """
-                    INSERT INTO telemetry.eval_cases
-                      (dataset_id, case_code, question, gold_sql, db_name, difficulty, ops, grain, multi_hop, status)
-                    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-                    ON CONFLICT (dataset_id, case_code) DO UPDATE SET
-                      question = EXCLUDED.question,
-                      gold_sql = EXCLUDED.gold_sql, db_name = EXCLUDED.db_name,
-                      difficulty = EXCLUDED.difficulty, ops = EXCLUDED.ops, grain = EXCLUDED.grain,
-                      multi_hop = EXCLUDED.multi_hop, status = EXCLUDED.status, updated_at = now()
-                    RETURNING (xmax = 0) AS inserted
-                    """,
-                    ds_id, case_code, question, str(case.get("gold_sql") or ""),
-                    str(args.db or case.get("db_name") or ""),
-                    str(case.get("difficulty") or ""), str(case.get("ops") or ""),
-                    str(case.get("grain") or ""), bool(case.get("multi_hop")),
-                    str(args.status or case.get("status") or "draft"),
-                )
-            else:
-                row = await conn.fetchrow(
-                    """
-                    INSERT INTO telemetry.eval_cases
-                      (dataset_id, question, gold_sql, db_name, difficulty, ops, grain, multi_hop, status)
-                    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-                    ON CONFLICT (dataset_id, question) DO UPDATE SET
-                      gold_sql = EXCLUDED.gold_sql, db_name = EXCLUDED.db_name,
-                      difficulty = EXCLUDED.difficulty, ops = EXCLUDED.ops, grain = EXCLUDED.grain,
-                      multi_hop = EXCLUDED.multi_hop, status = EXCLUDED.status, updated_at = now()
-                    RETURNING (xmax = 0) AS inserted
-                    """,
-                    ds_id, question, str(case.get("gold_sql") or ""), str(args.db or case.get("db_name") or ""),
-                    str(case.get("difficulty") or ""), str(case.get("ops") or ""),
-                    str(case.get("grain") or ""), bool(case.get("multi_hop")),
-                    str(args.status or case.get("status") or "draft"),
-                )
-            n_new += 1 if row["inserted"] else 0
-            n_upd += 0 if row["inserted"] else 1
-        total = await conn.fetchval(
-            "SELECT count(*) FROM telemetry.eval_cases WHERE dataset_id=$1", ds_id)
-        print(f"[OK] 题集 {name}(id={ds_id}) 导入：新增 {n_new}，更新 {n_upd}，共 {total} 题")
-    finally:
-        await conn.close()
+    cases, load_err = case_service.load_cases_file(args.file)
+    if load_err:
+        print(f"[FAIL] {load_err[0]}")
+        return
+    name = args.name or Path(args.file).stem
+    result = await case_service.import_cases_json(
+        cases, name=name, status=args.status, description=args.description or "",
+        default_db=args.db)
+    if not result.ok:
+        print(f"[FAIL] 导入校验未通过（{len(result.errors)} 处，整批不入库）：")
+        for e in result.errors[:50]:
+            print(f"  - {e}")
+        return
+    print(f"[OK] 题集 {name}(id={result.dataset_id}) 导入：新增 {result.inserted}，"
+          f"更新 {result.updated}，共 {result.total} 题")
+    if result.warnings:
+        print(f"[WARN] {len(result.warnings)} 条告警（不阻断入库，请出题人复核）：")
+        for w in result.warnings[:50]:
+            print(f"  - {w}")
 
 
 # ============================================================ 子命令：replay
-
-async def _login(base_url: str, account: str, password: str) -> str:
-    async with httpx.AsyncClient(base_url=base_url, timeout=15, trust_env=False) as client:
-        resp = await client.post("/api/user/login", json={
-            "userAccount": account, "userPassword": password})
-        resp.raise_for_status()
-        body = resp.json()
-        token = (body.get("data") or "")
-        if not token:
-            raise RuntimeError(f"登录失败: {body}")
-        return token
-
-
-async def _wait_trace(conn: asyncpg.Connection, trace_id: str) -> bool:
-    """轮询等 turn_end flush 落库。"""
-    deadline = time.time() + TRACE_WAIT_S
-    while time.time() < deadline:
-        if await conn.fetchval("SELECT 1 FROM telemetry.traces WHERE trace_id=$1", trace_id):
-            return True
-        await asyncio.sleep(0.5)
-    return False
 
 
 async def cmd_replay(args) -> None:
     """逐题重放：每题独立会话，trace_id = eval-{case_id}-{rand}；SSE 读到流结束。
 
     默认重放所有 verified 题（按 dataset 过滤用 --dataset，指定具体 case 用 --ids）。
+    走内部端点（X-Internal-Token），与 runner.py 共用 replay 原语。
     """
-    token = await _login(args.base_url, args.account, args.password)
     conn = await meta_conn()
     try:
         cond = "status='verified'" if not args.all else "TRUE"
@@ -227,36 +188,20 @@ async def cmd_replay(args) -> None:
         ok = fail = 0
         async with httpx.AsyncClient(base_url=args.base_url, timeout=args.timeout,
                                      trust_env=False) as client:
-            headers = {"Authorization": f"Bearer {token}"}
+            headers = internal_headers(config.eval_config.internal_token)
             for case in cases:
                 trace_id = f"{EVAL_PREFIX}-{case['id']}-{uuid.uuid4().hex[:8]}"
-                payload = {
-                    "appId": args.app_id, "message": case["question"],
-                    "sessionId": f"evalsess-{trace_id}",
-                    "traceId": trace_id, "requestId": f"evalreq-{trace_id}",
-                    "clientVersion": "eval-script",
-                }
-                if case["db_name"]:
-                    payload["dbName"] = case["db_name"]
-                    # 多数据集改造后 agent 只聚焦 currentDb（datasource.schema）；
-                    # 由 db_name 从 PUBLIC_SCHEMAS 反查对应条目
-                    current_db = next(
-                        (s for s in PUBLIC_SCHEMAS if s.split(".", 1)[0] == case["db_name"]), None)
-                    if current_db:
-                        payload["currentDb"] = current_db
+                payload = build_payload({**case, "trace_id": trace_id}, args.app_id)
                 t0 = time.time()
                 try:
-                    # SSE：读到流结束即 turn 结束（内容不需解析）
-                    async with client.stream("POST", "/api/ai/chat/gen", json=payload, headers=headers) as resp:
-                        if resp.status_code != 200:
-                            raise RuntimeError(f"HTTP {resp.status_code}: {(await resp.aread())[:200]}")
-                        async for _ in resp.aiter_text():
-                            pass
+                    error = await replay_case(client, headers, payload)
+                    if error:
+                        raise RuntimeError(error)
                 except Exception as exc:
                     print(f"[FAIL] case={case['id']} {exc}")
                     fail += 1
                     continue
-                landed = await _wait_trace(conn, trace_id)
+                landed = await wait_trace(conn, trace_id)
                 mark = "OK" if landed else "NO-TRACE"
                 ok += 1 if landed else 0
                 fail += 0 if landed else 1
@@ -271,7 +216,7 @@ async def cmd_replay(args) -> None:
 
 
 async def cmd_score(args) -> None:
-    """读库评分：pred 取 trace 最后一次 SQL 尝试，gold 执行对比；写回 trace_scores。"""
+    """读库评分：pred 取 trace 最后一次 SQL 尝试，gold 执行对比；写回 eval_scores。"""
     conn = await meta_conn()
     try:
         if args.trace_id:
@@ -283,26 +228,23 @@ async def cmd_score(args) -> None:
                 "SELECT trace_id FROM telemetry.traces WHERE trace_id LIKE $1 AND started_at > $2",
                 f"{EVAL_PREFIX}-%", since)
         print(f"[OK] 待评分 trace {len(traces)} 条")
-        cache: dict[str, asyncpg.Connection] = {}
         n_scored = n_skip = 0
-        try:
-            for row in traces:
-                trace_id = row["trace_id"]
-                m = re.match(rf"{EVAL_PREFIX}-(\d+)-", trace_id)
-                if not m:
-                    n_skip += 1
-                    continue
-                case = await conn.fetchrow("SELECT * FROM telemetry.eval_cases WHERE id=$1", int(m.group(1)))
-                if not case or not case["gold_sql"]:
-                    n_skip += 1
-                    continue
-                result = await score_case(conn, cache, trace_id, case)
-                await write_scores(conn, trace_id, case["id"], result)
-                n_scored += 1
-                print(f"[{result['category'].upper()}] trace={trace_id} EX={result['ex']} VES={result['ves']} {result['category']}")
-        finally:
-            for c in cache.values():
-                await c.close()
+        for row in traces:
+            trace_id = row["trace_id"]
+            m = re.match(rf"{EVAL_PREFIX}-(\d+)-", trace_id)
+            if not m:
+                n_skip += 1
+                continue
+            case = await conn.fetchrow("SELECT * FROM telemetry.eval_cases WHERE id=$1", int(m.group(1)))
+            # SQL 题需 expected_result 已回填；文本题需 text_config（expected_result 恒 null）
+            if not case or (case["answer_type"] == "sql" and not case["expected_result"]):
+                n_skip += 1
+                continue
+            result = await score_case(trace_id, case)
+            await write_scores(trace_id, case["id"], result)
+            n_scored += 1
+            tag = "PASS" if result.ex >= 0.5 else (result.error_type or "SKIP")
+            print(f"[{tag}] trace={trace_id} EX={result.ex} error_type={result.error_type or '-'}")
         print(f"[DONE] 评分 {n_scored} 条，跳过 {n_skip} 条")
     finally:
         await conn.close()
@@ -388,11 +330,12 @@ def _json_obj(v) -> dict:
     return obj if isinstance(obj, dict) else {}
 
 
-async def _render_case(conn: asyncpg.Connection, t: asyncpg.Record, ves, human: dict) -> str:
+async def _render_case(conn: asyncpg.Connection, t: asyncpg.Record, human: dict,
+                       extra: dict | None = None) -> str:
     """单题渲染：头部指标 → 执行链路（think/tool 序列）→ 召回评估 → 分析/回复人工位。
 
     链路自 trace_spans（时序骨架）+ tool_semantics（sql/recalled_tables 语义）拼出；
-    SQL 只写成败与行数，不写返回结果。
+    SQL 只写成败与行数，不写返回结果。extra 携带评分侧报告指标（efficiency/table_recall）。
     """
     tid = t["trace_id"]
     spans = await conn.fetch(
@@ -432,7 +375,7 @@ async def _render_case(conn: asyncpg.Connection, t: asyncpg.Record, ves, human: 
     lines = [
         f"### Case {t['case_id']}：{t['question']}",
         "",
-        f"- 标签：{t['difficulty'] or '-'} / {t['ops'] or '-'} / {'多跳' if t['multi_hop'] else '单跳'}",
+        f"- 标签：{t['difficulty'] or '-'} / {'、'.join(t['case_category'] or []) or '-'} / {t['answer_type']}",
     ]
     # 效率指标：耗时 / tokens（token 未采集时只出耗时）
     pt, ct = int(t["prompt_tokens"] or 0), int(t["completion_tokens"] or 0)
@@ -441,7 +384,7 @@ async def _render_case(conn: asyncpg.Connection, t: asyncpg.Record, ves, human: 
         eff += f" ｜ tokens：{_num(pt)} / {_num(ct)}"
     lines += [
         eff,
-        f"- EX：{t['ex']:.0%}（{t['category'] or '-'}）｜ VES：{f'{ves:.3f}' if ves is not None else '-'}"
+        f"- EX：{t['ex']:.0%}（{t['error_type'] or '-'}）"
         f" ｜ 状态：{t['status']} ｜ trace：`{tid}`",
         "",
         "**执行链路**",
@@ -498,9 +441,9 @@ async def _render_case(conn: asyncpg.Connection, t: asyncpg.Record, ves, human: 
     lines.append("")
 
     # 召回评估：gold SQL 全文 + agent 各条 SQL（文本比对）+ 表召回对比
-    gold_sql = t["gold_sql"]
+    gold_sql = t["sql_query"] or ""
     gnorm = _norm_sql(gold_sql)
-    lines += ["**召回评估**", "", "- gold_sql：", ""]
+    lines += ["**召回评估**", "", "- 参考 SQL：", ""]
     lines += _block(gold_sql, "sql")
     if not sqls:
         lines.append("- Agent SQL：无（no_sql）")
@@ -519,9 +462,23 @@ async def _render_case(conn: asyncpg.Connection, t: asyncpg.Record, ves, human: 
                  + ("全部命中" if not missing else f"缺失 {missing}"))
     if any("information_schema" in s["sql"].lower() for s in sqls):
         lines.append("- 注：存在 information_schema 自探（绕过语义召回获取表结构）")
+    # 评分侧报告指标（P1）：模型 SQL 覆盖 tables_used 的召回率 + 计划成本
+    extra = extra or {}
+    tr = extra.get("table_recall") or {}
+    if isinstance(tr, dict) and tr.get("expected"):
+        miss = tr.get("missing") or []
+        lines.append(f"- 表召回率（模型 SQL vs tables_used）：{tr.get('recall') or 0:.0%}"
+                     + (f"，缺失 {miss}" if miss else "，全部覆盖"))
+    eff_metrics = extra.get("efficiency") or {}
+    if isinstance(eff_metrics, dict):
+        ratio = eff_metrics.get("cost_ratio")
+        ratio_txt = f"{ratio}" if ratio is not None else "-"
+        flag = f"（{eff_metrics['cost_flag']}）" if eff_metrics.get("cost_flag") else ""
+        lines.append(f"- 计划成本：gold {eff_metrics.get('gold_cost')} ｜ pred {eff_metrics.get('pred_cost')}"
+                     f" ｜ ratio {ratio_txt}{flag}")
     lines.append("")
 
-    # 分析/回复：预留人工评估（写 trace_scores evaluator='human', name='analysis'/'answer'）
+    # 分析/回复：预留人工评估（写 eval_scores evaluator='human', name='analysis'/'answer'）
     lines += [
         f"**分析评估**（人工）：{human.get('analysis') or '待人工评估'}",
         "",
@@ -533,8 +490,9 @@ async def _render_case(conn: asyncpg.Connection, t: asyncpg.Record, ves, human: 
 
 # 报告重点标签：只统计有区分度的数仓特征标签（通用语法类标签不计入统计）
 _KEY_OPS = {
-    "cte", "window_function", "correlated_subquery", "subquery", "union",
+    "cte", "window", "correlated_subquery", "subquery", "union",
     "grouping_set", "case_when", "having", "ratio_calc", "filter_null",
+    "sort_limit", "join", "aggregation", "distinct",
 }
 
 
@@ -545,31 +503,26 @@ async def cmd_report(args) -> None:
         since = _since(args.since)
         ex = await conn.fetchval(
             """
-            SELECT avg(s.value) FROM telemetry.trace_scores s
+            SELECT avg(s.value) FROM telemetry.eval_scores s
             WHERE s.name='EX' AND s.evaluator='eval_script' AND s.created_at > $1
             """, since)
         valid = await conn.fetchval(
             """
-            SELECT avg(s.value) FROM telemetry.trace_scores s
+            SELECT avg(s.value) FROM telemetry.eval_scores s
             WHERE s.name='valid_sql' AND s.evaluator='eval_script' AND s.created_at > $1
-            """, since)
-        ves = await conn.fetchval(
-            """
-            SELECT avg(s.value) FROM telemetry.trace_scores s
-            WHERE s.name='VES' AND s.evaluator='eval_script' AND s.created_at > $1
             """, since)
         n = await conn.fetchval(
             """
-            SELECT count(DISTINCT trace_id) FROM telemetry.trace_scores
+            SELECT count(DISTINCT trace_id) FROM telemetry.eval_scores
             WHERE name='EX' AND evaluator='eval_script' AND created_at > $1
             """, since)
         # ── 报告概览：按 case 汇总（同一 case 多次重放只取最新一次 EX）──
         case_rows = await conn.fetch(
             """
             SELECT DISTINCT ON (s.case_id)
-                   s.case_id, s.trace_id, s.value AS ex, s.comment AS category,
-                   c.difficulty, c.ops, c.multi_hop
-            FROM telemetry.trace_scores s
+                   s.case_id, s.trace_id, s.value AS ex, s.comment AS error_type,
+                   c.difficulty, c.category AS case_category
+            FROM telemetry.eval_scores s
             JOIN telemetry.eval_cases c ON c.id = s.case_id
             WHERE s.name='EX' AND s.evaluator='eval_script' AND s.created_at > $1
             ORDER BY s.case_id, s.created_at DESC
@@ -578,10 +531,28 @@ async def cmd_report(args) -> None:
             r["trace_id"]: r["comment"]
             for r in await conn.fetch(
                 """
-                SELECT trace_id, comment FROM telemetry.trace_scores
+                SELECT trace_id, comment FROM telemetry.eval_scores
                 WHERE name='detail' AND evaluator='eval_script' AND created_at > $1
                 """, since)
         }
+        # 报告指标（P1）：efficiency 计划成本 / 表召回率（eval_scores comment 存 JSON 明细）
+        eff_map: dict[str, dict] = {}
+        recall_map: dict[str, dict] = {}
+        for r in await conn.fetch(
+                """
+                SELECT trace_id, name, value, comment FROM telemetry.eval_scores
+                WHERE name IN ('efficiency','table_recall') AND evaluator='eval_script'
+                  AND created_at > $1
+                """, since):
+            try:
+                obj = json.loads(r["comment"] or "{}")
+            except (json.JSONDecodeError, TypeError):
+                obj = {}
+            if r["name"] == "efficiency":
+                eff_map[r["trace_id"]] = obj
+            else:
+                obj["recall"] = r["value"]
+                recall_map[r["trace_id"]] = obj
 
         # ── 题目概览：评测覆盖的 eval_cases 统计 ──
         cases_scored = await conn.fetch(
@@ -589,29 +560,29 @@ async def cmd_report(args) -> None:
             SELECT DISTINCT c.*, d.name AS dataset_name
             FROM telemetry.eval_cases c
             JOIN telemetry.eval_datasets d ON d.id = c.dataset_id
-            JOIN telemetry.trace_scores s ON s.case_id = c.id
+            JOIN telemetry.eval_scores s ON s.case_id = c.id
             WHERE s.name='EX' AND s.evaluator='eval_script' AND s.created_at > $1
             """, since)
 
-        # dataset / difficulty / grain / ops 分布
+        # dataset / difficulty / domain / category 分布
         ds_counter: dict = {}
         diff_counter: dict = {}
-        grain_counter: dict = {}
-        ops_counter: dict = {}
+        domain_counter: dict = {}
+        cat_counter: dict = {}
 
         for c in cases_scored:
             ds_name = c.get('dataset_name') or c.get('db_name') or '?'
             ds_counter[ds_name] = ds_counter.get(ds_name, 0) + 1
             diff_counter[c.get('difficulty') or '?'] = diff_counter.get(c.get('difficulty') or '?', 0) + 1
-            grain_counter[c.get('grain') or '?'] = grain_counter.get(c.get('grain') or '?', 0) + 1
-            # ops 是逗号分隔 text
-            for op in (c.get('ops') or '').split(','):
-                op = op.strip()
+            domain_counter[c.get('domain') or '?'] = domain_counter.get(c.get('domain') or '?', 0) + 1
+            # category 是 JSONB 数组
+            for op in (c.get('category') or []):
+                op = str(op).strip()
                 if op:
-                    ops_counter[op] = ops_counter.get(op, 0) + 1
+                    cat_counter[op] = cat_counter.get(op, 0) + 1
 
-        # ops 统计 Top 10（按使用频次）
-        ops_sorted = sorted(ops_counter.items(), key=lambda x: -x[1])[:10]
+        # category 统计 Top 10（按使用频次）
+        ops_sorted = sorted(cat_counter.items(), key=lambda x: -x[1])[:10]
 
         # 报告概览：难度 / 重点标签的题数与 EX（每 case 一条）
         diff_stat: dict[str, list] = {}
@@ -619,8 +590,8 @@ async def cmd_report(args) -> None:
         for r in case_rows:
             score = r["ex"] or 0.0
             diff_stat.setdefault(r["difficulty"] or "?", []).append(score)
-            for op in (r["ops"] or "").split(","):
-                op = op.strip()
+            for op in (r["case_category"] or []):
+                op = str(op).strip()
                 if op in _KEY_OPS:
                     op_stat.setdefault(op, []).append(score)
 
@@ -687,7 +658,6 @@ async def cmd_report(args) -> None:
             f"- **评测题数**：{len(cases_scored)} 题（共 {n} 条 trace 记录）",
             f"- **EX**：{ex:.2%}" if ex is not None else "- EX：无数据",
             f"- **Valid SQL Rate**：{valid:.2%}" if valid is not None else "- Valid SQL Rate：无数据",
-            f"- **VES**：{ves:.3f}" if ves is not None else "- VES：无数据",
             "",
         ]
 
@@ -718,6 +688,21 @@ async def cmd_report(args) -> None:
                     f"| {a['tool_avg']:.1f} | {tokens} |")
             lines.append("")
 
+        # ── 表召回与计划成本（P1 报告指标，按 case 最新 trace 统计）──
+        rec_vals = [recall_map[t]["recall"] for t in trace_ids
+                    if t in recall_map and recall_map[t].get("recall") is not None]
+        eff_vals = [eff_map[t] for t in trace_ids if t in eff_map]
+        if rec_vals or eff_vals:
+            lines += ["## 表召回与计划成本", ""]
+            if rec_vals:
+                lines.append(f"- 表召回率均值（模型 SQL 覆盖 tables_used）：{sum(rec_vals) / len(rec_vals):.1%}")
+            if eff_vals:
+                ratios = [e["cost_ratio"] for e in eff_vals if e.get("cost_ratio") is not None]
+                high = sum(1 for e in eff_vals if e.get("cost_flag") == "high")
+                ratio_txt = f"，平均 cost_ratio {sum(ratios) / len(ratios):.2f}" if ratios else ""
+                lines.append(f"- efficiency：采集 {len(eff_vals)} 题，cost_flag=high {high} 题{ratio_txt}")
+            lines.append("")
+
         lines += ["## 题目概览", "",
             "### 数据集", "",
             "| dataset | 题数 |", "|---|---|",
@@ -735,11 +720,11 @@ async def cmd_report(args) -> None:
             if diff not in ('easy', 'medium', 'hard'):
                 lines.append(f"| {diff} | {cnt} |")
 
-        lines += ["", "### 结果粒度 (grain)", "", "| grain | 题数 |", "|---|---|"]
-        for g, cnt in sorted(grain_counter.items(), key=lambda x: -x[1]):
+        lines += ["", "### 业务域 (domain)", "", "| domain | 题数 |", "|---|---|"]
+        for g, cnt in sorted(domain_counter.items(), key=lambda x: -x[1]):
             lines.append(f"| {g} | {cnt} |")
 
-        lines += ["", "### 操作标签 (ops Top 10)", "", "| op | 覆盖题数 |", "|---|---|"]
+        lines += ["", "### SQL 技术标签 (Top 10)", "", "| 标签 | 覆盖题数 |", "|---|---|"]
         for op, cnt in ops_sorted:
             lines.append(f"| `{op}` | {cnt} |")
 
@@ -768,18 +753,19 @@ async def cmd_report(args) -> None:
             lines.append("| 无 | 0 | 0 | - |")
 
         lines += ["", "### 题目结果清单", "",
-                  "| case | 难度 | 标签 | 结果 | 失败归因 |", "|---|---|---|---|---|"]
+                  "| case | 难度 | 标签 | 表召回 | 结果 | 失败归因 |", "|---|---|---|---|---|---|"]
         for r in case_rows:
             score = r["ex"] or 0.0
             if score >= 0.5:
-                mark = "✅（宽松）" if r["category"] == "ok_relaxed" else "✅"
-                reason = "-"
+                mark, reason = "✅", "-"
             else:
                 mark = "❌"
-                reason = _cell(f"{r['category'] or '-'}：{detail_map.get(r['trace_id'], '')}")
+                reason = _cell(f"{r['error_type'] or '-'}：{detail_map.get(r['trace_id'], '')}")
+            recall = recall_map.get(r["trace_id"], {}).get("recall")
+            recall_txt = f"{recall:.0%}" if recall is not None else "-"
             lines.append(
-                f"| {r['case_id']} | {r['difficulty'] or '-'} | {_cell(r['ops'] or '-')} "
-                f"| {mark} | {reason} |")
+                f"| {r['case_id']} | {r['difficulty'] or '-'} | "
+                f"{_cell('、'.join(r['case_category'] or []))} | {recall_txt} | {mark} | {reason} |")
         summary = "\n".join(lines)
 
         # 逐题段：所有已评分 trace（EX 分数存在即入报告），按 case id 排序
@@ -787,28 +773,27 @@ async def cmd_report(args) -> None:
             """
             SELECT t.trace_id, t.status, t.duration_ms,
                    t.prompt_tokens, t.completion_tokens,
-                   s.value AS ex, s.comment AS category, s.case_id,
-                   c.question, c.gold_sql, c.difficulty, c.ops, c.multi_hop
+                   s.value AS ex, s.comment AS error_type, s.case_id,
+                   c.question, c.sql_query, c.difficulty, c.category AS case_category, c.answer_type
             FROM telemetry.traces t
-            JOIN telemetry.trace_scores s
+            JOIN telemetry.eval_scores s
               ON s.trace_id = t.trace_id AND s.name='EX' AND s.evaluator='eval_script'
             JOIN telemetry.eval_cases c ON c.id = s.case_id
             WHERE t.trace_id LIKE $1 AND t.started_at > $2
             ORDER BY s.case_id, t.started_at
             """, f"{EVAL_PREFIX}-%", since)
-        ves_map: dict = {}
         human: dict = {}
         if rows:
             for r in await conn.fetch(
-                    "SELECT trace_id, name, value, comment, evaluator FROM telemetry.trace_scores WHERE trace_id = ANY($1)",
+                    "SELECT trace_id, name, value, comment, evaluator FROM telemetry.eval_scores WHERE trace_id = ANY($1)",
                     [r["trace_id"] for r in rows]):
-                if r["name"] == "VES" and r["evaluator"] == "eval_script":
-                    ves_map[r["trace_id"]] = r["value"]
-                elif r["evaluator"] == "human":
+                if r["evaluator"] == "human":
                     mark = "" if r["value"] is None else f"{r['value']:g} "
                     human.setdefault(r["trace_id"], {})[r["name"]] = f"{mark}{r['comment'] or ''}".strip()
-        parts = [await _render_case(conn, r, ves_map.get(r["trace_id"]), human.get(r["trace_id"], {}))
-                 for r in rows]
+        parts = [await _render_case(
+            conn, r, human.get(r["trace_id"], {}),
+            {"efficiency": eff_map.get(r["trace_id"]), "table_recall": recall_map.get(r["trace_id"])})
+            for r in rows]
         per_case = "\n\n---\n\n".join(parts) if parts else "（无评测记录）"
         report = f"{summary}\n\n---\n\n# 逐题评估\n\n{per_case}\n"
 
@@ -844,8 +829,6 @@ def main() -> None:
 
     p = sub.add_parser("replay", help="逐题调用 chat API 产生 trace")
     p.add_argument("--base-url", default=f"http://127.0.0.1:{get_settings().app_port}")
-    p.add_argument("--account", required=True)
-    p.add_argument("--password", required=True)
     p.add_argument("--app-id", default="main")
     p.add_argument("--ids", default="", help="只重放指定 case id，如 35,37（不填则重放全部 verified）")
     p.add_argument("--dataset", default="", help="按 dataset 名过滤，如 dvdrental 或 dvdrental,tpcds_sf1")
@@ -855,7 +838,7 @@ def main() -> None:
     p.add_argument("--interval", type=float, default=1.0, help="题间间隔秒")
     p.set_defaults(func=cmd_replay)
 
-    p = sub.add_parser("score", help="读库评分写回 trace_scores")
+    p = sub.add_parser("score", help="读库评分写回 eval_scores")
     p.add_argument("--trace-id", default="", help="只评指定 trace")
     p.add_argument("--since", default="", help="只评该 ISO 时刻之后（避免重复评分）")
     p.set_defaults(func=cmd_score)

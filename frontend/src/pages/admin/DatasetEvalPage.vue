@@ -41,14 +41,14 @@
           <template v-else-if="column.dataIndex === 'ex'">
             {{ formatPercent(record.metrics?.ex) }}
           </template>
-          <template v-else-if="column.dataIndex === 'ves'">
-            {{ formatScore(record.metrics?.ves) }}
+          <template v-else-if="column.dataIndex === 'table_recall_avg'">
+            {{ formatPercent(record.metrics?.table_recall_avg) }}
           </template>
           <template v-else-if="column.dataIndex === 'valid_sql'">
             {{ formatPercent(record.metrics?.valid_sql) }}
           </template>
-          <template v-else-if="column.dataIndex === 'tool_success_rate'">
-            {{ formatPercent(record.metrics?.tool_success_rate) }}
+          <template v-else-if="column.dataIndex === 'avg_steps'">
+            {{ record.metrics?.avg_steps ?? '-' }}
           </template>
           <template v-else-if="column.dataIndex === 'avg_duration_ms'">
             {{ formatDuration(record.metrics?.avg_duration_ms) }}
@@ -92,9 +92,9 @@ const runColumns = [
   { title: '状态', dataIndex: 'status', width: 100 },
   { title: '进度', dataIndex: 'progress', width: 140 },
   { title: 'EX', dataIndex: 'ex', width: 90 },
-  { title: 'VES', dataIndex: 'ves', width: 90 },
+  { title: '表召回率', dataIndex: 'table_recall_avg', width: 100 },
   { title: 'SQL 有效率', dataIndex: 'valid_sql', width: 110 },
-  { title: '工具成功率', dataIndex: 'tool_success_rate', width: 110 },
+  { title: '平均步数', dataIndex: 'avg_steps', width: 90 },
   { title: '平均耗时', dataIndex: 'avg_duration_ms', width: 110 },
   { title: '创建时间', dataIndex: 'created_at', width: 180 },
 ]
@@ -162,9 +162,6 @@ const statusColor = (status?: string) =>
 
 const formatPercent = (value?: number | null) =>
   value == null ? '-' : `${(Number(value) * 100).toFixed(1)}%`
-
-const formatScore = (value?: number | null) =>
-  value == null ? '-' : Number(value).toFixed(3)
 
 // 平均耗时字段为毫秒，统一按秒展示
 const formatDuration = (value?: number | null) =>

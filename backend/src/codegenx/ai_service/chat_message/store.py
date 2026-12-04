@@ -32,6 +32,7 @@ from db.postgres.postgres_client import (
 )
 from codegenx.ai_service.component import BaseComponent, ComponentType
 from shared import log
+from shared.constants import EVAL_TENANT_USER_ID
 
 # 超长消息外置阈值（字节）：普通消息直存，超限写 blob 防 PG 行膨胀
 _BLOB_THRESHOLD_BYTES = 32 * 1024
@@ -92,6 +93,9 @@ class ChatMessageStore(BaseComponent):
         prompt_tokens/completion_tokens，落 chat_message 四个独立用量列；
         user/tool 行不传自然为 NULL。
         """
+        # 评测租户不落库：重放流量只产生 trace，会话历史/记忆漏斗无消费价值
+        if str(user_id) == EVAL_TENANT_USER_ID:
+            return -1
         stored = _storage_view(message)
         content_json = json.dumps(stored, ensure_ascii=False, default=str)
         content_bytes = len(content_json.encode("utf-8"))

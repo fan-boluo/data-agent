@@ -18,6 +18,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from codegenx.ai_service.api.memory_router import memory_admin_router
 from codegenx.ai_service.api.eval_router import eval_router
+from codegenx.ai_service.api.internal_router import internal_router
 from codegenx.ai_service.api.semantic_admin_router import semantic_admin_router
 from codegenx.app_service.router import router as app_router
 from codegenx.resource_service.router import router as resource_router
@@ -57,6 +58,11 @@ async def lifespan(app: FastAPI):
     # 两段式启动：init_app 注册组件+广播同步钩子；start_app 在事件循环内完成异步启动
     app = init_app()
     await start_app(app)
+    # 评测任务队列 worker（eval.enabled 时启动；服务重启后自动恢复遗留 pending 任务）
+    from codegenx.ai_service.utils.config import config as ai_config
+    if ai_config.eval_config.enabled:
+        from codegenx.ai_service.eval.run import runner as eval_runner
+        eval_runner.ensure_worker()
     log.info("codegenx monolith startup completed")
     try:
         yield
@@ -142,7 +148,7 @@ def create_app() -> FastAPI:
     from codegenx.ai_service.api.router import (
         chat_router as ai_chat_router
     )
-    from codegenx.ai_service.api.monitor_router import monitor_router,metrics_router
+    from codegenx.ai_service.api.trace_router import monitor_router, metrics_router
     app.include_router(health_router, prefix=settings.app_base_path)
     app.include_router(user_router, prefix=settings.app_base_path)
     app.include_router(app_router, prefix=settings.app_base_path)
@@ -153,6 +159,7 @@ def create_app() -> FastAPI:
     app.include_router(monitor_router, prefix=settings.app_base_path)
     app.include_router(memory_admin_router, prefix=settings.app_base_path)
     app.include_router(eval_router, prefix=settings.app_base_path)
+    app.include_router(internal_router, prefix=settings.app_base_path)
     app.include_router(semantic_admin_router, prefix=settings.app_base_path)
     # Prometheus 指标无 /api 前缀
     app.include_router(metrics_router)

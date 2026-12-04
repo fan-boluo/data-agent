@@ -98,7 +98,7 @@ class DispatchAgentTool(BaseTool):
             return ToolResult(success=False, message=f"未注册的智能体：{agent}")
 
         # 全局可用性拦截：管理员停用 / 模型链全部熔断打开的目标不可派发（回给 LLM 改路）
-        from codegenx.resource_service.agents import get_unavailable_agent_names
+        from codegenx.resource_service import get_unavailable_agent_names
 
         unavailable_reason = (await get_unavailable_agent_names()).get(spec.name)
         if unavailable_reason:

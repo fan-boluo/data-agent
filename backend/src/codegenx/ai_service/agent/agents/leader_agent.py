@@ -30,10 +30,9 @@ from codegenx.ai_service.agent.agents.agent import AgentMessage
 from codegenx.ai_service.agent.agents.base_react_agent import BaseReActAgent
 from codegenx.ai_service.context.common_context import CommonContext
 from codegenx.ai_service.prompt.prompt_manager import PromptConfig
-from codegenx.ai_service.system_app import get_app
 from codegenx.ai_service.schema.ai_schema import UserAIRequest
+from codegenx.ai_service.system_app import get_app
 from shared.constants import get_code_dir
-from shared.utils.log_util import log
 
 
 class LeaderAgent(BaseReActAgent):
@@ -100,7 +99,7 @@ class LeaderAgent(BaseReActAgent):
 
         每轮实时过滤：管理员全局停用 / 模型链全部熔断打开的子智能体不出现在清单中。
         """
-        from codegenx.resource_service.agents import get_unavailable_agent_names
+        from codegenx.resource_service import get_unavailable_agent_names
 
         skip_roles = {"leader", "supervisor", "intent_recognition"}
         unavailable = await get_unavailable_agent_names()

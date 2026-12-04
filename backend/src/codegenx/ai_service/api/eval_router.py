@@ -1,24 +1,83 @@
 """评测平台管理端 API（/api/admin/eval/*，管理员）。
 
-能力（自定义标准题集评测的最小闭环，整体评测体系待重新规划）：
-  ① GET  /datasets            题集列表（题数/已校验数）
-  ② POST /runs                触发一次评测（异步执行，立即返回 runId）
-  ③ GET  /runs                历史运行列表（榜单/对比入口）
-  ④ GET  /runs/{id}           运行详情：进度 + 6 维指标 + 逐题结果 + Markdown 报告
-  ⑤ GET  /runs/{id}/compare   与 baseline run 的多维度对比（含逐题回归/修复）
+路由层只做：HTTP 路由注册、参数解析（路径参数/Query/Form/File）、
+直接调用各 domain/service.py 函数、包一层 success() 或让 BusinessException 抛到
+全局异常处理器。业务逻辑全部在 eval/<domain>/service.py。
+
+分层：
+  eval_router（路由层：FastAPI 端点 + 参数解析 + 调 service）
+    ↓
+  eval/<domain>/service.py（业务逻辑 + 业务异常）
+    ↓
+  eval/<domain>/repository.py（数据访问层）
+
+DTO 约定：
+  入参在 eval/<domain>/request.py、出参在 eval/<domain>/vo.py、内部结果在 dto.py；
+  响应统一 success() 包装为 BaseResponse[T]，router 用 response_model 标注 T。
+
+能力清单：
+  ① GET  /datasets                 题集列表
+     POST /datasets                新建题集
+     PATCH/DELETE /datasets/{id}   编辑/删除题集
+  ② GET/POST /datasets/{id}/versions       版本列表 / 发布版本
+     GET  /versions/{id}           版本详情
+     GET  /versions/{id}/diff      版本间 diff（against 缺省=与当前草稿比较）
+  ③ GET  /datasets/{id}/cases      题目分页列表
+     GET  /cases/{id}              单题全量
+     PATCH/DELETE /cases/{id}      编辑/删除
+     POST /datasets/{id}/cases/import        上传题集 JSON 导入
+     POST /cases/{id}/verify       单题校验
+  ④ POST /runs                     新建评测任务（落库排队）
+     GET  /runs                    任务列表
+     GET  /runs/{id}               任务详情（进度 + 指标 + 逐题结果 + 报告）
+     POST /runs/{id}/cancel        取消任务
+     GET  /runs/{id}/items/{caseId}          单题详情（评分 + 链路 + 人工标注）
+     GET  /runs/{id}/report/download         报告下载（Markdown 文件）
+  ⑤ GET  /runs/{id}/compare        对比（默认基线；?target= 自由双 run）
+  ⑥ GET  /runs/{id}/review/pending         待复核清单
+     POST /runs/{id}/items/{caseId}/review  人工复核
 """
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
+from fastapi.responses import PlainTextResponse
 
-from codegenx.ai_service.eval import runner, store
-from codegenx.ai_service.utils.config import config
+from codegenx.ai_service.eval.case import service as case_service
+from codegenx.ai_service.eval.case.request import CaseListRequest, CaseUpdateRequest
+from codegenx.ai_service.eval.case.vo import (
+    CaseDetail,
+    CasePageResponse,
+    ImportResultResponse,
+    VerifyResultResponse,
+)
+from codegenx.ai_service.eval.compare import service as compare_service
+from codegenx.ai_service.eval.compare.vo import CompareResponse
+from codegenx.ai_service.eval.dataset import service as dataset_service
+from codegenx.ai_service.eval.dataset.request import (
+    DatasetUpsertRequest,
+    VersionPublishRequest,
+)
+from codegenx.ai_service.eval.dataset.vo import (
+    DatasetResponse,
+    DatasetVersionResponse,
+    VersionDiffResponse,
+)
+from codegenx.ai_service.eval.review import service as review_service
+from codegenx.ai_service.eval.review.request import ReviewRequest
+from codegenx.ai_service.eval.review.vo import PendingReviewItem, ReviewResultResponse
+from codegenx.ai_service.eval.run import service as run_service
+from codegenx.ai_service.eval.run.request import RunCreateRequest
+from codegenx.ai_service.eval.run.vo import (
+    CancelRunResponse,
+    RunCreateResponse,
+    RunDetailResponse,
+    RunInfo,
+    RunItemDetailResponse,
+)
 from codegenx.gateway.middleware.auth import require_role
 from codegenx.user_service.user_enums import UserRole
-from shared.exceptions.business_exception import BusinessException
-from shared.exceptions.error_code import ErrorCode
+from shared.schema.common import BaseResponse
 from shared.utils.result_utils import success
 
 eval_router = APIRouter(
@@ -27,97 +86,150 @@ eval_router = APIRouter(
     dependencies=[Depends(require_role(UserRole.ADMIN))],
 )
 
-# 对比时逐题展示的指标（值越大越好，"缺数据"用 None 表示不比较）
-_COMPARE_METRICS = ("ex", "ves", "valid_sql", "tool_success_rate", "avg_steps", "avg_duration_ms")
 
+# ============================================================= 题集管理
 
-class RunCreateRequest(BaseModel):
-    """触发评测请求：datasetId 与 datasetName 二选一，limit=0 为全量。"""
-
-    dataset_id: int | None = Field(default=None, alias="datasetId")
-    dataset_name: str | None = Field(default=None, alias="datasetName")
-    name: str = ""
-    baseline_run_id: int | None = Field(default=None, alias="baselineRunId")
-    limit: int = Field(default=0, ge=0)
-
-
-@eval_router.get("/datasets")
+@eval_router.get("/datasets", response_model=BaseResponse[list[DatasetResponse]])
 async def list_datasets():
-    return success(data=await store.list_datasets())
+    return success(data=await dataset_service.list_datasets())
 
 
-@eval_router.post("/runs")
-async def create_run(payload: RunCreateRequest):
-    """触发评测：建 run → 后台执行（重放+评分），立即返回 runId 供前端轮询。"""
-    if not config.eval.enabled:
-        raise BusinessException(ErrorCode.FORBIDDEN_ERROR, "评测功能已关闭（待重新规划）")
-    dataset = await store.get_dataset(payload.dataset_id, payload.dataset_name)
-    if not dataset:
-        raise BusinessException(ErrorCode.PARAMS_ERROR, "题集不存在")
-    if runner.running_run_id() is not None:
-        raise BusinessException(ErrorCode.FORBIDDEN_ERROR, "已有评测运行中，请等待完成")
-    run = await store.create_run(
-        dataset_id=dataset["id"], name=payload.name.strip(),
-        baseline_run_id=payload.baseline_run_id, limit_count=payload.limit,
-    )
+@eval_router.post("/datasets", response_model=BaseResponse[DatasetResponse])
+async def create_dataset(payload: DatasetUpsertRequest):
+    return success(data=await dataset_service.create_dataset(payload))
+
+
+@eval_router.patch("/datasets/{dataset_id}", response_model=BaseResponse[DatasetResponse])
+async def update_dataset(dataset_id: int, payload: DatasetUpsertRequest):
+    return success(data=await dataset_service.update_dataset(dataset_id, payload))
+
+
+@eval_router.delete("/datasets/{dataset_id}", response_model=BaseResponse[bool])
+async def delete_dataset(dataset_id: int):
+    await dataset_service.delete_dataset(dataset_id)
+    return success(True)
+
+
+# ============================================================= 题集版本
+
+@eval_router.post("/datasets/{dataset_id}/versions", response_model=BaseResponse[DatasetVersionResponse])
+async def publish_version(dataset_id: int, payload: VersionPublishRequest):
+    return success(data=await dataset_service.publish_version(dataset_id, payload))
+
+
+@eval_router.get("/datasets/{dataset_id}/versions", response_model=BaseResponse[list[DatasetVersionResponse]])
+async def list_versions(dataset_id: int):
+    return success(data=await dataset_service.list_versions(dataset_id))
+
+
+@eval_router.get("/versions/{version_id}", response_model=BaseResponse[DatasetVersionResponse])
+async def get_version(version_id: int):
+    return success(data=await dataset_service.get_version(version_id))
+
+
+@eval_router.get("/versions/{version_id}/diff", response_model=BaseResponse[VersionDiffResponse])
+async def diff_version(version_id: int, against: int | None = Query(default=None)):
+    return success(data=await dataset_service.diff_version(version_id, against))
+
+
+# ============================================================= 题目管理
+
+@eval_router.get("/datasets/{dataset_id}/cases", response_model=BaseResponse[CasePageResponse])
+async def list_dataset_cases(dataset_id: int, query: CaseListRequest = Depends()):
+    return success(data=await case_service.list_dataset_cases(dataset_id, query))
+
+
+@eval_router.get("/cases/{case_id}", response_model=BaseResponse[CaseDetail])
+async def get_case(case_id: int):
+    return success(data=await case_service.get_case(case_id))
+
+
+@eval_router.patch("/cases/{case_id}", response_model=BaseResponse[CaseDetail])
+async def update_case(case_id: int, payload: CaseUpdateRequest):
+    return success(data=await case_service.update_case(case_id, payload))
+
+
+@eval_router.delete("/cases/{case_id}", response_model=BaseResponse[bool])
+async def delete_case(case_id: int):
+    await case_service.delete_case(case_id)
+    return success(True)
+
+
+@eval_router.post("/datasets/{dataset_id}/cases/import", response_model=BaseResponse[ImportResultResponse])
+async def import_cases(
+    dataset_id: int,
+    file: UploadFile = File(...),
+    status: str = Form(default=""),
+):
+    """上传题集 JSON（顶层数组）导入；复用 case service 全链路。"""
+    raw = await file.read()
     try:
-        runner.launch(run["id"])
-    except runner.EvalBusyError as exc:
-        await store.set_run(run["id"], status=store.RUN_STATUS_FAILED, error=str(exc))
-        raise BusinessException(ErrorCode.FORBIDDEN_ERROR, str(exc)) from exc
-    return success(data={"runId": run["id"], "name": run["name"], "datasetId": dataset["id"]})
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("utf-8", errors="replace")
+    return success(data=await case_service.import_cases(dataset_id, text, status=status))
 
 
-@eval_router.get("/runs")
+@eval_router.post("/cases/{case_id}/verify", response_model=BaseResponse[VerifyResultResponse])
+async def verify_case(case_id: int):
+    return success(data=await case_service.verify_case(case_id))
+
+
+# ============================================================= 评测任务
+
+@eval_router.post("/runs", response_model=BaseResponse[RunCreateResponse])
+async def create_run(payload: RunCreateRequest):
+    """建评测任务（pending）→ 队列 worker 串行消费，返回 runId 供前端轮询。"""
+    return success(data=await run_service.create_run(payload))
+
+
+@eval_router.get("/runs", response_model=BaseResponse[list[RunInfo]])
 async def list_runs(
     dataset_id: int | None = Query(default=None, alias="datasetId"),
+    status: str = Query(default=""),
     limit: int = Query(default=20, ge=1, le=200),
 ):
-    return success(data=await store.list_runs(dataset_id, limit))
+    return success(data=await run_service.list_runs(dataset_id, status, limit))
 
 
-@eval_router.get("/runs/{run_id}")
-async def get_run(run_id: int):
-    """运行详情：进度、6 维指标、逐题结果（含题面）、Markdown 报告。"""
-    run = await store.get_run(run_id)
-    if not run:
-        raise BusinessException(ErrorCode.PARAMS_ERROR, "评测运行不存在")
-    items = await store.list_items(run_id)
-    return success(data={"run": run, "items": items})
+@eval_router.get("/runs/{run_id}", response_model=BaseResponse[RunDetailResponse])
+async def get_run_detail(run_id: int):
+    return success(data=await run_service.get_run_detail(run_id))
 
 
-@eval_router.get("/runs/{run_id}/compare")
-async def compare_run(run_id: int):
-    """与基线 run 对比：整体指标差值 + 逐题修复/回归。"""
-    run = await store.get_run(run_id)
-    if not run:
-        raise BusinessException(ErrorCode.PARAMS_ERROR, "评测运行不存在")
-    baseline_id = run.get("baseline_run_id")
-    if not baseline_id:
-        raise BusinessException(ErrorCode.PARAMS_ERROR, "该运行未指定基线")
-    baseline = await store.get_run(baseline_id)
-    if not baseline:
-        raise BusinessException(ErrorCode.PARAMS_ERROR, "基线运行不存在")
-    cur_metrics = run.get("metrics") or {}
-    base_metrics = baseline.get("metrics") or {}
-    metrics = {
-        key: {"current": cur_metrics.get(key), "baseline": base_metrics.get(key)}
-        for key in _COMPARE_METRICS
-    }
-    cur_items = {i["case_id"]: i for i in await store.list_items(run_id, limit=10_000)}
-    base_items = {i["case_id"]: i for i in await store.list_items(baseline_id, limit=10_000)}
-    fixed, broken = [], []
-    for case_id, item in cur_items.items():
-        old = base_items.get(case_id)
-        if old is None or old.get("ex") is None or item.get("ex") is None:
-            continue
-        pair = {"caseId": case_id, "question": item.get("question"),
-                "baselineEx": old["ex"], "currentEx": item["ex"], "category": item.get("category")}
-        if old["ex"] == 0 and item["ex"] == 1:
-            fixed.append(pair)
-        elif old["ex"] == 1 and item["ex"] == 0:
-            broken.append(pair)
-    return success(data={
-        "runId": run_id, "baselineRunId": baseline_id, "metrics": metrics,
-        "fixed": fixed, "broken": broken,
-    })
+@eval_router.post("/runs/{run_id}/cancel", response_model=BaseResponse[CancelRunResponse])
+async def cancel_run(run_id: int):
+    return success(data=await run_service.cancel_run(run_id))
+
+
+@eval_router.get("/runs/{run_id}/items/{case_id}", response_model=BaseResponse[RunItemDetailResponse])
+async def get_run_item(run_id: int, case_id: int):
+    return success(data=await run_service.get_run_item(run_id, case_id))
+
+
+@eval_router.get("/runs/{run_id}/report/download")
+async def download_report(run_id: int):
+    """报告下载（Markdown 文件流，非 JSON，不包 BaseResponse）。"""
+    md = await run_service.get_run_report_md(run_id)
+    return PlainTextResponse(
+        md, media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="eval_report_run{run_id}.md"'})
+
+
+# ============================================================= 对比
+
+@eval_router.get("/runs/{run_id}/compare", response_model=BaseResponse[CompareResponse])
+async def compare_runs(run_id: int, target: int | None = Query(default=None)):
+    return success(data=await compare_service.compare_runs(run_id, target))
+
+
+# ============================================================= 人工复核
+
+@eval_router.get("/runs/{run_id}/review/pending", response_model=BaseResponse[list[PendingReviewItem]])
+async def list_pending_reviews(run_id: int):
+    return success(data=await review_service.list_pending_reviews(run_id))
+
+
+@eval_router.post("/runs/{run_id}/items/{case_id}/review", response_model=BaseResponse[ReviewResultResponse])
+async def review_item(run_id: int, case_id: int, payload: ReviewRequest):
+    return success(data=await review_service.review_item(run_id, case_id, payload))

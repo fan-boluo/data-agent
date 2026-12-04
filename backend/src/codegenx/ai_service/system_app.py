@@ -130,6 +130,12 @@ class SystemApp(ComponentSystemApp):
         return self.get_component(ComponentType.MESSAGE_BUS, MessageBus)
 
     @property
+    def trace_recorder(self) -> "TraceRecorder":
+        from codegenx.ai_service.trace.recording.trace_recorder import TraceRecorder
+
+        return self.get_component(ComponentType.TRACE_RECORDER, TraceRecorder)
+
+    @property
     def monitor_maintenance(self) -> "MonitorMaintenanceService":
         from codegenx.ai_service.trace.maintenance import MonitorMaintenanceService
 
@@ -167,12 +173,16 @@ def initialize_components(app: SystemApp) -> None:
 
     每个组件模块提供 initialize_xxx(system_app) 完成构造+注册（DB-GPT 风格），
     构造知识留在组件模块内。注册顺序 = 启动广播顺序：
-      llm → tools → tool_executor → skills → agents → context → session_io → tasks
-      → memory → summary → compaction → chat_messages
+      trace_recorder → llm → tools → tool_executor → skills → agents → context → session_io
+      → tasks → memory → summary → compaction → chat_messages
       → monitor_maintenance → retention_scheduler → memory_scheduler → session_pool → chat_service
     """
     if app._components_ready:
         return
+
+    # 链路记录先注册：关闭时逆序执行，其他组件收尾产生的链路仍能写入
+    from codegenx.ai_service.trace.recording import initialize_trace_recording
+    initialize_trace_recording(app)
 
     from codegenx.ai_service.llm.facade import initialize_llm
     initialize_llm(app)
@@ -234,10 +244,10 @@ def initialize_components(app: SystemApp) -> None:
     # hook 注册表冻结：@on 监听器随组件模块的 import 链（模块加载即注册）收集完毕，
     # 此处统一校验/拓扑排序/冻结（docs/Hook设计.md §6）。
     # 注意：新增监听器模块必须位于组件依赖图或应用 import 链上，否则收集不到。
-    from codegenx.ai_service.hook import tool_semantics  # noqa: F401  工具语义落表监听器
-    # trace 生命周期（turn/session 直调函数 + store 初始化），观测不挂 hook
-    from codegenx.ai_service.trace import recorder  # noqa: F401
-    from codegenx.ai_service.hook import hook_manager
+    from codegenx.ai_service.hook import (
+        hook_manager,
+        tool_semantics,  # noqa: F401  工具语义落表监听器
+    )
 
     hook_manager.load_and_freeze()
 
@@ -295,6 +305,10 @@ async def stop_app(app: SystemApp | None = None) -> None:
         from db.postgres.postgres_client import shutdown_postgres_engine
 
         await shutdown_postgres_engine()
+    with suppress(Exception):
+        from db.postgres.orm_session import dispose_engine
+
+        await dispose_engine()
     app._started = False
     log.info("SystemApp shutdown completed")
 

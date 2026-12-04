@@ -219,7 +219,9 @@ class MemoryScheduler(BaseComponent):
             )
         except Exception:  # noqa: BLE001 — 指标失败无关业务
             pass
-        # P1-2 兜底扫描：投递前崩溃的会话补投（§4.1）
+        # P1-2 兜底扫描：投递前崩溃的会话补投（§4.1）；提炼总开关关闭时不补投
+        if not config.memory.extract_enabled:
+            return
         try:
             stale_minutes = config.memory.trigger.stale_scan_minutes or 15
             stale = await self.tasks.scan_stale_pending(minutes=stale_minutes, limit=20)
@@ -296,6 +298,13 @@ class MemoryScheduler(BaseComponent):
         task_id = task["id"]
         task_type = task["task_type"]
         app_id = str(task.get("app_id") or "")
+        # 提炼总开关关闭：已入队的 warm_extract 直接完成，不调 LLM 提取（水位不推进）
+        if task_type == TASK_WARM_EXTRACT and not config.memory.extract_enabled:
+            await self.tasks.mark_done(
+                task_id, produced_count=0, result_payload={"skipped": "extract_disabled"}
+            )
+            log.debug("任务 #{} warm_extract 跳过：memory.extract_enabled=false", task_id)
+            return
         started = time.time()
         heartbeat = asyncio.create_task(self._heartbeat_loop(task_id))
         try:
