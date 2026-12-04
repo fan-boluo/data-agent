@@ -1,8 +1,9 @@
 # 评测流水线（eval/）
 
+待更新
 基于 **读库模式** 的 Text2SQL 问答质量批量评测。后端走真实 chat 链路（leader 路由、hook、trace 全在），每题独立会话无状态，可复现、可归因。
 
-> 评测 CLI 已迁到后端包内：`backend/src/codegenx/ai_service/eval/eval.py`（与服务端 runner 共享 scorer）。
+> 评测 CLI 位于 `backend/scripts/eval_cli.py`（与服务端 runner 共享 `eval/score/service.py` 评分口径）。
 > 本目录只保留题集、标签、报告与辅助脚本，下述命令均在**仓库根目录**执行。
 
 ## 目录结构
@@ -47,10 +48,10 @@ python scripts/eval/retag_cases.py --dataset all
 可重复执行，根据题集中的id字段更新题目
 ```bash
 # dvdrental 导入（upsert，dataset+question 唯一键）
-python backend/src/codegenx/ai_service/eval/eval.py import-cases --file scripts/eval/dvdrental/question.json --name dvdrental --db business --status verified
+python backend/scripts/eval_cli.py import-cases --file scripts/eval/dvdrental/question.json --name dvdrental --db business --status verified
 
 # tpcds_sf1 导入
-python backend/src/codegenx/ai_service/eval/eval.py import-cases --file scripts/eval/tpcds_sf1/tpcds_eval_sf1_final.json --name tpcds_sf1 --db tpcds_sf1 --status verified
+python backend/scripts/eval_cli.py import-cases --file scripts/eval/tpcds_sf1/tpcds_eval_sf1_final.json --name tpcds_sf1 --db tpcds_sf1 --status verified
 ```
 
 导入后数据写入 PostgreSQL `telemetry.eval_datasets` + `telemetry.eval_cases` 表。
@@ -67,16 +68,16 @@ cd backend; .venv\Scripts\python.exe -m codegenx
 
 ```bash
 # 重放 dvdrental 全部 46 题
-python backend/src/codegenx/ai_service/eval/eval.py replay --account boluo --password boluo123 --app-id app_0001 --dataset dvdrental
+python backend/scripts/eval_cli.py replay --account boluo --password boluo123 --app-id app_0001 --dataset dvdrental
 
 # 重放指定 case id（调试用）
-python backend/src/codegenx/ai_service/eval/eval.py replay --account boluo --password boluo123 --app-id app_0001 --ids 35,37
+python backend/scripts/eval_cli.py replay --account boluo --password boluo123 --app-id app_0001 --ids 35,37
 
 # 同时重放 dvdrental + tpcds_sf1
-python backend/src/codegenx/ai_service/eval/eval.py replay --account boluo --password boluo123 --app-id app_0001 --dataset dvdrental,tpcds_sf1
+python backend/scripts/eval_cli.py replay --account boluo --password boluo123 --app-id app_0001 --dataset dvdrental,tpcds_sf1
 
 # 单题测试（加 --limit 限制题数）
-python backend/src/codegenx/ai_service/eval/eval.py replay --account boluo --password boluo123 --app-id app_0001 --dataset dvdrental --limit 3
+python backend/scripts/eval_cli.py replay --account boluo --password boluo123 --app-id app_0001 --dataset dvdrental --limit 3
 ```
 
 | 参数 | 说明 |
@@ -92,17 +93,17 @@ python backend/src/codegenx/ai_service/eval/eval.py replay --account boluo --pas
 
 ### 3. 评分（score）
 
-读库评分：取 trace 内全部成功 SQL 连业务库重执行，与 gold 结果集对比。结果写入telemetry.trace_scores表
+读库评分：取 trace 内全部成功 SQL 连业务库重执行，与 gold 结果集对比。结果写入telemetry.eval_scores表
 
 ```bash
 # 评全部
-python backend/src/codegenx/ai_service/eval/eval.py score
+python backend/scripts/eval_cli.py score
 
 # 只评某时刻之后（避免重复评分）
-python backend/src/codegenx/ai_service/eval/eval.py score --since 2026-11-05T10:00:00
+python backend/scripts/eval_cli.py score --since 2026-11-05T10:00:00
 
 # 评指定 trace
-python backend/src/codegenx/ai_service/eval/eval.py score --trace-id eval-35-43c02c12
+python backend/scripts/eval_cli.py score --trace-id eval-35-43c02c12
 ```
 
 | 指标 | 含义 |
@@ -124,17 +125,17 @@ EX 判定分两级：
 
 ### 4. 报告（report）
 
-聚合 trace_scores + 逐题链路复现。**默认输出 `scripts/eval/report/report_YYYYMMDD_HHMMSS.md`**。
+聚合 eval_scores + 逐题链路复现。**默认输出 `scripts/eval/report/report_YYYYMMDD_HHMMSS.md`**。
 
 ```bash
 # 默认输出（自动时间戳，放 scripts/eval/report/）
-python backend/src/codegenx/ai_service/eval/eval.py report
+python backend/scripts/eval_cli.py report
 
 # 聚合某时刻之后的 trace，一般score评分做了选取，这里也要选取相同时间范围的
-python backend/src/codegenx/ai_service/eval/eval.py report --since 2026-11-05
+python backend/scripts/eval_cli.py report --since 2026-11-05
 
 # 显式指定输出路径
-python backend/src/codegenx/ai_service/eval/eval.py report --out scripts/eval/report/my_test.md
+python backend/scripts/eval_cli.py report --out scripts/eval/report/my_test.md
 ```
 
 报告内容分五块：
@@ -154,22 +155,22 @@ python backend/src/codegenx/ai_service/eval/eval.py report --out scripts/eval/re
 | `telemetry.eval_cases` | 评测题目（question / gold_sql / db_name / difficulty / ops / grain / multi_hop / status） |
 | `telemetry.traces` | 评测 trace 主表（每次 replay 一条） |
 | `telemetry.trace_spans` | trace span 树（turn → llm / tool / retrieval） |
-| `telemetry.trace_scores` | 评分结果（trace_id × name=EX/VES/valid_sql） |
+| `telemetry.eval_scores` | 评分结果（trace_id × name=EX/VES/valid_sql） |
 | `telemetry.tool_semantics` | 工具调用语义（SQL 全文 / 返回行数） |
 
 ## 典型评测命令组合
 
 ```bash
 # 完整评测 dvdrental
-python backend/src/codegenx/ai_service/eval/eval.py replay --account boluo --password boluo123 --app-id app_0001 --dataset dvdrental
-python backend/src/codegenx/ai_service/eval/eval.py score
-python backend/src/codegenx/ai_service/eval/eval.py report
+python backend/scripts/eval_cli.py replay --account boluo --password boluo123 --app-id app_0001 --dataset dvdrental
+python backend/scripts/eval_cli.py score
+python backend/scripts/eval_cli.py report
 
 # 重打标签 → 同步 → 全量重评（题集有更新时）
 python scripts/eval/retag_cases.py --dataset all
-python backend/src/codegenx/ai_service/eval/eval.py import-cases --file scripts/eval/dvdrental/question.json --name dvdrental --db business --status verified
-python backend/src/codegenx/ai_service/eval/eval.py import-cases --file scripts/eval/tpcds_sf1/tpcds_eval_sf1_final.json --name tpcds_sf1 --db tpcds_sf1 --status verified
-python backend/src/codegenx/ai_service/eval/eval.py replay --account boluo --password boluo123 --app-id app_0001 --dataset dvdrental,tpcds_sf1
-python backend/src/codegenx/ai_service/eval/eval.py score
-python backend/src/codegenx/ai_service/eval/eval.py report
+python backend/scripts/eval_cli.py import-cases --file scripts/eval/dvdrental/question.json --name dvdrental --db business --status verified
+python backend/scripts/eval_cli.py import-cases --file scripts/eval/tpcds_sf1/tpcds_eval_sf1_final.json --name tpcds_sf1 --db tpcds_sf1 --status verified
+python backend/scripts/eval_cli.py replay --account boluo --password boluo123 --app-id app_0001 --dataset dvdrental,tpcds_sf1
+python backend/scripts/eval_cli.py score
+python backend/scripts/eval_cli.py report
 ```
