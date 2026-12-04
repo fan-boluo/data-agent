@@ -109,6 +109,7 @@ class ProvidersConfig(Base):
     deepseek: ProviderConfig = Field(default_factory=ProviderConfig)
     zhipu: ProviderConfig = Field(default_factory=ProviderConfig)
     dashscope: ProviderConfig = Field(default_factory=ProviderConfig)
+    siliconflow: ProviderConfig = Field(default_factory=ProviderConfig)
     vllm: ProviderConfig = Field(default_factory=ProviderConfig)
 
 
@@ -325,6 +326,10 @@ class MemoryConfig(Base):
     search: MemorySearchConfig = Field(default_factory=MemorySearchConfig)
     store: MemoryFlushConfig = Field(default_factory=MemoryFlushConfig)
     trigger: MemoryTriggerConfig = Field(default_factory=MemoryTriggerConfig)
+    extract_enabled: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("extractEnabled", "extract_enabled"),
+    )  # 后台提炼总开关：关闭后既不投递 warm_extract，也不执行已入队任务
 
 
 class MonitorStorageConfig(Base):
@@ -415,6 +420,26 @@ class TraceConfig(Base):
         default=200,
         validation_alias=AliasChoices("flushBatchSize", "flush_batch_size"),
     )  # 落库攒批大小
+    queue_size: int = Field(
+        default=2000,
+        validation_alias=AliasChoices("queueSize", "queue_size"),
+    )  # 待写入记录上限；满队列丢弃观测数据，不阻塞业务
+    flush_interval_seconds: float = Field(
+        default=0.5,
+        validation_alias=AliasChoices("flushIntervalSeconds", "flush_interval_seconds"),
+    )  # 首条记录后的攒批窗口
+    retry_delay_seconds: float = Field(
+        default=1.0,
+        validation_alias=AliasChoices("retryDelaySeconds", "retry_delay_seconds"),
+    )  # 单批首次失败后的重试等待
+    flush_timeout_seconds: float = Field(
+        default=5.0,
+        validation_alias=AliasChoices("flushTimeoutSeconds", "flush_timeout_seconds"),
+    )  # 会话结束等待当前写入水位的上限
+    shutdown_timeout_seconds: float = Field(
+        default=10.0,
+        validation_alias=AliasChoices("shutdownTimeoutSeconds", "shutdown_timeout_seconds"),
+    )  # 进程关闭时排空队列的上限
     retention_days: int = Field(
         default=30,
         validation_alias=AliasChoices("retentionDays", "retention_days"),
@@ -519,15 +544,22 @@ class MultiAgentsConfig(Base):
 class EvalConfig(Base):
     """评测平台参数（P0-2：API 触发 → 内部重放 → 评分 → 汇总）。
 
-    重放走本机 HTTP（与真实用户同入口），账号为评测专用管理员。
+    重放走内部端点 /ai/internal/chat/gen（X-Internal-Token 服务间凭证），
+    不再依赖用户 JWT 登录；评测会话落在独立租户（userId=0）。
     """
     enabled: bool = False  # 后台评测执行总开关（默认关：评测体系待重新规划，避免消耗模型额度）
     base_url: str = ""  # 空则按 shared settings 的 host:port 自动拼
-    account: str = "boluo"  # 评测账号（需管理员，才可读 admin 接口）
-    password: str = "boluo123"
+    internal_token: str = "codegenx-eval-internal"  # 内部端点凭证（部署时须更换；留空禁用内部端点）
     app_id: str = "app_0001"
     timeout_seconds: float = Field(default=180.0)  # 单题一次对话的总超时
     interval_seconds: float = Field(default=0.0)   # 逐题间隔（限流用）
+    # ── 新评估方案（docs/标准题集设计.md 第 4 章）──
+    sql_timeout_seconds: float = Field(default=30.0)   # 单条 SQL 执行超时（设计 4.2）
+    max_result_rows: int = Field(default=1000)         # 单次结果硬上限，超过的题不允许入库（设计 4.2）
+    default_window: int = Field(default=200)           # 比对行数上限默认值（设计 4.3 rows.window）
+    efficiency_cost_ratio_threshold: float = Field(default=2.0)  # pred/gold 计划成本超此倍数标 high（设计 4.4）
+    queue_poll_seconds: float = Field(default=3.0)  # 任务队列轮询间隔（worker 空闲时扫描待执行任务的周期）
+    trace_wait_seconds: float = Field(default=15.0)  # 重放后等待 trace 落库的超时（trace 异步 flush）
 
 
 class HitlConfig(Base):

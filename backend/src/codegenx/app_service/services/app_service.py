@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import shutil
 import tempfile
+from contextlib import suppress
 from typing import AsyncGenerator
 
 from sqlalchemy import delete, desc, func, or_, select, update
@@ -38,7 +39,7 @@ from codegenx.app_service.services.access import (
 from codegenx.gateway.middleware.jwt_auth import JWTUser
 from codegenx.user_service.models.user import User
 from codegenx.app_service.services.db_manager import create_project_database, list_database_tables
-from codegenx.resource_service.store import init_app_resources
+from codegenx.resource_service.grant import service as grant_service
 
 
 class AppService:
@@ -64,31 +65,34 @@ class AppService:
             db_name=db_name,
         )
         self.db.add(app)
-        await self.db.commit()
-        await self.db.refresh(app)
+        # 只 flush 取 id，不提前提交：后续任一步失败都能整体回滚 app 记录
+        await self.db.flush()
 
-        # 能力授权初始化：按平台已开放资源复制一份本项目的默认授权（失败不阻塞建项目）
         try:
-            await init_app_resources(str(app.id))
-        except Exception as exc:
-            log.warning(
-                "app-service init app resources failed traceId={} appId={} error={}",
-                trace_id, app.id, exc,
-            )
+            # 能力授权初始化（PG 独立事务，失败时按 appId 补偿清理）
+            await grant_service.init_app_grants(str(app.id))
 
-        # 每个用户的项目目录相互隔离：.data/{userId}/{appId}/code
-        code_dir = get_code_dir(login_user.user_id, app.id)
-        code_dir.mkdir(parents=True, exist_ok=True)
-        log.info("app-service create app code dir traceId={} appId={} codeDir={}", trace_id, app.id, code_dir)
-
-        if db_name:
-            try:
+            # 项目 schema：CREATE SCHEMA IF NOT EXISTS，幂等
+            if db_name:
                 await create_project_database(db_name)
-                log.info("app-service create app db created traceId={} appId={} dbName={}", trace_id, app.id, db_name)
-            except Exception as exc:
-                log.warning("app-service create app db failed traceId={} appId={} dbName={} error={}", trace_id, app.id, db_name, exc)
+                log.info("app-service create app schema created traceId={} appId={} dbName={}", trace_id, app.id, db_name)
 
-        log.info("app-service create app completed traceId={} userId={} appId={}", trace_id, login_user.user_id, app.id)
+            # 每个用户的项目目录相互隔离：.data/{userId}/{appId}/code
+            code_dir = get_code_dir(login_user.user_id, app.id)
+            code_dir.mkdir(parents=True, exist_ok=True)
+
+            await self.db.commit()
+        except Exception:
+            await self.db.rollback()
+            # 跨库无法同事务：PG 侧已提交的授权按 appId 补偿删除
+            with suppress(Exception):
+                await grant_service.remove_app_grants(str(app.id))
+            raise
+
+        log.info(
+            "app-service create app completed traceId={} userId={} appId={} codeDir={}",
+            trace_id, login_user.user_id, app.id, code_dir,
+        )
         return app.id
 
     async def _generate_unique_app_id(self) -> str:

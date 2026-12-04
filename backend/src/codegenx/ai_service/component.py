@@ -53,6 +53,7 @@ class ComponentType(str, Enum):
     SESSION_SUMMARY = "session_summary"
     COMPACTION = "compaction"
     CHAT_MESSAGE_STORE = "chat_message_store"
+    TRACE_RECORDER = "trace_recorder"
     TRACE_MAINTENANCE = "trace_maintenance"
     MEMORY_SCHEDULER = "memory_scheduler"
     RETENTION_SCHEDULER = "retention_scheduler"

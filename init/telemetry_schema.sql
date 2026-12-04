@@ -74,22 +74,23 @@ CREATE INDEX IF NOT EXISTS idx_spans_session ON telemetry.trace_spans (session_i
 CREATE INDEX IF NOT EXISTS idx_spans_type    ON telemetry.trace_spans (op_type, started_at);
 
 -- ------------------------------------------------------------
--- 3. trace_scores：评分/反馈（T1）
---    一条 trace 可有多类评分：EX / VES / valid_sql（脚本）、llm_judge、user_feedback
+-- 3. eval_scores：评分/反馈（归评测域，T1）
+--    一条 trace 可有多类评分：EX / VES / valid_sql（脚本）、llm_judge、human
 -- ------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS telemetry.trace_scores (
+CREATE TABLE IF NOT EXISTS telemetry.eval_scores (
   id         BIGSERIAL    PRIMARY KEY,
   trace_id   TEXT         NOT NULL,
-  name       TEXT         NOT NULL,              -- EX / VES / valid_sql / user_feedback / llm_judge
+  name       TEXT         NOT NULL,              -- EX / VES / valid_sql / analysis / answer / misjudge / llm_judge
   value      DOUBLE PRECISION,                   -- 0~1 或数值；纯反馈可空
   comment    TEXT,                               -- 失败归类（no_sql/sql_error/result_mismatch）或反馈文本
-  evaluator  TEXT         NOT NULL DEFAULT '',   -- eval_script / llm_judge / user
+  evaluator  TEXT         NOT NULL DEFAULT '',   -- eval_script / llm_judge / human
   case_id    BIGINT,                             -- 关联 eval_cases.id（在线流量可空）
   created_at TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
-COMMENT ON TABLE telemetry.trace_scores IS '评分与反馈：评测脚本/LLM judge/用户反馈统一写回入口';
-CREATE INDEX IF NOT EXISTS idx_scores_trace ON telemetry.trace_scores (trace_id, name);
-CREATE INDEX IF NOT EXISTS idx_scores_case  ON telemetry.trace_scores (case_id);
+COMMENT ON TABLE telemetry.eval_scores IS '评分与反馈：评测脚本/LLM judge/人工复核统一写回入口';
+-- 索引名沿用历史命名（idx_scores_*），表已存在时无需重建
+CREATE INDEX IF NOT EXISTS idx_scores_trace ON telemetry.eval_scores (trace_id, name);
+CREATE INDEX IF NOT EXISTS idx_scores_case  ON telemetry.eval_scores (case_id);
 
 -- ------------------------------------------------------------
 -- 4. eval_datasets / eval_cases：金标准题集（T1）
@@ -103,26 +104,36 @@ CREATE TABLE IF NOT EXISTS telemetry.eval_datasets (
 );
 COMMENT ON TABLE telemetry.eval_datasets IS '评测题集（如开源 Spider/BIRD 子集或自建题）';
 
+-- eval_cases：标准题集题目（新格式，设计 docs/标准题集设计.md）
+--   入库时执行参考 SQL 回填 expected_result；评测只读库中结果，不再执行 gold SQL（设计 4.5）
 CREATE TABLE IF NOT EXISTS telemetry.eval_cases (
-  id          BIGSERIAL    PRIMARY KEY,
-  dataset_id  BIGINT       NOT NULL REFERENCES telemetry.eval_datasets(id),
-  question    TEXT         NOT NULL,
-  gold_sql    TEXT         NOT NULL DEFAULT '',   -- 金标准 SQL（评测重放后的 EX 基准）
-  db_name     TEXT         NOT NULL DEFAULT '',   -- 目标业务库（postgres_business 参数）
-  difficulty  TEXT         NOT NULL DEFAULT '',   -- simple / moderate / challenging
-  ops         TEXT         NOT NULL DEFAULT '',   -- 操作类型：agg/join/window/...
-  grain       TEXT         NOT NULL DEFAULT '',   -- 结果粒度
-  multi_hop   BOOLEAN      NOT NULL DEFAULT FALSE,
-  status      TEXT         NOT NULL DEFAULT 'draft',  -- draft / verified
-  -- gold 结果缓存：gold_sql hash 一致时直接复用，免每次评分重执行（VES 用缓存耗时）
-  gold_rows     JSONB,       -- gold 执行结果行（Decimal/timedelta 归一后序列化）
-  gold_exec_ms  REAL,        -- gold 执行耗时（VES 计算）
-  gold_sql_hash TEXT,        -- gold_sql 压空白 md5（不一致则缓存失效重算）
-  created_at  TIMESTAMPTZ  NOT NULL DEFAULT now(),
-  updated_at  TIMESTAMPTZ  NOT NULL DEFAULT now()
+  id              BIGSERIAL    PRIMARY KEY,
+  dataset_id      BIGINT       NOT NULL REFERENCES telemetry.eval_datasets(id),
+  case_code       TEXT         NOT NULL DEFAULT '',   -- 题目 ID（JSON id，如 car_biz_001）
+  question        TEXT         NOT NULL,
+  answer_type     TEXT         NOT NULL DEFAULT 'sql', -- sql / text
+  db_name         TEXT         NOT NULL DEFAULT '',   -- 目标业务库（JSON db）
+  difficulty      TEXT         NOT NULL DEFAULT '',   -- easy / medium / hard
+  domain          TEXT         NOT NULL DEFAULT '',
+  biz_intention   TEXT         NOT NULL DEFAULT '',
+  category        JSONB        NOT NULL DEFAULT '[]'::jsonb,  -- SQL 技术标签数组
+  knowledge_id    JSONB        NOT NULL DEFAULT '[]'::jsonb,
+  business_tags   JSONB        NOT NULL DEFAULT '[]'::jsonb,
+  tables_used     JSONB        NOT NULL DEFAULT '[]'::jsonb,  -- 正确回答必须引用的表（表召回率校验）
+  split           TEXT         NOT NULL DEFAULT 'dev', -- dev / test
+  status          TEXT         NOT NULL DEFAULT 'draft',  -- draft / verified
+  -- SQL 题：参考 SQL + 比对配置；expected_result 入库回填
+  sql_query       TEXT         NOT NULL DEFAULT '',
+  sql_compare     JSONB,        -- {columns,rows,values}
+  efficiency      BOOLEAN      NOT NULL DEFAULT FALSE,
+  expected_result JSONB,        -- {columns,rows,row_count}；null=未完成入库（评测跳过告警）；文本题恒 null
+  -- 文本题：判定要点
+  text_config     JSONB,        -- {expectation,must_mention,must_not}
+  created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+  updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
-COMMENT ON TABLE telemetry.eval_cases IS '金标准题目：重放产生 trace，评分与 gold_sql 对比写回 trace_scores';
-CREATE UNIQUE INDEX IF NOT EXISTS uq_cases_dataset_question ON telemetry.eval_cases (dataset_id, question);
+COMMENT ON TABLE telemetry.eval_cases IS '标准题集题目（新格式）：入库回填 expected_result，评分只读库中结果';
+CREATE UNIQUE INDEX IF NOT EXISTS uq_cases_dataset_case_code ON telemetry.eval_cases (dataset_id, case_code);
 CREATE INDEX IF NOT EXISTS idx_cases_dataset_status ON telemetry.eval_cases (dataset_id, status);
 
 -- ------------------------------------------------------------

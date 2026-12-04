@@ -14,9 +14,10 @@ from typing import Any
 
 import asyncpg
 
+from db.postgres.business_client import business_dsn
+from db.postgres.postgres_client import PoolCache
 from shared import log
 from shared.config.config import get_settings
-from db.postgres.postgres_client import PoolCache, postgres_business
 
 DEFAULT_QUERY_TIMEOUT = 30
 
@@ -48,11 +49,12 @@ def _json_safe(value: Any) -> Any:
     return value
 
 
-async def _get_pool(db_name: str) -> asyncpg.Pool:
+async def get_pool(db_name: str) -> asyncpg.Pool:
+    """业务库连接池（按库名分池；eval 评分/取证复用同一池）。"""
     s = get_settings()
     return await _pools.get(
         db_name,
-        postgres_business(db_name),
+        business_dsn(db_name),
         min_size=s.postgres_pool_min,
         max_size=s.postgres_pool_max,
         label=f"业务 PG({db_name})",
@@ -73,7 +75,7 @@ async def query(
     """
     from codegenx.ai_service.utils.dbutils import check_sql_safety
     check_sql_safety(sql)
-    pool = await _get_pool(db_name)
+    pool = await get_pool(db_name)
     args = list(params or [])
 
     async def _run() -> list[dict[str, Any]]:
@@ -97,7 +99,7 @@ async def get_table_rows_estimate(
     schema 为空时不限定；table_name 必须为真实表名（不支持引号标识符）。
     """
     _IDENT_RE.match(table_name) or _IDENT_RE.match(table_name)  # 仅触发校验
-    pool = await _get_pool(db_name)
+    pool = await get_pool(db_name)
     # reltuples 在 ANALYZE 后可靠；未经分析时返回 0 也能接受（上层标注"未知"）
     sql = (
         "SELECT reltuples::bigint AS rows "

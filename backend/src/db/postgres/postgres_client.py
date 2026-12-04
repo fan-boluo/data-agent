@@ -1,8 +1,10 @@
 """
 PostgreSQL 异步连接池（asyncpg）。
 
-用途：语义层元数据真源（semantic schema）读写 + pgvector 检索。
-业务数仓连接不经过本模块，由 semantic/catalog 的数据源注册单独管理。
+用途：语义层元数据真源（semantic schema）读写 + pgvector 检索 + 记忆域读写。
+
+两个池共用本模块缓存与生命周期：语义层 semantic、记忆域 memory，
+统一由 shutdown_postgres_engine() 释放；业务库通道见 business_client.py。
 """
 from __future__ import annotations
 
@@ -23,7 +25,7 @@ DEFAULT_COMMAND_TIMEOUT = 30
 class PoolCache:
     """asyncpg 连接池缓存：按 key 懒加载，双检锁保证并发只建一次。
 
-    元数据库单池、记忆域单池、业务库按库名多池共用本类，
+    元数据库单池、记忆域单池共用本类，业务库按库名多池（business_client）也复用本类，
     池参数只在 get() 内归一（min>=1、max>=min），避免各处重复建池代码。
     """
 
@@ -73,15 +75,6 @@ def postgres_dsn() -> str:
         f"@{s.postgres_host}:{s.postgres_port}/{s.postgres_db}"
     )
 
-def postgres_business(business_db:str) -> str:
-    """业务库PG"""
-    s = get_settings()
-    return (
-        "postgresql://"
-        f"{quote_plus(s.postgres_user)}:{quote_plus(s.postgres_password)}"
-        f"@{s.postgres_host}:{s.postgres_port}/{business_db}"
-    )
-
 async def get_postgres_pool() -> asyncpg.Pool:
     s = get_settings()
     return await _pool.get(
@@ -125,7 +118,13 @@ class PostgresClient:
 
 
 async def shutdown_postgres_engine() -> None:
-    """语义层与记忆域两个池一并释放（各自幂等）。"""
+    """语义层/记忆域池 + 业务库池一并释放（各自幂等）。
+
+    业务库池在 business_client 内，函数内导入避免模块循环依赖。
+    """
+    from db.postgres.business_client import close_business_pools
+
+    await close_business_pools()
     await _pool.close()
 
 
@@ -176,10 +175,10 @@ async def memory_transaction() -> AsyncIterator[asyncpg.Connection]:
             await conn.execute(...)
     """
     pool = await get_memory_pool()
-    async with pool.acquire() as conn:
-        async with conn.transaction():
-            yield conn
+    async with pool.acquire() as conn, conn.transaction():
+        yield conn
 
 
 async def close_memory_pool() -> None:
     await _pool.close("memory")
+

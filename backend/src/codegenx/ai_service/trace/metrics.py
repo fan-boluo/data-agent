@@ -10,11 +10,11 @@
 from __future__ import annotations
 
 import time
+from contextlib import suppress
 from threading import Lock
 
 from prometheus_client import Counter, Gauge, Histogram
 
-from codegenx.ai_service.tools.base import ToolResult
 from shared import log
 
 # ---------------------------------------------------------------------------
@@ -29,6 +29,13 @@ sessions_total = Counter(
 active_sessions = Gauge(
     "codegenx_active_sessions",
     "Currently running agent sessions",
+)
+
+# 异步落库结果：written/failed/dropped，背压与终态失败可独立告警
+recording_rows_total = Counter(
+    "codegenx_trace_recording_rows_total",
+    "Total trace rows handled by the async recording writer",
+    ["outcome"],
 )
 
 # ---------------------------------------------------------------------------
@@ -346,10 +353,8 @@ class StreakTracker:
         )
         # info 序列只保留当前这一条：归因变化或恢复成功时移除旧 label，避免序列累积
         if old_info and old_info != new_info:
-            try:
+            with suppress(KeyError):
                 tool_last_failure_info.remove(tool_name, *old_info)
-            except KeyError:
-                pass
         if new_info:
             tool_last_failure_info.labels(
                 tool_name=tool_name, trace_id=new_info[0], error_class=new_info[1],
@@ -403,7 +408,7 @@ def get_streak_tracker() -> StreakTracker:
 
 
 # ---------------------------------------------------------------------------
-# recorder 喂入 helper（载荷来自 hook ctx，非 telemetry 对象）
+# recording service 喂入 helper（载荷来自流程点与 hook ctx）
 # ---------------------------------------------------------------------------
 
 def feed_session_start() -> None:
@@ -457,17 +462,15 @@ def _set_failure_attr(gauge: Gauge, store: dict[str, tuple[str, str]],
         old = store.get(model)
         store[model] = new
     if old and old != new:
-        try:
+        with suppress(KeyError):
             gauge.remove(model, *old)
-        except KeyError:
-            pass
     gauge.labels(model=model, error_class=new[0], trace_id=new[1]).set(1)
 
 
 def _current_trace_id() -> str:
     """当前请求的 trace_id（不在请求上下文时返回空串，不影响打点）。"""
     try:
-        from codegenx.ai_service.trace.context import get_turn_binding
+        from codegenx.ai_service.trace.recording.context import get_turn_binding
 
         binding = get_turn_binding()
         return str(getattr(binding, "trace_id", "") or "")

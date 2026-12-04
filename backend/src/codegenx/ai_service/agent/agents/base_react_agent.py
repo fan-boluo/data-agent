@@ -3,28 +3,29 @@ from __future__ import annotations
 import asyncio
 import json
 from contextlib import suppress
-from typing import Any, List
-from codegenx.ai_service.agent.agent_schema import AgentState,AgentEventType
+from typing import Any
+
+from codegenx.ai_service.agent.action import Action, ActOutput
+from codegenx.ai_service.agent.agent_schema import AgentEventType, AgentState
+from codegenx.ai_service.agent.agents.agent import Agent, AgentMessage
 from codegenx.ai_service.agent.runtime_schema import RuntimeSessionState, raise_if_stop_signal
+from codegenx.ai_service.agent.tools.tool_handler import get_tool_registry
+from codegenx.ai_service.context.common_context import CommonContext
+from codegenx.ai_service.context.sub_context import SubContext
+
+# 输出护轨注册（P1-3）：import 即挂 AFTER_LLM_INVOKE（PII 脱敏/无依据数字/越权表名）
+from codegenx.ai_service.guardrail import output_guardrail  # noqa: F401
 from codegenx.ai_service.hook import HookAction, HookContext, HookEvent, hook_manager
 from codegenx.ai_service.llm.async_client import get_llm
 from codegenx.ai_service.llm.llm_recovery import invoke_stream_with_revovery
 from codegenx.ai_service.llm.resilience import get_breaker, resilient_invoke
+from codegenx.ai_service.prompt.prompt_manager import PromptConfig
 from codegenx.ai_service.schema.ai_schema import UserAIRequest
-from codegenx.ai_service.utils.config import AgentConfig
 from codegenx.ai_service.system_app import get_app
 from codegenx.ai_service.trace import report_context_usage, start_span
-from codegenx.ai_service.agent.tools.tool_handler import get_tool_registry
-# 输出护轨注册（P1-3）：import 即挂 AFTER_LLM_INVOKE（PII 脱敏/无依据数字/越权表名）
-from codegenx.ai_service.guardrail import output_guardrail  # noqa: F401
-from codegenx.resource_service.store import get_disabled_tool_codes
+from codegenx.ai_service.utils.config import AgentConfig, config
+from codegenx.resource_service import get_disabled_tool_codes
 from shared import log
-from codegenx.ai_service.agent.agents.agent import Agent, AgentMessage
-from codegenx.ai_service.context.common_context import CommonContext
-from codegenx.ai_service.context.sub_context import SubContext
-from codegenx.ai_service.utils.config import config
-from codegenx.ai_service.agent.action import Action, ActOutput
-from codegenx.ai_service.prompt.prompt_manager import PromptConfig
 
 
 class BaseReActAgent(Agent):
@@ -61,7 +62,7 @@ class BaseReActAgent(Agent):
         # 无条件赋值会遮蔽类属性，导致 Action 链静默失效
         #（supervisor 已工具化：actions 为空，决策走 tool_calls 分支）
         if not getattr(self, "actions", None):
-            self.actions: List[Action] = []
+            self.actions: list[Action] = []
         # 保留子类定义的 profile；仅未设置时兜底为空 PromptConfig
         if not getattr(self, "profile", None):
             self.profile: PromptConfig = PromptConfig()
@@ -94,8 +95,8 @@ class BaseReActAgent(Agent):
 
         从类属性 id/role/name/desc + cls 本身构建 AgentSpec 并注册。
         """
-        from codegenx.ai_service.system_app import get_app
         from codegenx.ai_service.agent.agent_registry import AgentSpec
+        from codegenx.ai_service.system_app import get_app
 
         registry = get_app().agents
         spec = AgentSpec(
@@ -116,7 +117,7 @@ class BaseReActAgent(Agent):
         - 未配置 tools（None）→ 该 app 可用工具全部开放（lead 统一工具面）；
         - 空列表 → 不启用工具；
         - 非空白名单 → 仅构建白名单内（执行型 agent 最小授权）。
-        配置表不可用时降级为不额外过滤（fail open），避免阻断正常分析。
+        授权查询失败按 fail-close 处理：本轮不提供任何工具，避免越权可用。
         """
         allowlist = self.agent_config.tools
         try:
@@ -126,7 +127,7 @@ class BaseReActAgent(Agent):
             disabled = await get_disabled_tool_codes(app_id)
             return registry.build_tools(allowlist, disabled)
         except Exception as exc:
-            log.warning("{} 工具目录解析失败，降级为无工具: {}", self.agent_name, exc)
+            log.warning("{} 工具授权解析失败，本轮不提供工具: {}", self.agent_name, exc)
             return []
 
     def _reply(self, msg: AgentMessage, target: str, result_text: str) -> AgentMessage:
@@ -170,16 +171,20 @@ class BaseReActAgent(Agent):
         # skill 目录注入（P1-4）：profile.skill_prompt 声明 {{skill_prompt}} 占位的 agent
         # （如 leader）按 config agents[].skills allowlist 渲染；未声明占位的 agent 不受影响
         params: dict[str, Any] = {}
-        with suppress(Exception):
+        try:
             from codegenx.ai_service.skill.skill_loader import get_skill_manager
-            from codegenx.resource_service.store import get_disabled_skill_codes
+            from codegenx.resource_service import get_disabled_skill_codes
 
             # 项目侧技能授权：平台总开关关闭 / 项目关闭的 skill 不进入目录
             app_id = str(self._context.app_id or "main")
-            disabled = await get_disabled_skill_codes(app_id) or set()
+            disabled = await get_disabled_skill_codes(app_id)
             params["skill_prompt"] = get_skill_manager().build_prompt(
                 getattr(self.agent_config, "skills", None), disabled
             )
+        except Exception as exc:
+            # fail-close：授权不可判定时不注入任何技能，保证占位符仍有值
+            log.warning("{} 技能授权解析失败，本轮不注入技能: {}", self.agent_name, exc)
+            params["skill_prompt"] = ""
         return params
 
     def _refresh_step_params(self, request_id: str) -> None:
@@ -509,7 +514,7 @@ class BaseReActAgent(Agent):
         return observation
 
     # ------------------------------------------------------------------ message I/O
-    
+
     async def receive(self, msg: AgentMessage, session_state: RuntimeSessionState) -> AgentMessage | None:
         """接收来自其他 agent 或外部的消息，执行 run() 并转发下一跳。
 

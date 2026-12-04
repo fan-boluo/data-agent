@@ -5,10 +5,11 @@
   主动 span API / LLM 韧性层在任意嵌套层读取
 - gather 并行任务继承 context 副本，任务内 set 不污染外层
 
-消费方：api.start_span（parent 解析 + agent 名维护）/ LLM 韧性层（llm span 归属 agent）。
+消费方：recording.start_span（parent 解析 + agent 名维护）/ LLM 韧性层（llm span 归属 agent）。
 """
 from __future__ import annotations
 
+from contextlib import suppress
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
 
@@ -78,7 +79,5 @@ def _safe_reset(var: ContextVar, token: Token) -> None:
     """跨 Context 复位兜底：异步生成器被其他任务/GC 收尾时 token 属于另一个 Context，
     reset 会抛 ValueError（"was created in a different Context"）。埋点复位失败不应
     影响业务，更不该被上层当作 LLM 失败统计。"""
-    try:
+    with suppress(ValueError, RuntimeError):
         var.reset(token)
-    except (ValueError, RuntimeError):
-        pass
