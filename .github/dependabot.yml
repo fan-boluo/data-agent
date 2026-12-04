@@ -1,11 +1,20 @@
 version: 2
 
+# 按 groups 聚合：minor/patch 合成一个 PR，major 合成一个 PR，避免每周刷屏
 updates:
   # GitHub Actions 版本
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      actions-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+      actions-major:
+        patterns: ["*"]
+        update-types: ["major"]
     labels:
       - "deps"
       - "ci"
@@ -15,6 +24,14 @@ updates:
     directory: "/backend"
     schedule:
       interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      backend-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+      backend-major:
+        patterns: ["*"]
+        update-types: ["major"]
     labels:
       - "deps"
       - "backend"
@@ -24,6 +41,18 @@ updates:
     directory: "/frontend"
     schedule:
       interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      frontend-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+      frontend-major:
+        patterns: ["*"]
+        update-types: ["major"]
+    # @types/node 大版本需与运行时 Node 版本对齐，暂不自动跨大版本
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     labels:
       - "deps"
       - "frontend"
