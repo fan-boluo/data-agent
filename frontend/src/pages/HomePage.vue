@@ -12,6 +12,7 @@ import {
   SyncOutlined,
 } from '@ant-design/icons-vue'
 import { addApp, listMyAppVoByPage } from '@/api/appController'
+import { listDatasetCandidates } from '@/api/aiController'
 import { useLoginUserStore } from '@/stores/loginUser'
 import { useOpenedChatsStore } from '@/stores/openedChats'
 import { formatRelativeTime, formatTime } from '@/utils/time'
@@ -66,12 +67,37 @@ const createModalVisible = ref(false)
 const createForm = ref({ appName: '', dbName: '' })
 const isCreating = ref(false)
 
+// 可访问业务库候选（创建时勾选；未勾选则按 PUBLIC_DATASETS 全量授权）
+const datasetCandidates = ref<{ value: string; label: string }[]>([])
+const selectedDatasets = ref<string[]>([])
+const loadDatasetCandidates = async () => {
+  try {
+    const res = await listDatasetCandidates()
+    if (res.data?.code === 0 && Array.isArray(res.data.data)) {
+      datasetCandidates.value = res.data.data.map((d: { value: string; label: string }) => ({
+        value: d.value,
+        label: d.label,
+      }))
+    }
+  } catch (error) {
+    console.error('加载数据集候选项失败：', error)
+  }
+}
+loadDatasetCandidates()
+
+const toDatasetRefs = (values: string[]): API.DatasetRef[] =>
+  values.map((v) => {
+    const [db = '', ...rest] = v.split('.')
+    return { dbName: db, schemaName: rest.join('.') }
+  }).filter((d) => d.dbName && d.schemaName)
+
 const openCreateChat = (prompt?: string) => {
   if (!isLoggedIn.value) {
     router.push('/user/login')
     return
   }
   createForm.value = { appName: '', dbName: '' }
+  selectedDatasets.value = []
   createModalVisible.value = true
 }
 
@@ -93,6 +119,9 @@ const handleCreateProject = async () => {
     if (dbName) {
       payload.dbName = 'prj_' + dbName
     }
+    // 未勾选数据集时传空数组（显式：仅创建项目库、不授权业务库）；
+    // 如需全量默认授权可不传 datasets，由后端按 PUBLIC_DATASETS 兜底。
+    payload.datasets = toDatasetRefs(selectedDatasets.value)
     const createRes = await addApp(payload)
     if (createRes.data.code !== 0 || !createRes.data.data) {
       message.error(`创建项目失败，${createRes.data.message ?? '请稍后重试'}`)
@@ -291,6 +320,16 @@ watch(
               style="width: calc(100% - 60px)"
             />
           </a-input-group>
+        </a-form-item>
+        <a-form-item label="可访问业务库">
+          <a-select
+            v-model:value="selectedDatasets"
+            mode="multiple"
+            :options="datasetCandidates"
+            placeholder="选择项目可访问的业务库（不选则不授权任何业务库）"
+            allow-clear
+            style="width: 100%"
+          />
         </a-form-item>
       </a-form>
     </a-modal>

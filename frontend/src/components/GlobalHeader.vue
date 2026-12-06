@@ -329,24 +329,20 @@ const doLogout = async () => {
   min-height: 0;
 }
 
-/* ---- 左侧边栏 ---- */
+/* 侧栏：完全透底，蓝色只靠整页左上角光晕带出，不额外平铺 */
 .app-sider {
   width: 170px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.72);
-  backdrop-filter: blur(12px) saturate(1.4);
-  -webkit-backdrop-filter: blur(12px) saturate(1.4);
-  border-right: 1px solid var(--border-light);
+  background: transparent;
   transition: width 0.2s var(--ease-out);
 }
 
 /* 收起态：侧栏宽度归零完全隐藏，品牌图标改由顶栏展示 */
 .app-sider.collapsed {
   width: 0;
-  border-right-color: transparent;
 }
 
 .sider-logo {
@@ -386,8 +382,18 @@ const doLogout = async () => {
   flex: 1;
   border-inline-end: none !important;
   background: transparent !important;
-  padding: 8px;
+  /* 侧栏左右留白收窄，贴近右侧内容区 */
+  padding: 8px 6px;
   overflow-y: auto;
+  /* 保留滚动能力，隐藏滚动条 */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.sider-menu::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
 }
 
 /* 竖排菜单项：胶囊选中态，收紧两侧留白 */
@@ -412,18 +418,27 @@ const doLogout = async () => {
   inset-inline-end: 10px;
 }
 
+/* 选中态只保留底色与文字色，去掉任何描边/右侧竖条 */
+.sider-menu :deep(.ant-menu-item),
+.sider-menu :deep(.ant-menu-submenu-title) {
+  border: none !important;
+  box-shadow: none !important;
+}
+
 .sider-menu :deep(.ant-menu-item-selected) {
   background: var(--accent-primary-light) !important;
   color: var(--accent-primary) !important;
   font-weight: 600;
+  border: none !important;
 }
 
-.sider-menu :deep(.ant-menu-item::after) {
-  display: none;
+.sider-menu :deep(.ant-menu-item::after),
+.sider-menu :deep(.ant-menu-submenu-title::after) {
+  display: none !important;
 }
 
 .app-sider.collapsed .sider-menu {
-  padding: 8px;
+  padding: 8px 6px;
 }
 
 /* 底部用户区（原收起按钮位置）：主流后台的头像+退出入口 */
@@ -472,6 +487,7 @@ const doLogout = async () => {
   flex-direction: column;
 }
 
+/* 顶栏与内容区同底色，去掉分割线，靠留白区分层次 */
 .app-topbar {
   display: flex;
   align-items: center;
@@ -479,10 +495,7 @@ const doLogout = async () => {
   height: var(--header-height);
   padding: 0 20px 0 12px;
   flex-shrink: 0;
-  background: rgba(255, 255, 255, 0.72);
-  backdrop-filter: blur(12px) saturate(1.4);
-  -webkit-backdrop-filter: blur(12px) saturate(1.4);
-  border-bottom: 1px solid var(--border-light);
+  background: transparent;
 }
 
 .app-body {

@@ -1,13 +1,18 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 
 :root {
-  /* 页面主背景 */
-  --bg-page: #F4F5FB;
-  /* 卡片/面板白底 */
-  --bg-surface: #FDFDFF;
-  /* 次级浅灰 */
-  --bg-subtle: #EDF0FA;
-  --bg-hover: #E2E8F7;
+  /* 页面主背景：整体近白，只在左上 / 右下两角留一抹登录页同色系蓝 */
+  --bg-page: #F6F8FC;
+  /* 整页底色：近白线性底 + 左上 / 右下两角的淡蓝径向光晕，滚动时固定不移动 */
+  --bg-page-gradient:
+    radial-gradient(760px 520px at 0% 0%, rgba(59, 130, 246, 0.16), transparent 62%),
+    radial-gradient(720px 500px at 100% 100%, rgba(99, 102, 241, 0.12), transparent 64%),
+    linear-gradient(180deg, #F9FBFE 0%, #F5F7FC 100%);
+  /* 卡片/面板白底：略带一丝冷调，避免与近白底反差过硬 */
+  --bg-surface: #FCFDFF;
+  /* 次级浅灰：用于表头、指标块等淡填充 */
+  --bg-subtle: #F3F5FB;
+  --bg-hover: #E8EDF9;
 
   /* 主体蓝 */
   --accent-primary: #3B82F6;
@@ -75,8 +80,8 @@
   --header-height: 64px;
 
   /* 页面容器模板：内容页统一页边距，根节点引用 .page-shell 即可 */
-  --page-padding-x: 16px;
-  --page-padding-y: 16px;
+  --page-padding-x: 12px;
+  --page-padding-y: 6px;
 }
 
 /* Global Reset */
@@ -89,7 +94,10 @@
 html, body {
   margin: 0;
   padding: 0;
-  background: var(--bg-page);
+  /* 底色与登录页同一色系：纯色兜底 + 固定渐变，滚动时不移动 */
+  background-color: var(--bg-page);
+  background-image: var(--bg-page-gradient);
+  background-attachment: fixed;
   color: var(--text-primary);
   font-family: var(--font-sans);
   font-weight: 400;
@@ -129,8 +137,8 @@ html, body {
 
 @media (max-width: 768px) {
   :root {
-    --page-padding-x: 16px;
-    --page-padding-y: 16px;
+    --page-padding-x: 12px;
+    --page-padding-y: 6px;
   }
 }
 
@@ -223,7 +231,7 @@ html, body {
 
 /* Tabs：矩形页签 + 整行下划线，激活项用浅蓝底突出 */
 .ant-tabs-top > .ant-tabs-nav {
-  margin-bottom: 16px;
+  margin-bottom: 8px;
   border-bottom: 1px solid var(--border-light);
 }
 
@@ -237,7 +245,7 @@ html, body {
 
 .ant-tabs-top .ant-tabs-tab {
   margin: 0 !important;
-  padding: 8px 18px !important;
+  padding: 6px 14px !important;
   background: transparent;
   border: 1px solid transparent;
   border-bottom: none;
@@ -267,17 +275,23 @@ html, body {
 }
 
 /* Cards */
+/* Cards：去掉描边，仅留极淡阴影，白卡浮在同色底上 */
 .ant-card {
   background: var(--bg-surface);
-  border: 1px solid var(--border-light);
+  border: none;
   border-radius: var(--radius-card);
-  box-shadow: var(--shadow-card);
+  box-shadow: 0 1px 2px rgba(30, 41, 59, 0.04);
 }
 .ant-card-head {
   border-bottom: 1px solid var(--border-light);
   font-weight: 600;
   letter-spacing: 0.01em;
   min-height: 52px;
+}
+
+/* small 尺寸卡片（表单/列表页局部面板）：表头高度收紧 */
+.ant-card-small > .ant-card-head {
+  min-height: 40px;
 }
 
 /* Input */
@@ -401,13 +415,13 @@ html, body {
   border-top-color: var(--border-light);
 }
 
-/* 列表页顶部搜索区：直接位于 page-shell 下的行内表单统一为浅色卡片条 */
+/* 列表页顶部搜索区：直接位于 page-shell 下的行内表单统一为白底淡阴影条（与卡片一样无描边） */
 .page-shell > .ant-form-inline {
   padding: 14px 16px;
   background: var(--bg-surface);
-  border: 1px solid var(--border-light);
+  border: none;
   border-radius: var(--radius-container);
-  box-shadow: var(--shadow-sm);
+  box-shadow: 0 1px 2px rgba(30, 41, 59, 0.04);
   row-gap: 10px;
 }
 .page-shell > .ant-form-inline .ant-form-item {
