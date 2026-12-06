@@ -1,185 +1,46 @@
 <template>
   <div id="datasetEvalPage" class="page-shell">
-    <a-card class="panel-card" title="评测题集">
-      <BaseTable
-        row-key="id"
-        size="small"
-        :loading="datasetLoading"
-        :columns="datasetColumns"
-        :data-source="datasets"
-        :scroll="{ x: 900 }"
-        :pagination="false"
-        :fill-height="false"
-      >
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.dataIndex === 'created_at'">
-            {{ formatDateTime(record.created_at) }}
-          </template>
-        </template>
-      </BaseTable>
-    </a-card>
-
-    <a-card class="panel-card" title="评测运行">
-      <BaseTable
-        row-key="id"
-        size="small"
-        :loading="runLoading"
-        :columns="runColumns"
-        :data-source="runs"
-        :scroll="{ x: 1200 }"
-        :pagination="false"
-        :fill-height="false"
-      >
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.dataIndex === 'status'">
-            <a-tag :color="statusColor(record.status)">{{ statusLabel(record.status) }}</a-tag>
-          </template>
-          <template v-else-if="column.dataIndex === 'progress'">
-            {{ record.case_done }}/{{ record.case_total }}
-            <span v-if="record.case_failed" class="failed-text">（失败 {{ record.case_failed }}）</span>
-          </template>
-          <template v-else-if="column.dataIndex === 'ex'">
-            {{ formatPercent(record.metrics?.ex) }}
-          </template>
-          <template v-else-if="column.dataIndex === 'table_recall_avg'">
-            {{ formatPercent(record.metrics?.table_recall_avg) }}
-          </template>
-          <template v-else-if="column.dataIndex === 'valid_sql'">
-            {{ formatPercent(record.metrics?.valid_sql) }}
-          </template>
-          <template v-else-if="column.dataIndex === 'avg_steps'">
-            {{ record.metrics?.avg_steps ?? '-' }}
-          </template>
-          <template v-else-if="column.dataIndex === 'avg_duration_ms'">
-            {{ formatDuration(record.metrics?.avg_duration_ms) }}
-          </template>
-          <template v-else-if="column.dataIndex === 'dataset_id'">
-            {{ datasetNames[record.dataset_id] || record.dataset_id }}
-          </template>
-          <template v-else-if="column.dataIndex === 'created_at'">
-            {{ formatDateTime(record.created_at) }}
-          </template>
-        </template>
-      </BaseTable>
-    </a-card>
+    <a-tabs v-model:activeKey="activeTab">
+      <a-tab-pane key="datasets" tab="题集管理">
+        <DatasetTab />
+      </a-tab-pane>
+      <a-tab-pane key="versions" tab="版本管理">
+        <VersionTab />
+      </a-tab-pane>
+      <a-tab-pane key="runs" tab="评测任务">
+        <RunTab @open-result="openResult" />
+      </a-tab-pane>
+      <a-tab-pane key="results" tab="结果分析">
+        <ResultTab :run-id="resultRunId" />
+      </a-tab-pane>
+      <a-tab-pane key="review" tab="人工复核">
+        <ReviewTab />
+      </a-tab-pane>
+    </a-tabs>
   </div>
 </template>
 
 <script lang="ts" setup>
-import { computed, onMounted, ref } from 'vue'
-import { message } from 'ant-design-vue'
-import dayjs from 'dayjs'
-import { listEvalDatasets, listEvalRuns } from '@/api/evalController'
-import BaseTable from '@/components/BaseTable.vue'
-import type { EvalDataset, EvalRun } from '@/types/eval'
+import { ref } from 'vue'
+import DatasetTab from './eval/DatasetTab.vue'
+import VersionTab from './eval/VersionTab.vue'
+import RunTab from './eval/RunTab.vue'
+import ResultTab from './eval/ResultTab.vue'
+import ReviewTab from './eval/ReviewTab.vue'
 
-const datasetLoading = ref(false)
-const runLoading = ref(false)
-const datasets = ref<EvalDataset[]>([])
-const runs = ref<EvalRun[]>([])
+// 子模块页签：题集 / 版本 / 任务 / 结果 / 复核
+const activeTab = ref('datasets')
+const resultRunId = ref<number | null>(null)
 
-const datasetColumns = [
-  { title: '题集', dataIndex: 'name', width: 180 },
-  { title: '说明', dataIndex: 'description' },
-  { title: '题目数', dataIndex: 'case_total', width: 100 },
-  { title: '已校验', dataIndex: 'case_verified', width: 100 },
-  { title: '创建时间', dataIndex: 'created_at', width: 180 },
-]
-
-const runColumns = [
-  { title: '运行名', dataIndex: 'name', width: 220 },
-  { title: '题集', dataIndex: 'dataset_id', width: 120 },
-  { title: '状态', dataIndex: 'status', width: 100 },
-  { title: '进度', dataIndex: 'progress', width: 140 },
-  { title: 'EX', dataIndex: 'ex', width: 90 },
-  { title: '表召回率', dataIndex: 'table_recall_avg', width: 100 },
-  { title: 'SQL 有效率', dataIndex: 'valid_sql', width: 110 },
-  { title: '平均步数', dataIndex: 'avg_steps', width: 90 },
-  { title: '平均耗时', dataIndex: 'avg_duration_ms', width: 110 },
-  { title: '创建时间', dataIndex: 'created_at', width: 180 },
-]
-
-// 运行行只存 dataset_id，展示时映射为题集名
-const datasetNames = computed<Record<number, string>>(() =>
-  Object.fromEntries(datasets.value.map((item) => [item.id, item.name]))
-)
-
-const fetchAll = async () => {
-  await Promise.all([fetchDatasets(), fetchRuns()])
+// 任务列表点击「查看结果」→ 切到结果分析并定位该任务
+const openResult = (runId: number) => {
+  resultRunId.value = runId
+  activeTab.value = 'results'
 }
-
-const fetchDatasets = async () => {
-  datasetLoading.value = true
-  try {
-    const res = await listEvalDatasets()
-    if (res.data.code === 0) {
-      datasets.value = res.data.data || []
-      return
-    }
-    message.error(`获取题集失败：${res.data.message}`)
-  } catch {
-    message.error('获取题集失败')
-  } finally {
-    datasetLoading.value = false
-  }
-}
-
-const fetchRuns = async () => {
-  runLoading.value = true
-  try {
-    const res = await listEvalRuns({ limit: 50 })
-    if (res.data.code === 0) {
-      runs.value = res.data.data || []
-      return
-    }
-    message.error(`获取评测运行失败：${res.data.message}`)
-  } catch {
-    message.error('获取评测运行失败')
-  } finally {
-    runLoading.value = false
-  }
-}
-
-const statusLabel = (status?: string) =>
-  ({
-    pending: '等待中',
-    running: '运行中',
-    completed: '已完成',
-    failed: '失败',
-    cancelled: '已取消',
-  } as Record<string, string>)[status || ''] ||
-  status ||
-  '-'
-
-const statusColor = (status?: string) =>
-  ({
-    pending: 'default',
-    running: 'blue',
-    completed: 'green',
-    failed: 'red',
-    cancelled: 'orange',
-  } as Record<string, string>)[status || ''] || 'default'
-
-const formatPercent = (value?: number | null) =>
-  value == null ? '-' : `${(Number(value) * 100).toFixed(1)}%`
-
-// 平均耗时字段为毫秒，统一按秒展示
-const formatDuration = (value?: number | null) =>
-  value == null ? '-' : `${(Number(value) / 1000).toFixed(2)}s`
-
-const formatDateTime = (value?: string) => (value ? dayjs(value).format('YYYY-MM-DD HH:mm:ss') : '-')
-
-onMounted(() => {
-  fetchAll()
-})
 </script>
 
 <style scoped>
-.panel-card {
-  margin-bottom: 16px;
-}
-
-.failed-text {
-  color: #ff4d4f;
+#datasetEvalPage {
+  min-height: 100%;
 }
 </style>

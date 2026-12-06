@@ -1,11 +1,25 @@
 declare namespace API {
+  type AppDatasetVO = {
+    dbName?: string | null
+    schemaName?: string | null
+    label?: string | null
+  }
+
+  type DatasetRef = {
+    dbName: string
+    schemaName: string
+  }
+
   type AppVO = {
     id?: string | null
     appName?: string | null
     owner?: string | null
     /** 属主用户名 */
     ownerName?: string | null
+    /** 项目自建 schema 名（非业务库） */
     dbName?: string | null
+    /** 项目可访问的业务库授权 */
+    datasets?: AppDatasetVO[] | null
     createTime?: string | null
     updateTime?: string | null
   }
@@ -93,6 +107,10 @@ declare namespace API {
   }
 
   type listAppMembersApiAppMemberListAppIdGetParams = {
+    app_id: string
+  }
+
+  type listAppDatasetsApiAppDatasetsAppIdGetParams = {
     app_id: string
   }
 
