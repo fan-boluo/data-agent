@@ -338,10 +338,6 @@ async def stop_app(app: SystemApp | None = None) -> None:
         from db.postgres.postgres_client import shutdown_postgres_engine
 
         await shutdown_postgres_engine()
-    with suppress(Exception):
-        from db.postgres.orm_session import dispose_engine
-
-        await dispose_engine()
     app._started = False
     log.info("SystemApp shutdown completed")
 

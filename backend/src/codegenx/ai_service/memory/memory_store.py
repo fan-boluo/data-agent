@@ -18,12 +18,7 @@ from __future__ import annotations
 import json
 
 from codegenx.ai_service.memory.models import LAYER_HOT, LAYER_WARM, MemoryEntry
-from db.postgres.postgres_client import (
-    memory_execute,
-    memory_fetch,
-    memory_fetchval,
-    memory_transaction,
-)
+from db.postgres import memory_client
 from shared import log
 
 # 行选取列（from_row 的输入契约，所有 SELECT 复用；不含 embedding，避免大字段回传）
@@ -55,7 +50,7 @@ def vector_text(vec: list[float] | None) -> str:
 
 async def load_hot(app_id: str, user_id: str) -> list[MemoryEntry]:
     """全部 active hot 记忆（每轮对话开始全量加载注入 system prompt）。"""
-    rows = await memory_fetch(
+    rows = await memory_client.fetch(
         f"SELECT {_ROW_COLS} FROM agent.agent_memory "
         "WHERE app_id = $1 AND user_id = $2 AND memory_layer = 1 AND status = 1 "
         "AND (valid_to IS NULL OR valid_to > now())",
@@ -67,7 +62,7 @@ async def load_hot(app_id: str, user_id: str) -> list[MemoryEntry]:
 
 async def count_hot_slots(app_id: str, user_id: str) -> int:
     """当前 active hot 条数（写入期硬上限检查，设计 §5.4）。"""
-    val = await memory_fetchval(
+    val = await memory_client.fetchval(
         "SELECT COUNT(*) FROM agent.agent_memory "
         "WHERE app_id = $1 AND user_id = $2 AND memory_layer = 1 AND status = 1",
         str(app_id),
@@ -118,7 +113,7 @@ async def upsert_hot_slot(
     entry.slot_key = entry.slot_key or entry.memory_id
     p = _insert_params(entry)
     # 两条语句同事务：先释放同槽位旧 active，再插入新 active（hot 不进向量，embedding 恒 NULL）
-    async with memory_transaction() as conn:
+    async with memory_client.transaction() as conn:
         await conn.execute(
             "UPDATE agent.agent_memory "
             "SET status = 2, active_slot = NULL, superseded_by = $1 "
@@ -186,7 +181,7 @@ async def append_warm(app_id: str, user_id: str, entry: MemoryEntry, embedding: 
     entry.memory_layer = LAYER_WARM
     entry.slot_key = entry.memory_id  # warm 槽位即自身，uk_slot 天然不冲突
     p = _insert_params(entry)
-    new_id = await memory_fetchval(
+    new_id = await memory_client.fetchval(
         "INSERT INTO agent.agent_memory "
         "(app_id, user_id, memory_id, memory_layer, memory_type, subject, slot_key, "
         " active_slot, summary, content, token_cost, source_type, confidence, status, "
@@ -251,7 +246,7 @@ async def mark_inactive(
     """
     if not memory_ids:
         return 0
-    tag = await memory_execute(
+    tag = await memory_client.execute(
         "UPDATE agent.agent_memory "
         "SET status = $1, active_slot = NULL, superseded_by = $2 "
         "WHERE app_id = $3 AND user_id = $4 AND memory_id = ANY($5::text[]) AND status = 1",
@@ -286,7 +281,7 @@ async def search_by_vector(
     qv = vector_text(query_vector)
     if not qv:
         return []
-    rows = await memory_fetch(
+    rows = await memory_client.fetch(
         f"SELECT {_ROW_COLS}, 1 - (embedding <=> $1::text::vector) AS score "
         "FROM agent.agent_memory "
         "WHERE app_id = $2 AND user_id = $3 AND memory_layer = 2 AND status = 1 "
@@ -317,7 +312,7 @@ async def search_summary_keyword(
     kw = (keyword or "").strip()
     if not kw:
         return []
-    rows = await memory_fetch(
+    rows = await memory_client.fetch(
         f"SELECT {_ROW_COLS}, similarity(summary, $1) AS score "
         "FROM agent.agent_memory "
         "WHERE app_id = $2 AND user_id = $3 AND memory_layer = 2 AND status = 1 "
@@ -335,7 +330,7 @@ async def get_active_by_ids(app_id: str, user_id: str, ids: list[int]) -> list[M
     """按自增 id 回表；只回 active（管理/排查工具用）。"""
     if not ids:
         return []
-    rows = await memory_fetch(
+    rows = await memory_client.fetch(
         f"SELECT {_ROW_COLS} FROM agent.agent_memory "
         "WHERE id = ANY($1::bigint[]) AND app_id = $2 AND user_id = $3 "
         "AND memory_layer = 2 AND status = 1",
@@ -354,7 +349,7 @@ async def batch_touch_hit(app_id: str, user_id: str, ids: list[int]) -> None:
     if not ids:
         return
     try:
-        await memory_execute(
+        await memory_client.execute(
             "UPDATE agent.agent_memory SET hit_count = hit_count + 1, last_hit_at = now() "
             "WHERE id = ANY($1::bigint[]) AND app_id = $2 AND user_id = $3",
             [int(i) for i in ids],
@@ -381,7 +376,7 @@ async def apply_hit_flush(app_id: str, user_id: str, hits: dict[str, tuple[int, 
         counts.append(int(count))
         stamps.append(_iso_to_dt(hit_at))
     try:
-        tag = await memory_execute(
+        tag = await memory_client.execute(
             "UPDATE agent.agent_memory AS m "
             "SET hit_count = m.hit_count + v.c, "
             "    last_hit_at = COALESCE(v.ts, m.last_hit_at) "
@@ -428,7 +423,7 @@ async def merge_duplicate_warm(app_id: str, user_id: str) -> int:
 
     PG 无 UPDATE ... JOIN 语法，改用 UPDATE ... FROM 子查询等价的写法。
     """
-    tag = await memory_execute(
+    tag = await memory_client.execute(
         "UPDATE agent.agent_memory AS m "
         "SET status = 2, active_slot = NULL "
         "FROM ("
@@ -452,7 +447,7 @@ async def decay_warm_soft_delete(days: int, batch: int = 5000) -> int:
 
     PG 的 UPDATE 不支持 LIMIT，用子查询先取一批 id 再更新，避免长时间持锁。
     """
-    tag = await memory_execute(
+    tag = await memory_client.execute(
         "UPDATE agent.agent_memory SET status = 4, active_slot = NULL "
         "WHERE id IN ("
         "  SELECT id FROM agent.agent_memory "
@@ -468,7 +463,7 @@ async def decay_warm_soft_delete(days: int, batch: int = 5000) -> int:
 
 async def scan_archivable(days: int, limit: int = 2000) -> list[MemoryEntry]:
     """归档候选：status=4 且软删后再满 N 天，valid_to IS NULL 表示尚未导出。"""
-    rows = await memory_fetch(
+    rows = await memory_client.fetch(
         f"SELECT {_ROW_COLS} FROM agent.agent_memory "
         "WHERE memory_layer = 2 AND status = 4 AND valid_to IS NULL "
         "AND updated_at < now() - make_interval(days => $1) "
@@ -483,7 +478,7 @@ async def mark_archived_exported(ids: list[int]) -> None:
     """归档导出完成：valid_to=now()（生效截止，后续归档扫描跳过）。"""
     if not ids:
         return
-    await memory_execute(
+    await memory_client.execute(
         "UPDATE agent.agent_memory SET valid_to = now() WHERE id = ANY($1::bigint[])",
         [int(i) for i in ids],
     )
@@ -491,7 +486,7 @@ async def mark_archived_exported(ids: list[int]) -> None:
 
 async def list_tenants() -> list[tuple[str, str]]:
     """枚举有记忆数据的 (app_id, user_id)。"""
-    rows = await memory_fetch("SELECT DISTINCT app_id, user_id FROM agent.agent_memory")
+    rows = await memory_client.fetch("SELECT DISTINCT app_id, user_id FROM agent.agent_memory")
     return [(str(r[0]), str(r[1])) for r in rows]
 
 
@@ -511,7 +506,7 @@ async def find_for_compliance_delete(app_id: str, user_id: str, scope: str, targ
         where, extra = " AND source_msg_ids @> jsonb_build_array($3::text)", [target]
     else:
         raise ValueError(f"未知合规删除范围: {scope}")
-    rows = await memory_fetch(
+    rows = await memory_client.fetch(
         "SELECT id, memory_id FROM agent.agent_memory WHERE app_id = $1 AND user_id = $2" + where,
         str(app_id),
         str(user_id),
@@ -524,7 +519,7 @@ async def compliance_hard_delete(app_id: str, user_id: str, ids: list[int]) -> i
     """监管要求路径：物理硬删（向量随行删除，无需二次清理外部索引）。"""
     if not ids:
         return 0
-    tag = await memory_execute(
+    tag = await memory_client.execute(
         "DELETE FROM agent.agent_memory WHERE id = ANY($1::bigint[]) AND app_id = $2 AND user_id = $3",
         [int(i) for i in ids],
         str(app_id),
@@ -545,7 +540,7 @@ async def compliance_soft_delete_redact(app_id: str, user_id: str, ids: list[int
     if not ids:
         return 0
     redacted = json.dumps({"text": "[已删除]", "topic": ""}, ensure_ascii=False)
-    tag = await memory_execute(
+    tag = await memory_client.execute(
         "UPDATE agent.agent_memory "
         "SET status = 3, active_slot = NULL, summary = '[已删除]', content = $1::jsonb "
         "WHERE id = ANY($2::bigint[]) AND app_id = $3 AND user_id = $4",
@@ -562,7 +557,7 @@ async def compliance_soft_delete_redact(app_id: str, user_id: str, ids: list[int
 
 async def count_active(app_id: str, user_id: str) -> int:
     """删除校验用：该用户 active 记忆数（合规删除后应为 0，scope=all 时）。"""
-    val = await memory_fetchval(
+    val = await memory_client.fetchval(
         "SELECT COUNT(*) FROM agent.agent_memory WHERE app_id = $1 AND user_id = $2 AND status = 1",
         str(app_id),
         str(user_id),
@@ -577,7 +572,7 @@ async def get_by_memory_ids(app_id: str, user_id: str, memory_ids: list[str]) ->
     """按 memory_id 批量取完整行（uk 唯一；租户过滤防越权）。"""
     if not memory_ids:
         return []
-    rows = await memory_fetch(
+    rows = await memory_client.fetch(
         f"SELECT {_ROW_COLS} FROM agent.agent_memory "
         "WHERE app_id = $1 AND user_id = $2 AND memory_id = ANY($3::text[])",
         str(app_id),
@@ -610,7 +605,7 @@ async def list_memories(
         sql += f" AND memory_type = ${len(args)}"
     args.append(int(limit))
     sql += f" ORDER BY memory_layer ASC, updated_at DESC LIMIT ${len(args)}"
-    rows = await memory_fetch(sql, *args)
+    rows = await memory_client.fetch(sql, *args)
     return _rows_to_entries(rows)
 
 
@@ -619,7 +614,7 @@ async def list_memories(
 
 async def count_warm_with_vector(app_id: str, user_id: str) -> int:
     """该租户 active warm 中已有向量的行数（重建后校验用）。"""
-    val = await memory_fetchval(
+    val = await memory_client.fetchval(
         "SELECT COUNT(*) FROM agent.agent_memory "
         "WHERE app_id = $1 AND user_id = $2 AND memory_layer = 2 AND status = 1 "
         "AND embedding IS NOT NULL",
@@ -636,7 +631,7 @@ async def rebuild_warm_embeddings(app_id: str, user_id: str) -> tuple[int, int]:
     """
     from codegenx.ai_service.llm.embedding import get_embedding_client
 
-    rows = await memory_fetch(
+    rows = await memory_client.fetch(
         "SELECT id, summary, content FROM agent.agent_memory "
         "WHERE app_id = $1 AND user_id = $2 AND memory_layer = 2 AND status = 1",
         str(app_id),
@@ -655,7 +650,7 @@ async def rebuild_warm_embeddings(app_id: str, user_id: str) -> tuple[int, int]:
         texts.append(str(r["summary"] or "") or body)
     vectors = await get_embedding_client().embed_texts(texts)
     done = 0
-    async with memory_transaction() as conn:
+    async with memory_client.transaction() as conn:
         for r, vec in zip(rows, vectors, strict=False):
             await conn.execute(
                 "UPDATE agent.agent_memory SET embedding = $1::text::vector WHERE id = $2",

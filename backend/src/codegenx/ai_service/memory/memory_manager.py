@@ -49,9 +49,9 @@ class MemoryFacade(BaseComponent):
         PostgreSQL/pgvector 暂不可用只降级记忆功能，不阻断主服务。"""
         with suppress(Exception):
             from codegenx.ai_service.memory.store_init import ensure_memory_schema
-            from db.postgres.postgres_client import get_memory_pool
+            from db.postgres import memory_client
 
-            await get_memory_pool()
+            await memory_client.get_pool()
             await ensure_memory_schema()
             log.info("记忆域 PostgreSQL（agent schema）已就绪")
 

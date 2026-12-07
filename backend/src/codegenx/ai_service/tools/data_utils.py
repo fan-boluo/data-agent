@@ -9,6 +9,7 @@ import re
 from typing import Any
 
 from codegenx.ai_service.tools.base import BaseTool, ToolResult, ToolSession
+from codegenx.ai_service.utils.dbutils import get_table_rows_estimate
 from shared import log
 
 # 标识符安全校验：拼进 information_schema 信息查询前的兜底
@@ -190,7 +191,7 @@ class GuessAnalysisTaskTool(BaseTool):
             if schema and not _IDENT_RE.match(schema):
                 return ToolResult(success=False, message=f"schema 含非法字符: {schema}")
 
-            from codegenx.ai_service.agent.db import postgres_manager
+            from db.postgres import business_client
 
             # 只查信息架构（列类型 + 行数估算 + 表数），走只读连接池
             schema_filter = (
@@ -199,15 +200,15 @@ class GuessAnalysisTaskTool(BaseTool):
                 else "AND table_schema NOT IN ('pg_catalog', 'information_schema')"
             )
             try:
-                col_rows = await postgres_manager.query(
+                col_rows = await business_client.query(
                     db_name,
                     _COLUMNS_SQL.format(table=table, schema_filter=schema_filter),
                     schema=schema,
                 )
                 columns = [(r["column_name"], r["data_type"]) for r in col_rows]
-                n_rows = await postgres_manager.get_table_rows_estimate(db_name, table, schema=schema)
+                n_rows = await get_table_rows_estimate(db_name, table, schema=schema)
                 if schema:
-                    cnt_rows = await postgres_manager.query(
+                    cnt_rows = await business_client.query(
                         db_name,
                         _TABLE_COUNT_SQL.format(schema=schema),
                         schema=schema,

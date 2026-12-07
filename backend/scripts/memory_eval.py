@@ -27,9 +27,10 @@ sys.path.insert(0, str(_BACKEND / "src"))
 
 from codegenx.ai_service.memory.memory_store import list_memories  # noqa: E402
 from codegenx.ai_service.memory.retriever import search_warm  # noqa: E402
-from codegenx.ai_service.memory.store_init import ensure_memory_schema, get_memory_pool  # noqa: E402
+from codegenx.ai_service.memory.store_init import ensure_memory_schema  # noqa: E402
 from codegenx.ai_service.memory.writer import write_memories  # noqa: E402
 from codegenx.ai_service.utils.config import config  # noqa: E402
+from db.postgres import memory_client  # noqa: E402
 
 EVAL_USER = "eval_user"
 EVAL_APP = "eval_app"
@@ -158,13 +159,14 @@ async def run_consistency_samples() -> dict:
 def _supports_slot_filter() -> bool:
     """list_memories 是否支持按 slot_key 过滤（签名探测，避免硬编码）。"""
     import inspect
+
     from codegenx.ai_service.memory import memory_store
     return "slot_key" in inspect.signature(memory_store.list_memories).parameters
 
 
 async def main() -> int:
     assert config.memory.enabled, "memory 未启用（config.json#memory.enabled），无法评测"
-    await get_memory_pool()
+    await memory_client.get_pool()
     await ensure_memory_schema()
 
     hit = await run_hit_samples()

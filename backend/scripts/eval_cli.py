@@ -40,9 +40,14 @@ from codegenx.ai_service.eval.score.service import (  # noqa: E402
     write_scores,
 )
 from codegenx.ai_service.utils.config import config  # noqa: E402
-from db.postgres.postgres_client import postgres_dsn  # noqa: E402
+from db.postgres.business_client import (  # noqa: E402
+    PUBLIC_SCHEMAS,
+    get_biz_dbname,
+    get_schema_from_db,
+)
+from db.postgres.postgres_client import system_dsn  # noqa: E402
 from shared.config.config import get_settings  # noqa: E402
-from shared.constants import EVAL_TENANT_USER_ID, PUBLIC_SCHEMAS  # noqa: E402
+from shared.constants import EVAL_TENANT_USER_ID  # noqa: E402
 
 EVAL_PREFIX = "eval"      # 重放 trace_id 前缀：eval-{case_id}-{随机}，score 据此关联
 TRACE_WAIT_S = 15         # 重放后等 trace 落库超时（trace 异步 flush）
@@ -68,9 +73,10 @@ def build_payload(case: dict, app_id: str) -> dict:
     if db_name:
         payload["dbName"] = db_name
         # currentDb 需是白名单中完整的 datasource.schema 值
-        current_db = (db_name if db_name in PUBLIC_SCHEMAS
-                      else next((s for s in PUBLIC_SCHEMAS
-                                 if s.split(".", 1)[0] == db_name), None))
+        current_db = db_name if db_name in PUBLIC_SCHEMAS else None
+        if not current_db:
+            ds, sch = get_biz_dbname(db_name), get_schema_from_db(db_name)
+            current_db = f"{ds}.{sch}" if ds and sch else None
         if current_db:
             payload["currentDb"] = current_db
     return payload
@@ -108,7 +114,7 @@ def _jb(obj) -> str | None:
 # ============================================================ 元库访问
 
 async def meta_conn() -> asyncpg.Connection:
-    return await asyncpg.connect(dsn=postgres_dsn())
+    return await asyncpg.connect(dsn=system_dsn())
 
 
 def _since(s: str) -> datetime:

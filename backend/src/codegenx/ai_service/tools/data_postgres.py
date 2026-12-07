@@ -24,7 +24,11 @@ import re
 from typing import Any
 
 from codegenx.ai_service.tools.base import BaseTool, ToolResult, ToolSession
-from codegenx.ai_service.utils.dbutils import check_sql_safety, format_rows
+from codegenx.ai_service.utils.dbutils import (
+    check_sql_safety,
+    format_rows,
+    get_table_rows_estimate,
+)
 from shared import log
 
 # 标识符安全校验：只允许 PG 合法标识符字符（双引号内可多字符，这里严格一些防注入）
@@ -94,9 +98,9 @@ class ExecutePostgresqlTool(BaseTool):
         # ── 统一只读守卫（复用 dbutils 安全检查） ──
         check_sql_safety(sql)
 
-        from codegenx.ai_service.agent.db import postgres_manager
+        from db.postgres import business_client
 
-        rows = await postgres_manager.query(db_name, sql, schema=schema)
+        rows = await business_client.query(db_name, sql, schema=schema)
         row_count = len(rows)
 
         output = f"查询结果（共 {row_count} 行）:\n" + format_rows(rows)
@@ -225,9 +229,9 @@ class ListTablesTool(BaseTool):
             return ToolResult(success=False, message="未选择数据集，请先选择要分析的数据集")
         schema = str(params.get("db_schema") or sess.db_schema).strip()
 
-        from codegenx.ai_service.agent.db import postgres_manager
+        from db.postgres import business_client
 
-        # 用 postgres_manager.query 走连接池 + search_path 模式
+        # 用 business_client.query 走连接池 + search_path 模式
         # 因为 list_tables SQL 不含占位参数，直接字符串拼 schema_filter 也行
         if schema:
             sql = (
@@ -241,7 +245,7 @@ class ListTablesTool(BaseTool):
             )
         else:
             sql = _LIST_TABLES_SQL_NO_SCHEMA
-        rows = await postgres_manager.query(db_name, sql, schema=schema)
+        rows = await business_client.query(db_name, sql, schema=schema)
 
         if not rows:
             return ToolResult(
@@ -325,17 +329,17 @@ class DescribeTableTool(BaseTool):
             return ToolResult(success=False, message="请提供有效的表名")
         schema = schema_from_ref or str(params.get("db_schema") or sess.db_schema).strip()
 
-        from codegenx.ai_service.agent.db import postgres_manager
+        from db.postgres import business_client
 
         # 并行查：列信息、索引、表注释、行数估算
         cols_sql = _build_columns_sql(table, schema)
         index_sql = _build_index_sql(table, schema)
         comment_sql = _build_table_comment_sql(table, schema)
 
-        cols_task = postgres_manager.query(db_name, cols_sql, schema=schema)
-        index_task = postgres_manager.query(db_name, index_sql, schema=schema)
-        comment_task = postgres_manager.query(db_name, comment_sql, schema=schema)
-        est_rows_task = postgres_manager.get_table_rows_estimate(db_name, table, schema=schema)
+        cols_task = business_client.query(db_name, cols_sql, schema=schema)
+        index_task = business_client.query(db_name, index_sql, schema=schema)
+        comment_task = business_client.query(db_name, comment_sql, schema=schema)
+        est_rows_task = get_table_rows_estimate(db_name, table, schema=schema)
 
         columns, indexes, comment_rows, est_rows = await asyncio.gather(
             cols_task,
@@ -514,12 +518,12 @@ class SampleRowsTool(BaseTool):
         if limit > 100:
             limit = 100
 
-        from codegenx.ai_service.agent.db import postgres_manager
+        from db.postgres import business_client
 
         # 先拿列清单（需列名用于 SELECT）
         col_sql = _build_columns_sql(table, schema)
         try:
-            cols_info = await postgres_manager.query(db_name, col_sql, schema=schema)
+            cols_info = await business_client.query(db_name, col_sql, schema=schema)
         except Exception as exc:
             return ToolResult(success=False, message=f"表不存在或无权限: {exc}")
 
@@ -532,7 +536,7 @@ class SampleRowsTool(BaseTool):
 
         # 优先 TABLESAMPLE SYSTEM(n)：物理块采样，百万级大表也很快
         # SYSTEM 采样返回行数 ≈ total_rows * n%，最后用 LIMIT 收束
-        est_rows = await postgres_manager.get_table_rows_estimate(db_name, table, schema=schema)
+        est_rows = await get_table_rows_estimate(db_name, table, schema=schema)
         # 大表（>1 万行）用 5% SYSTEM 采样；小表全量取前 limit 行，不用采样
         sample_pct = 5 if est_rows > 10_000 else 100
 
@@ -542,10 +546,10 @@ class SampleRowsTool(BaseTool):
             sql = f"SELECT {cols_quoted} FROM {table_ref} LIMIT {limit}"
 
         try:
-            rows = await postgres_manager.query(db_name, sql, schema=schema)
+            rows = await business_client.query(db_name, sql, schema=schema)
         except Exception as exc:
             log.warning("TABLESAMPLE 采样失败，降级为全量 LIMIT: {}", exc)
-            rows = await postgres_manager.query(
+            rows = await business_client.query(
                 db_name,
                 f"SELECT {cols_quoted} FROM {table_ref} LIMIT {limit}",
                 schema=schema,
@@ -656,10 +660,10 @@ class DescribeTableStatsTool(BaseTool):
         requested_columns = params.get("columns")
         requested_sample_pct = int(params.get("sample_pct", 100))
 
-        from codegenx.ai_service.agent.db import postgres_manager
+        from db.postgres import business_client
 
         # 1. 估算行数 → 自动决定采样率
-        est_rows = await postgres_manager.get_table_rows_estimate(db_name, table, schema=schema)
+        est_rows = await get_table_rows_estimate(db_name, table, schema=schema)
         auto_pct, _is_sampled = _resolve_sample_pct(est_rows, requested_sample_pct)
         # 取两者更保守的（auto_pct 基于阈值，requested 基于用户指定）
         sample_pct = min(auto_pct, requested_sample_pct)
@@ -668,7 +672,7 @@ class DescribeTableStatsTool(BaseTool):
         # 2. 获取所有列信息（类型）
         cols_sql = _build_columns_sql(table, schema)
         try:
-            cols_info = await postgres_manager.query(db_name, cols_sql, schema=schema)
+            cols_info = await business_client.query(db_name, cols_sql, schema=schema)
         except Exception as exc:
             return ToolResult(success=False, message=f"表不存在或无权限: {exc}")
 
@@ -729,7 +733,7 @@ class DescribeTableStatsTool(BaseTool):
 
         try:
             sample_rows = await asyncio.wait_for(
-                postgres_manager.query(db_name, sample_sql, schema=schema),
+                business_client.query(db_name, sample_sql, schema=schema),
                 timeout=COL_STATS_TIMEOUT * 4,  # TABLESAMPLE 取数超时放大
             )
         except TimeoutError:

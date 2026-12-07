@@ -9,13 +9,13 @@
 
 from __future__ import annotations
 
-from db.postgres.postgres_client import get_memory_pool, memory_fetchval
+from db.postgres import memory_client
 from shared import log
 
 
 async def ensure_memory_schema() -> None:
     """连接预热 + 扩展/schema 自检 + 分区补齐（失败只告警，不阻断启动）。"""
-    pool = await get_memory_pool()
+    pool = await memory_client.get_pool()
     async with pool.acquire() as conn:
         for ddl in (
             "CREATE EXTENSION IF NOT EXISTS vector",
@@ -29,7 +29,7 @@ async def ensure_memory_schema() -> None:
 
     # 补齐未来 3 个月分区（函数由建表脚本创建，缺失说明尚未初始化）
     try:
-        created = await memory_fetchval("SELECT agent.ensure_chat_message_partitions(3)")
+        created = await memory_client.fetchval("SELECT agent.ensure_chat_message_partitions(3)")
         if created:
             log.info("chat_message 新增分区数: {}", created)
     except Exception as exc:  # noqa: BLE001

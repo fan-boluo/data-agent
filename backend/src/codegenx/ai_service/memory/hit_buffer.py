@@ -53,9 +53,9 @@ async def _fallback_direct(app_id: str, user_id: str, memory_ids: list[str]) -> 
     """Redis 不可用兜底：按 memory_id 查 id 后走原 DB 直写。"""
     try:
         from codegenx.ai_service.memory.memory_store import batch_touch_hit
-        from db.postgres.postgres_client import memory_fetch
+        from db.postgres import memory_client
 
-        rows = await memory_fetch(
+        rows = await memory_client.fetch(
             "SELECT id FROM agent.agent_memory WHERE app_id = $1 AND user_id = $2 AND memory_id = ANY($3::text[])",
             str(app_id),
             str(user_id),

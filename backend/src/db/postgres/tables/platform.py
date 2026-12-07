@@ -1,8 +1,9 @@
-"""platform schema 表结构声明（平台账号与项目权限）。
+"""platform schema 表结构声明（平台账号、项目权限与项目数据库账号）。
 
-4 张表：
+5 张表：
   - platform.user / platform.app / platform.app_member：原 MySQL 三表迁入，列名转 snake_case；
-  - platform.app_dataset：项目→业务库授权（PUBLIC_DATASETS 的 db + schema）。
+  - platform.app_dataset：项目→业务库授权（PUBLIC_DATASETS 的 db + schema）；
+  - platform.app_database_account：项目 schema 对应的数据库账号登记。
 
 表结构真源：init/pg_platform_schema.sql
 约定：本文件是 platform schema 唯一声明处，alembic 与各业务域 ORM 共用这一份 metadata。
@@ -151,4 +152,41 @@ class AppDataset(PlatformBase):
     )
 
 
-__all__ = ["App", "AppDataset", "AppMember", "PlatformBase", "User", "metadata"]
+# ------------------------------------------------------------
+# platform.app_database_account：项目 schema 的数据库账号登记
+# ------------------------------------------------------------
+class AppDatabaseAccount(PlatformBase):
+    """项目数据库账号：一个项目一个 schema、一个 user_<app_id> 账号。"""
+
+    __tablename__ = "app_database_account"
+    __table_args__ = (
+        sa.Index("uk_app_database_account_name", "account_name", unique=True),
+        {
+            "comment": "项目数据库账号登记（口令密文，账号由运维创建）",
+        },
+    )
+
+    app_id: Mapped[str] = mapped_column(sa.String(32), primary_key=True, comment="项目 ID（app_xxxx）")
+    database_name: Mapped[str] = mapped_column(
+        sa.String(64), nullable=False, server_default=sa.text("'analysis'"), comment="项目库 PG database 名"
+    )
+    schema_name: Mapped[str] = mapped_column(sa.String(128), nullable=False, comment="项目 schema 名")
+    account_name: Mapped[str] = mapped_column(sa.String(63), nullable=False, comment="数据库账号（user_<app_id>）")
+    password_cipher: Mapped[str] = mapped_column(sa.Text(), nullable=False, comment="口令密文（enc:...）")
+    create_time: Mapped[datetime] = mapped_column(
+        tstz_column(), nullable=False, default=utcnow, server_default=now_default(), comment="创建时间"
+    )
+    update_time: Mapped[datetime] = mapped_column(
+        tstz_column(), nullable=False, default=utcnow, onupdate=utcnow, server_default=now_default(), comment="更新时间"
+    )
+
+
+__all__ = [
+    "App",
+    "AppDatabaseAccount",
+    "AppDataset",
+    "AppMember",
+    "PlatformBase",
+    "User",
+    "metadata",
+]

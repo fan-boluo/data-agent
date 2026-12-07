@@ -42,7 +42,7 @@ if str(_SRC_DIR) not in sys.path:
 import aiomysql  # noqa: E402  —— 迁移专用，运行时代码已不依赖
 import asyncpg  # noqa: E402
 
-from codegenx.app_service.constants import PUBLIC_DATASETS  # noqa: E402
+from db.postgres.business_client import PUBLIC_DATASETS  # noqa: E402
 from shared.config.config import get_settings  # noqa: E402
 
 MYSQL_TABLES = ("user", "app", "app_member")

@@ -26,12 +26,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from codegenx.ai_service.component import BaseComponent, ComponentType
-from db.postgres.postgres_client import (
-    memory_execute,
-    memory_fetch,
-    memory_fetchval,
-    memory_transaction,
-)
+from db.postgres import memory_client
 from shared import log
 from shared.constants import EVAL_TENANT_USER_ID
 
@@ -47,7 +42,7 @@ async def ensure_partitions(months_ahead: int = 3) -> int:
 
     供应用启动钩子调用；内部实现为幂等的 PL/pgSQL 函数。
     """
-    created = await memory_fetchval("SELECT agent.ensure_chat_message_partitions($1)", int(months_ahead))
+    created = await memory_client.fetchval("SELECT agent.ensure_chat_message_partitions($1)", int(months_ahead))
     return int(created or 0)
 
 
@@ -109,7 +104,7 @@ class ChatMessageStore(BaseComponent):
         # P1-13 超长外置：先算 seq 再写 blob（路径含 seq）；写失败回退直存。
         # 加锁 + 取 MAX(seq) + INSERT 必须在同一连接同一事务内完成：
         # FOR UPDATE 不能配聚合函数，用会话级 advisory 事务锁串行化同会话追加。
-        async with memory_transaction() as conn:
+        async with memory_client.transaction() as conn:
             await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", session_id)
             max_seq = await conn.fetchval(
                 "SELECT COALESCE(MAX(seq), 0) FROM agent.chat_message WHERE session_id = $1",
@@ -163,7 +158,7 @@ class ChatMessageStore(BaseComponent):
         if limit is not None:
             sql += " LIMIT $3"
             args.append(int(limit))
-        rows = await memory_fetch(sql, *args)
+        rows = await memory_client.fetch(sql, *args)
         result: list[tuple[int, dict]] = []
         for seq, message_uid, content in rows:
             message = _parse_content(content)
@@ -177,7 +172,7 @@ class ChatMessageStore(BaseComponent):
         """按 message_uid 批量取原始消息（P2-7 ② 记忆溯源反查；uk_message_uid 点查）。"""
         if not message_uids:
             return []
-        rows = await memory_fetch(
+        rows = await memory_client.fetch(
             "SELECT message_uid, session_id, seq, role, content, created_at "
             "FROM agent.chat_message WHERE message_uid = ANY($1::text[]) "
             "ORDER BY session_id, seq ASC LIMIT $2",
@@ -206,7 +201,7 @@ class ChatMessageStore(BaseComponent):
 
         每条消息补 create_time / seq / user_id（与原 jsonl 时代响应字段对齐）。
         """
-        rows = await memory_fetch(
+        rows = await memory_client.fetch(
             "SELECT seq, user_id, content, created_at FROM agent.chat_message "
             "WHERE session_id = $1 AND user_id = $2 "
             "ORDER BY seq DESC LIMIT $3",
@@ -263,7 +258,7 @@ class ChatMessageStore(BaseComponent):
             f"{where_time}"
             " ORDER BY last_time DESC LIMIT $3"
         )
-        rows = await memory_fetch(sql, *args)
+        rows = await memory_client.fetch(sql, *args)
         return [
             {
                 "session_id": str(sid or ""),
@@ -281,7 +276,7 @@ class ChatMessageStore(BaseComponent):
         记忆保护：agent.memory_watermark.last_seq 是会话内单调递增的提炼消费位点，
         只有 seq <= last_seq 的行才允许删除；无水位记录（未启用记忆）的会话按纯时间删除。
         """
-        result = await memory_execute(
+        result = await memory_client.execute(
             "DELETE FROM agent.chat_message m"
             " WHERE m.created_at < $1"
             "   AND NOT EXISTS ("

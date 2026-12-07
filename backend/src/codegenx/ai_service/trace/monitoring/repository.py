@@ -7,7 +7,7 @@ from typing import Any
 import asyncpg
 
 from codegenx.ai_service.trace.schema import MonitorSessionQueryRequest
-from db.postgres.postgres_client import get_postgres_pool
+from db.postgres.postgres_client import get_pool
 from shared import log
 from shared.utils.pagination import page_offset
 
@@ -18,12 +18,12 @@ class MonitorRepository:
     """telemetry 只读查询，每次用例获取并释放连接。"""
 
     async def _acquire(self) -> asyncpg.Connection:
-        pool = await get_postgres_pool()
+        pool = await get_pool()
         return await pool.acquire()
 
     async def _release(self, conn: asyncpg.Connection) -> None:
         try:
-            await (await get_postgres_pool()).release(conn)
+            await (await get_pool()).release(conn)
         except Exception as exc:
             log.warning("释放 PG 连接异常: {}", exc)
 
@@ -90,7 +90,8 @@ class MonitorRepository:
                 """,
                 session_id,
             )
-            stats = await self._span_stats_by_session(conn, [session_id])
+            # turn 级统计按 trace_id 聚合：一个会话多轮，会话级聚合会串轮
+            stats = await self._span_stats_by_trace(conn, session_id)
             messages = await conn.fetch(
                 """
                 SELECT content->>'content' AS text, created_at
@@ -219,6 +220,26 @@ class MonitorRepository:
             GROUP BY session_id
             """,
             session_ids,
+            list(_TOOL_OPS),
+        )
+
+    @staticmethod
+    async def _span_stats_by_trace(
+        conn: asyncpg.Connection,
+        session_id: str,
+    ) -> list[asyncpg.Record]:
+        """按 trace_id 聚合单轮的工具调用/错误/LLM 时延（Turn 链路表用）。"""
+        return await conn.fetch(
+            """
+            SELECT trace_id,
+                   COUNT(*) FILTER (WHERE op_type = ANY($2::text[])) AS tool_calls,
+                   COUNT(*) FILTER (WHERE op_type = ANY($2::text[]) AND status = 'error') AS tool_errors,
+                   COALESCE(AVG(duration_ms) FILTER (WHERE op_type = 'llm'), 0) AS llm_latency
+            FROM telemetry.trace_spans
+            WHERE session_id = $1
+            GROUP BY trace_id
+            """,
+            session_id,
             list(_TOOL_OPS),
         )
 

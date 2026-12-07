@@ -23,9 +23,9 @@ from codegenx.ai_service.schema.ai_schema import (
 from codegenx.ai_service.system_app import get_app
 from codegenx.ai_service.utils.config import config
 from codegenx.app_service import require_participant_by_id, resolve_allowed_schemas
-from codegenx.app_service.constants import PUBLIC_DATASETS, PUBLIC_SCHEMAS
 from codegenx.gateway.middleware.auth import require_login
 from codegenx.gateway.middleware.jwt_auth import JWTUser
+from db.postgres.business_client import PUBLIC_DATASETS, PUBLIC_SCHEMAS
 from db.postgres.orm_session import get_db_session
 from shared import log
 from shared.exceptions.business_exception import BusinessException

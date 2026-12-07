@@ -17,9 +17,9 @@ from codegenx.ai_service.utils.config import config
 from shared import log
 
 # 工具通常把底层异常转成 ToolResult.message，这里按文本特征兜底识别基础设施故障。
-# 之所以不做成异常类型判断：pymysql/httpx 等异常在各工具内部已被捕获并降级为字符串。
+# 之所以不做成异常类型判断：asyncpg/httpx 等异常在各工具内部已被捕获并降级为字符串。
 _INFRA_HINTS = (
-    # 英文异常信息（pymysql / asyncpg / httpx 等）
+    # 英文异常信息（asyncpg / httpx 等）
     "timeout",
     "timed out",
     "connection",

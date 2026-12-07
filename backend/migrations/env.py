@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 BACKEND_SRC = Path(__file__).resolve().parents[1] / "src"
 sys.path.insert(0, str(BACKEND_SRC))
 
-from db.postgres.postgres_client import postgres_dsn  # noqa: E402
+from db.postgres.postgres_client import system_dsn  # noqa: E402
 from db.postgres.tables import agent_params  # noqa: E402
 from db.postgres.tables import platform as platform_models  # noqa: E402
 from db.postgres.tables import telemetry as eval_models  # noqa: E402
@@ -68,7 +68,7 @@ def _version_table_kwargs() -> dict:
 def run_migrations_offline() -> None:
     """offline 模式：只生成 SQL 不连库（--sql 用法）。"""
     context.configure(
-        url=postgres_dsn().replace("postgresql://", "postgresql+asyncpg://", 1),
+        url=system_dsn().replace("postgresql://", "postgresql+asyncpg://", 1),
         target_metadata=target_metadata,
         literal_binds=True,
         include_object=include_object,
@@ -95,7 +95,7 @@ def _do_run_migrations(connection: Connection) -> None:
 
 async def run_migrations_online() -> None:
     """online 模式：asyncpg 异步连接执行迁移。"""
-    url = postgres_dsn().replace("postgresql://", "postgresql+asyncpg://", 1)
+    url = system_dsn().replace("postgresql://", "postgresql+asyncpg://", 1)
     engine = async_engine_from_config(
         {"sqlalchemy.url": url}, prefix="sqlalchemy.", poolclass=pool.NullPool
     )

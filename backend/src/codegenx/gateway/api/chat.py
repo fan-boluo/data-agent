@@ -19,10 +19,10 @@ from codegenx.ai_service.agent.hitl import get_approval_gate
 from codegenx.ai_service.api.router import generate_code_stream, stop_code_stream
 from codegenx.ai_service.schema.ai_schema import AiServiceStopRequest, UserAIRequest
 from codegenx.app_service import require_participant_by_id, resolve_allowed_schemas
-from codegenx.app_service.constants import PUBLIC_SCHEMAS
 from codegenx.gateway.middleware.auth import require_login
 from codegenx.gateway.middleware.jwt_auth import JWTUser
 from codegenx.gateway.services.rate_limit_service import RateLimitService
+from db.postgres.business_client import PUBLIC_SCHEMAS
 from db.postgres.orm_session import get_db_session
 from db.redis.redis_client import get_redis_client
 from shared.exceptions.business_exception import BusinessException

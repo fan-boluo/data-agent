@@ -2,16 +2,14 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 from typing import Any
 
-import asyncpg
 from sqlalchemy import delete, select
 
 from codegenx.ai_service.eval.score.dto import EvalScoreInputDTO
 from codegenx.ai_service.utils.config import config
-from db.postgres.business_client import business_transaction
+from db.postgres import business_client
 from db.postgres.orm_session import session_scope
 from db.postgres.tables import telemetry as m
 
@@ -24,9 +22,8 @@ def _timeout() -> float:
 async def fetch_all(db_name: str, sql: str) -> tuple[list[dict[str, Any]] | None, str | None]:
     """执行只读 SQL 取全量行；返回 (rows, error)。"""
     try:
-        async with business_transaction(db_name) as conn:
-            records = await asyncio.wait_for(conn.fetch(sql), _timeout())
-        return [dict(r) for r in records], None
+        rows = await business_client.fetch_all(db_name, sql, timeout_seconds=_timeout())
+        return rows, None
     except Exception as exc:  # noqa: BLE001 - 统一转错误文本给调用方判定
         return None, str(exc)[:300]
 
@@ -34,15 +31,15 @@ async def fetch_all(db_name: str, sql: str) -> tuple[list[dict[str, Any]] | None
 async def fetch_scalar(db_name: str, sql: str) -> tuple[Any, str | None]:
     """执行只读 SQL 取单值（如 count(*)）；返回 (value, error)。"""
     try:
-        async with business_transaction(db_name) as conn:
-            return await asyncio.wait_for(conn.fetchval(sql), _timeout()), None
+        value = await business_client.fetchval(db_name, sql, timeout_seconds=_timeout())
+        return value, None
     except Exception as exc:  # noqa: BLE001
         return None, str(exc)[:300]
 
 
-def _cap_rows(rows: list[asyncpg.Record], max_rows: int) -> list[dict[str, Any]]:
+def _cap_rows(rows: list[dict[str, Any]], max_rows: int) -> list[dict[str, Any]]:
     """行数硬上限截断（截断不作为判错依据）。"""
-    return [dict(r) for r in rows[:max_rows]]
+    return rows[:max_rows]
 
 
 async def execute_rows(
@@ -52,14 +49,15 @@ async def execute_rows(
 ) -> tuple[list[dict[str, Any]] | None, Exception | None]:
     """执行模型提交的 SQL；返回 (行, 异常)，由调用方按异常类型归类 error_type。"""
     try:
-        async with business_transaction(db_name) as conn:
-            rows = await asyncio.wait_for(conn.fetch(sql), _timeout())
-        return _cap_rows(rows, max_rows), None
+        rows = await business_client.fetch_all(
+            db_name, sql, timeout_seconds=_timeout(), max_rows=max_rows
+        )
+        return rows, None
     except Exception as exc:  # noqa: BLE001
         return None, exc
 
 
-def _parse_explain_cost(rows: list[asyncpg.Record] | list[dict[str, Any]]) -> float | None:
+def _parse_explain_cost(rows: list[dict[str, Any]]) -> float | None:
     """EXPLAIN (FORMAT JSON) 结果 → Plan."Total Cost"；结构异常返回 None。"""
     try:
         payload = rows[0]["QUERY PLAN"]
@@ -73,8 +71,11 @@ def _parse_explain_cost(rows: list[asyncpg.Record] | list[dict[str, Any]]) -> fl
 async def explain_cost(db_name: str, sql: str) -> float | None:
     """对单条 SQL 跑 EXPLAIN（不实际执行）；失败记缺失。"""
     try:
-        async with business_transaction(db_name) as conn:
-            rows = await asyncio.wait_for(conn.fetch(f"EXPLAIN (FORMAT JSON) {sql}"), _timeout())
+        rows = await business_client.fetch_all(
+            db_name,
+            f"EXPLAIN (FORMAT JSON) {sql}",
+            timeout_seconds=_timeout(),
+        )
         return _parse_explain_cost(rows)
     except Exception:  # noqa: BLE001
         return None

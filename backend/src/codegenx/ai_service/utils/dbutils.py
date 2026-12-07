@@ -1,4 +1,7 @@
+from __future__ import annotations
+
 import re
+from typing import Any
 
 # 禁止的 SQL 关键字（写操作/DDL/DCL）
 _FORBIDDEN_SQL = re.compile(
@@ -23,6 +26,36 @@ def check_sql_safety(sql: str) -> None:
     # 检查是否包含禁止关键字
     if _FORBIDDEN_SQL.search(stripped):
         raise ValueError("SQL 包含禁止的写操作/DDL 关键字")
+
+
+# ── SQL 构造 ────────────────────────────────────────────
+
+
+def build_table_rows_estimate_sql(table_name: str, schema: str = "") -> tuple[str, list[Any]]:
+    """构造表行数估算 SQL 与参数；数据库客户端只执行，不负责拼装业务 SQL。"""
+    name = str(table_name or "").strip()
+    if not name:
+        raise ValueError("表名不能为空")
+    sql = (
+        "SELECT reltuples::bigint AS rows "
+        "FROM pg_class c "
+        "JOIN pg_namespace n ON n.oid = c.relnamespace "
+        "WHERE c.relname = $1"
+    )
+    args: list[Any] = [name]
+    if schema:
+        sql += " AND n.nspname = $2"
+        args.append(schema)
+    return sql + " LIMIT 1", args
+
+
+async def get_table_rows_estimate(db_name: str, table_name: str, schema: str = "") -> int:
+    """估算表行数（pg_class.reltuples，ANALYZE 后更准）。"""
+    from db.postgres import business_client
+
+    sql, args = build_table_rows_estimate_sql(table_name, schema)
+    rows = await business_client.fetchval(db_name, sql, *args)
+    return int(rows or 0)
 
 
 # ── 格式化辅助 ────────────────────────────────────────────

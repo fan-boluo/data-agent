@@ -32,15 +32,13 @@ class Settings(BaseSettings):
     app_port: int = 8456
     app_base_path: str = "/api"
 
-    # 应用 PostgreSQL：语义层元数据真源（semantic schema）+ pgvector
+    # PostgreSQL 实例统一连接参数；口令支持明文 / enc:<密文> / env:<环境变量名>
     public_db_dialect: str = "postgres"
     postgres_host: str = "127.0.0.1"
     postgres_port: int = 5432
-    # 只读账号
-    postgres_readonly_user: str = "boluo"
-    postgres_readonly_password: str = ""
-    # 元数据库使用
-    postgres_user: str = "postgres"
+
+    # 系统元数据库：da_admin 仅拥有所需 schema 的 CRUD 权限，禁止使用超级用户
+    postgres_user: str = "da_admin"
     postgres_password: str = ""
     postgres_db: str = "postgres"
     postgres_pool_min: int = 1
@@ -51,12 +49,14 @@ class Settings(BaseSettings):
     postgres_memory_pool_min: int = 2
     postgres_memory_pool_max: int = 10
 
-    # 用户项目数据库连接 postgres
-    userdb_type: str = "postgres"
-    userdb_host: str = "127.0.0.1"
-    userdb_port: int = 3306
-    userdb_user: str = "root"
-    userdb_password: str = ""
+    # 用户项目库：host/port 与系统库分开配置；每个项目一个 schema、一个 user_<prj_id> 账号
+    postgres_project_host: str = "127.0.0.1"
+    postgres_project_port: int = 5432
+    postgres_project_db: str = "analysis"
+    postgres_project_user_prefix: str = "user_"
+    postgres_project_password: str = ""
+    postgres_project_pool_min: int = 1
+    postgres_project_pool_max: int = 10
 
     # Docker 执行容器（非 dev 环境使用）
     # 容器内预装 mysql 客户端与 python 环境，供 SQL / Python 代码执行使用
@@ -90,11 +90,6 @@ class Settings(BaseSettings):
     # Fallback: if the key file is not found, try reading the key directly from these env vars.
     jwt_private_key: str = ""
     jwt_public_key: str = ""
-
-    @property
-    def redis_dsn(self) -> str:
-        auth = f":{self.redis_password}@" if self.redis_password else ""
-        return f"redis://{auth}{self.redis_host}:{self.redis_port}/{self.redis_db}"
 
 
 @lru_cache

@@ -19,7 +19,7 @@ from contextlib import asynccontextmanager, suppress
 
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 
-from db.postgres.postgres_client import postgres_dsn
+from db.postgres.dsn import build_dsn, to_async_dsn
 from shared.config.config import get_settings
 
 _engine: AsyncEngine | None = None
@@ -29,8 +29,10 @@ _lock = asyncio.Lock()
 
 
 def _async_dsn() -> str:
-    """asyncpg 驱动 DSN：postgresql:// → postgresql+asyncpg://。"""
-    return postgres_dsn().replace("postgresql://", "postgresql+asyncpg://", 1)
+    """系统元数据库 ORM DSN，由 ORM 客户端自行构造。"""
+    s = get_settings()
+    dsn = build_dsn(s.postgres_host, s.postgres_port, s.postgres_user, s.postgres_password, s.postgres_db)
+    return to_async_dsn(dsn)
 
 
 async def get_engine() -> AsyncEngine:

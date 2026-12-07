@@ -20,6 +20,7 @@ from codegenx.ai_service.semantic.contract.intent import QueryIntent
 from codegenx.ai_service.tools.base import BaseTool, ToolResult, ToolSession
 from codegenx.ai_service.utils.config import config
 from codegenx.ai_service.utils.dbutils import check_sql_safety, format_rows
+from db.postgres.business_client import get_biz_dbname
 from shared import log
 
 
@@ -106,7 +107,7 @@ class BuildQueryContractTool(BaseTool):
             return _error_result(error)
 
         sess = await ToolSession.load(params)
-        explicit = str(params.get("datasource") or "").strip().split(".")[0]
+        explicit = get_biz_dbname(str(params.get("datasource") or ""))
         datasource = explicit or sess.db_name
         if not datasource:
             error = QAError(ErrorCode.E_INTENT_INCOMPLETE, "未选择数据集，无法构建查询契约")
@@ -312,9 +313,9 @@ class ExecuteQueryTool(BaseTool):
 
         schema = str(contract.get("schema") or "").strip()
 
-        from codegenx.ai_service.agent.db import postgres_manager
+        from db.postgres import business_client
 
-        rows = await postgres_manager.query(db_name, sql, schema=schema, params=sql_params)
+        rows = await business_client.query(db_name, sql, schema=schema, params=sql_params)
         row_count = len(rows)
         fingerprint = _result_fingerprint(rows)
 

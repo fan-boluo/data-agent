@@ -1,8 +1,9 @@
--- 平台账号与项目权限：user / app / app_member / app_dataset
--- 真源：本文件；alembic 迁移为 backend/migrations/versions/0004_platform_schema.py
+-- 平台账号、项目权限与项目数据库账号：user / app / app_member / app_dataset / app_database_account
+-- 真源：本文件；alembic 迁移为 0004_platform_schema.py + 0005_app_database_account.py
+-- 存量项目账号回填：0006_backfill_app_database_account.py
 -- 迁移脚本：backend/scripts/migrate_platform_to_pg.py（MySQL init/schema.sql 三表迁入）
 -- 约定：user 是 SQL 关键字，ORM 自动加引号；手写 SQL 必须写 platform."user"。
--- 四张表同属 platform schema：建项目时同时写 app + app_member + app_dataset，同一事务域。
+-- 五张表同属 platform schema：建项目时同时写 app + app_member + app_dataset + app_database_account，同一事务域。
 
 CREATE SCHEMA IF NOT EXISTS platform;
 
@@ -67,3 +68,20 @@ CREATE TABLE IF NOT EXISTS platform.app_dataset (
   create_time TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uk_app_dataset ON platform.app_dataset (app_id, db_name, schema_name);
+
+-- ------------------------------------------------------------
+-- platform.app_database_account：项目 schema 对应的数据库账号登记
+-- 账号名规则：user_<app_id>；账号由运维在 PG 实例中创建并赋予对应 schema 的 CRUD 权限。
+-- password_cipher 使用 DB_SECRET_KEY 加密后保存，禁止落明文。
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS platform.app_database_account (
+  app_id          VARCHAR(32)  PRIMARY KEY,
+  database_name   VARCHAR(64)  NOT NULL DEFAULT 'analysis',
+  schema_name     VARCHAR(128) NOT NULL,
+  account_name    VARCHAR(63)  NOT NULL,
+  password_cipher TEXT         NOT NULL,
+  create_time     TIMESTAMPTZ  NOT NULL DEFAULT now(),
+  update_time     TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_app_database_account_name
+  ON platform.app_database_account (account_name);
