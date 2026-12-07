@@ -20,8 +20,8 @@ from codegenx.ai_service.api.eval_router import eval_router
 from codegenx.ai_service.api.internal_router import internal_router
 from codegenx.ai_service.api.memory_router import memory_admin_router
 from codegenx.ai_service.api.semantic_admin_router import semantic_admin_router
-from codegenx.api.app_router import router as app_router
-from codegenx.api.user_router import router as user_router
+from codegenx.app_service.app_router import router as app_router
+from codegenx.user_service.user_router import router as user_router
 from codegenx.gateway.api.blacklist import router as blacklist_router
 from codegenx.gateway.api.chat import router as chat_router
 from codegenx.gateway.api.health import router as health_router
