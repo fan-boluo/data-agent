@@ -33,8 +33,17 @@ def _quote_ident(name: str) -> str:
     return f'"{name}"'
 
 
-def business_dsn(business_db: str) -> str:
-    """业务库 DSN（凭据复用 .env 的 POSTGRES_*，只按库名切换）。"""
+def business_dsn(business_db: str, schema: str = "") -> str:
+    """业务库 DSN：按 db(+schema) 取该数据集专属只读账号。
+
+    app_service.constants.PUBLIC_DATASETS 中未登记的数据集回退到 .env 的 POSTGRES_READONLY_*（兼容存量）。
+    """
+    from codegenx.app_service.constants import build_dataset_dsn, get_dataset_config
+
+    dataset = get_dataset_config(business_db, schema)
+    if dataset is not None:
+        return build_dataset_dsn(dataset, business_db)
+    # 兜底：未登记数据集沿用旧的单只读账号行为
     s = get_settings()
     return (
         "postgresql://"
@@ -43,15 +52,16 @@ def business_dsn(business_db: str) -> str:
     )
 
 
-async def get_business_pool(business_db: str) -> asyncpg.Pool:
-    """业务库连接池（按 datasource 库名分池）。"""
+async def get_business_pool(business_db: str, schema: str = "") -> asyncpg.Pool:
+    """业务库连接池：按 db.schema 分池（同库不同 schema 用不同账号，池必须隔离）。"""
     s = get_settings()
+    pool_key = f"business:{business_db}.{schema}" if schema else f"business:{business_db}"
     return await _pool.get(
-        f"business:{business_db}",
-        business_dsn(business_db),
+        pool_key,
+        business_dsn(business_db, schema),
         min_size=s.postgres_pool_min,
         max_size=s.postgres_pool_max,
-        label=f"业务 PostgreSQL({s.postgres_host}:{s.postgres_port}/{business_db})",
+        label=f"业务 PostgreSQL({business_db}.{schema or '*'})",
     )
 
 
@@ -68,12 +78,12 @@ async def business_transaction(db_name: str) -> AsyncIterator[asyncpg.Connection
         async with business_transaction("business.car_biz") as conn:
             await conn.fetch(sql)
     """
-    from shared.constants import resolve_db_schema
+    from codegenx.app_service.constants import resolve_db_schema
 
     datasource, schema = resolve_db_schema(db_name)
     if not datasource:
         raise ValueError("业务库未指定（db_name 为空）")
-    pool = await get_business_pool(datasource)
+    pool = await get_business_pool(datasource, schema)
     async with pool.acquire() as conn, conn.transaction(readonly=True):
         if schema:
             await conn.execute(f"SET LOCAL search_path TO {_quote_ident(schema)}, public")

@@ -12,8 +12,7 @@ networks:
     driver: bridge
 
 volumes:
-  mysql_data:        # MySQL 数据（平台业务表：应用/用户/成员）
-  pg_data:           # PostgreSQL 主库数据（语义层 + 记忆 + 交互记录）
+  pg_data:           # PostgreSQL 主库数据（语义层 + 记忆 + 平台权限 + 交互记录）
   redis_data:        # Redis 持久化数据
   dataagent_data:     # 后端运行时数据（看板 JSON、会话快照、归档 zip）
   prometheus_data:   # Prometheus TSDB（监控 profile）
@@ -34,8 +33,7 @@ services:
       - ./backend/.env.example  # 默认值兜底（必须在前，否则会覆盖真实配置）
       - ./backend/.env          # 真实配置（需用户手动创建，参考 .env.example）
     environment:
-      # MySQL/PG/Redis 跑在宿主机（保留既有业务数据），容器经 host.docker.internal 访问
-      MYSQL_HOST: host.docker.internal
+      # PG/Redis 跑在宿主机（保留既有业务数据），容器经 host.docker.internal 访问
       POSTGRES_HOST: host.docker.internal
       REDIS_HOST: host.docker.internal
       USERDB_HOST: host.docker.internal  # 用户项目库使用宿主机 PG
@@ -83,46 +81,7 @@ services:
       retries: 3
 
   # ═══════════════════════════════════════════════════════════
-  # ③ MySQL（平台业务表：应用 / 用户 / 成员）
-  #    记忆与交互记录已迁至 PostgreSQL，MySQL 不再承载大表
-  # ═══════════════════════════════════════════════════════════
-  mysql:
-    image: mysql:8.0
-    container_name: dataagent-mysql
-    restart: unless-stopped
-    # 默认不启动：开发环境使用宿主机 MySQL（保留既有业务数据）
-    # 需要独立数据库时：docker compose --profile localdb up -d
-    profiles: ["localdb"]
-    environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-change_me}
-      MYSQL_DATABASE: ${MYSQL_DB:-dataagent}
-      MYSQL_USER: ${MYSQL_USER:-user}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-change_me}
-      TZ: Asia/Shanghai
-    ports:
-      # 宿主机 3306 常被本地 MySQL 占用，默认映射到 3307
-      - "${MYSQL_HOST_PORT:-3307}:3306"
-    command:
-      - --character-set-server=utf8mb4
-      - --collation-server=utf8mb4_unicode_ci
-      - --default-authentication-plugin=mysql_native_password
-    volumes:
-      - mysql_data:/var/lib/mysql
-      # 首次初始化（数据卷为空时）按文件名顺序自动执行：
-      #   01 建库建表 → 02 初始化用户（admin / boluo123）
-      - ./init/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
-      - ./init/seed.sql:/docker-entrypoint-initdb.d/03_seed.sql:ro
-    healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 30s
-    networks:
-      - dataagent-net
-
-  # ═══════════════════════════════════════════════════════════
-  # ④ PostgreSQL（语义层 + 记忆 + 交互记录，pgvector 承载向量）
+  # ③ PostgreSQL（语义层 + 记忆 + 平台权限 + 交互记录，pgvector 承载向量）
   # ═══════════════════════════════════════════════════════════
   postgres:
     image: pgvector/pgvector:pg16
@@ -153,7 +112,7 @@ services:
       - dataagent-net
 
   # ═══════════════════════════════════════════════════════════
-  # ⑤ Redis（缓存 + 限流）
+  # ④ Redis（缓存 + 限流）
   # ═══════════════════════════════════════════════════════════
   redis:
     image: redis:7-alpine
@@ -176,7 +135,7 @@ services:
       - dataagent-net
 
   # ═══════════════════════════════════════════════════════════
-  # ⑥ 监控栈（可选，不影响正常启停）
+  # ⑤ 监控栈（可选，不影响正常启停）
   #    启动：docker compose --profile monitoring up -d
   #    链路：backend /metrics → Prometheus → Grafana 看板
   #                                └─ 规则 → Alertmanager → alert-sink

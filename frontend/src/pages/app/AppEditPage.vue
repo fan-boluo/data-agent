@@ -34,6 +34,19 @@
             <a-input :value="appInfo?.dbName" placeholder="数据库名称" disabled />
           </a-form-item>
 
+          <a-form-item label="可访问业务库" name="datasets">
+            <a-select
+              v-model:value="selectedDatasets"
+              mode="multiple"
+              :options="candidateOptions"
+              placeholder="选择项目可访问的业务库（可多选）"
+              :loading="loadingCandidates"
+              allow-clear
+              style="width: 100%"
+            />
+            <div class="form-tip">仅这些业务库可在此项目的对话中问数；未选择则无可用数据集。</div>
+          </a-form-item>
+
           <a-form-item>
             <a-space>
               <a-button type="primary" html-type="submit" :loading="submitting">保存修改</a-button>
@@ -53,6 +66,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { useLoginUserStore } from '@/stores/loginUser'
 import { getAppVoById, updateApp, updateAppByAdmin } from '@/api/appController'
+import { listDatasetCandidates } from '@/api/aiController'
 import { formatTime } from '@/utils/time'
 import type { FormInstance } from 'ant-design-vue'
 
@@ -69,7 +83,29 @@ const formData = reactive({
   appName: '',
 })
 
+// 可访问业务库：候选项来自 /api/ai/datasets/candidates，值为 db.schema
+const candidateOptions = ref<{ value: string; label: string }[]>([])
+const selectedDatasets = ref<string[]>([])
+const loadingCandidates = ref(false)
+
 const isAdmin = computed(() => loginUserStore.loginUser.userRole === 'admin')
+
+const loadCandidates = async () => {
+  loadingCandidates.value = true
+  try {
+    const res = await listDatasetCandidates()
+    if (res.data?.code === 0 && Array.isArray(res.data.data)) {
+      candidateOptions.value = res.data.data.map((d: { value: string; label: string }) => ({
+        value: d.value,
+        label: d.label,
+      }))
+    }
+  } catch (error) {
+    console.error('加载数据集候选项失败：', error)
+  } finally {
+    loadingCandidates.value = false
+  }
+}
 
 const rules = {
   appName: [
@@ -96,6 +132,9 @@ const fetchAppInfo = async () => {
         return
       }
       formData.appName = appInfo.value.appName || ''
+      selectedDatasets.value = (appInfo.value.datasets || []).map(
+        (d: API.AppDatasetVO) => `${d.dbName}.${d.schemaName}`
+      )
     } else {
       message.error('获取项目信息失败')
       router.push('/')
@@ -109,21 +148,27 @@ const fetchAppInfo = async () => {
   }
 }
 
+// db.schema → {dbName, schemaName}
+const toDatasetRefs = (values: string[]): API.DatasetRef[] =>
+  values.map((v) => {
+    const [db = '', ...rest] = v.split('.')
+    return { dbName: db, schemaName: rest.join('.') }
+  }).filter((d) => d.dbName && d.schemaName)
+
 const handleSubmit = async () => {
   if (!appInfo.value?.id) return
   submitting.value = true
   try {
+    const payload = {
+      id: appInfo.value.id,
+      appName: formData.appName,
+      datasets: toDatasetRefs(selectedDatasets.value),
+    }
     let res
     if (isAdmin.value) {
-      res = await updateAppByAdmin({
-        id: appInfo.value.id,
-        appName: formData.appName,
-      })
+      res = await updateAppByAdmin(payload)
     } else {
-      res = await updateApp({
-        id: appInfo.value.id,
-        appName: formData.appName,
-      })
+      res = await updateApp(payload)
     }
     if (res.data.code === 0) {
       message.success('修改成功')
@@ -142,6 +187,9 @@ const handleSubmit = async () => {
 const resetForm = () => {
   if (appInfo.value) {
     formData.appName = appInfo.value.appName || ''
+    selectedDatasets.value = (appInfo.value.datasets || []).map(
+      (d: API.AppDatasetVO) => `${d.dbName}.${d.schemaName}`
+    )
   }
   formRef.value?.clearValidate()
 }
@@ -153,6 +201,7 @@ const goToChat = () => {
 }
 
 onMounted(() => {
+  loadCandidates()
   fetchAppInfo()
 })
 </script>

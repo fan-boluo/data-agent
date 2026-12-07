@@ -18,13 +18,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from codegenx.ai_service.agent.hitl import get_approval_gate
 from codegenx.ai_service.api.router import generate_code_stream, stop_code_stream
 from codegenx.ai_service.schema.ai_schema import AiServiceStopRequest, UserAIRequest
-from codegenx.app_service.services.access import require_participant_by_id
+from codegenx.app_service import require_participant_by_id, resolve_allowed_schemas
+from codegenx.app_service.constants import PUBLIC_SCHEMAS
 from codegenx.gateway.middleware.auth import require_login
 from codegenx.gateway.middleware.jwt_auth import JWTUser
 from codegenx.gateway.services.rate_limit_service import RateLimitService
-from db.mysql.session import get_db_session
+from db.postgres.orm_session import get_db_session
 from db.redis.redis_client import get_redis_client
-from shared.constants import PUBLIC_SCHEMAS
 from shared.exceptions.business_exception import BusinessException
 from shared.exceptions.error_code import ErrorCode
 from shared.utils.result_utils import success
@@ -51,14 +51,17 @@ async def chat_to_gen_code_post(
 
     # dbName 后端以项目记录为准，覆盖前端传值（前端传值仅参考，防伪造查任意库）
     payload["dbName"] = app.db_name
-    # 可用公共数据源：权限白名单（agent 只聚焦 currentDb，用户自己的库不在问答范围）
-    payload["availableSchemas"] = list(PUBLIC_SCHEMAS)
-    # 当前数据集必须落在白名单内，越界或非法值一律置空（由 agent 反问用户选择）
-    if payload.get("currentDb") and payload["currentDb"] not in PUBLIC_SCHEMAS:
+    # 可用数据源白名单 = 项目授权 ∩ PUBLIC_SCHEMAS（admin 放行全部；agent 只聚焦 currentDb）
+    scoped = await resolve_allowed_schemas(db, app_id, login_user, PUBLIC_SCHEMAS)
+    payload["availableSchemas"] = scoped
+    # 当前数据集必须落在项目授权白名单内，越界或非法值一律置空（由 agent 反问用户选择）
+    if payload.get("currentDb") and payload["currentDb"] not in scoped:
         payload["currentDb"] = None
 
     request = UserAIRequest.model_validate(payload)
-    return await generate_code_stream(request)
+    # 显式传 login_user（内部直调时 Depends 默认值不会生效）+ db，
+    # generate_code_stream 内部再按项目授权兜底裁剪，防绕过网关直调 ai 路由
+    return await generate_code_stream(request, login_user=login_user, db=db)
 
 
 @router.post("/approval")
@@ -102,4 +105,5 @@ async def chat_to_gen_code_stop(
         payload["userId"] = str(login_user.user_id)
 
     request = AiServiceStopRequest.model_validate(payload)
-    return await stop_code_stream(request)
+    # 显式传 login_user，内部直调时 Depends 默认值不会生效
+    return await stop_code_stream(request, login_user=login_user)

@@ -14,11 +14,9 @@ dependencies = [
     # Async & HTTP
     "httpx>=0.27.0",
     "aiofiles>=24.1.0",
-    # Database
+    # Database（平台账号/项目/成员已迁入 PG，运行时不再依赖 MySQL 驱动）
     "sqlalchemy[asyncio]>=2.0.30",
     "alembic>=1.13.0",
-    "aiomysql>=0.2.0",
-    "pymysql>=1.1.0",
     "greenlet>=3.0.0",
     "tzdata>=2024.1",
     # Cache

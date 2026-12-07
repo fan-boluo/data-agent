@@ -31,10 +31,11 @@ from codegenx.ai_service.schema.ai_schema import UserAIRequest
 from codegenx.ai_service.system_app import get_app
 from codegenx.ai_service.trace import spans as trace_service
 from codegenx.ai_service.utils.config import config
+from codegenx.app_service.constants import PUBLIC_SCHEMAS, get_public_db, get_schema_from_db
 from db.postgres.tables import telemetry as m
 from shared import log
 from shared.config.config import get_settings
-from shared.constants import EVAL_TENANT_USER_ID, PUBLIC_SCHEMAS
+from shared.constants import EVAL_TENANT_USER_ID
 
 EVAL_PREFIX = "eval"  # 重放 trace_id 前缀：eval-{case_id}-{随机}，score 据此关联
 INTERNAL_PATH = "/ai/internal/chat/gen"  # 内部重放端点（挂在 app_base_path=/api 下）
@@ -75,11 +76,10 @@ def build_payload(case: dict[str, Any], app_id: str, client_version: str = "eval
     if db_name:
         payload["dbName"] = db_name
         # currentDb 需是白名单中完整的 datasource.schema 值；db_name 已是完整值直接用，否则反查
-        current_db = (
-            db_name
-            if db_name in PUBLIC_SCHEMAS
-            else next((s for s in PUBLIC_SCHEMAS if s.split(".", 1)[0] == db_name), None)
-        )
+        current_db = db_name if db_name in PUBLIC_SCHEMAS else None
+        if not current_db:
+            ds, sch = get_public_db(db_name), get_schema_from_db(db_name)
+            current_db = f"{ds}.{sch}" if ds and sch else None
         if current_db:
             payload["currentDb"] = current_db
     return payload

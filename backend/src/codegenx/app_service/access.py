@@ -6,6 +6,8 @@
 
 参与类操作（查看/对话/文件读写/运行脚本）：owner/member/admin 均可；
 管理类操作（改名/成员管理/删除项目）：仅 owner/admin。
+
+数据集（业务库）授权判定与选择见 codegenx.app_service.dataset.service。
 """
 
 from __future__ import annotations
@@ -13,9 +15,8 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from codegenx.app_service.orm.app import App
-from codegenx.app_service.orm.app_member import AppMember
 from codegenx.gateway.middleware.jwt_auth import JWTUser
+from db.postgres.tables.platform import App, AppMember
 from shared.exceptions.business_exception import BusinessException
 from shared.exceptions.error_code import ErrorCode
 from shared.exceptions.throw_utils import ThrowUtils
@@ -48,14 +49,14 @@ async def require_participant(db: AsyncSession, app: App, login_user: JWTUser) -
     """参与类操作校验：owner/member/admin 均可，非成员拒绝。"""
     role = await get_access_role(db, app, login_user)
     ThrowUtils.throw_if(role is None, ErrorCode.NO_AUTH_ERROR, "无权限访问该应用")
-    return role
+    return role  # type: ignore[return-value]
 
 
 async def require_manager(db: AsyncSession, app: App, login_user: JWTUser) -> str:
     """管理类操作校验：仅 owner/admin。"""
     role = await get_access_role(db, app, login_user)
     ThrowUtils.throw_if(role not in {"owner", "admin"}, ErrorCode.NO_AUTH_ERROR, "仅项目属主或管理员可执行该操作")
-    return role
+    return role  # type: ignore[return-value]
 
 
 async def require_participant_by_id(db: AsyncSession, app_id: str, login_user: JWTUser) -> App:

@@ -78,6 +78,16 @@ async def session_scope() -> AsyncIterator[AsyncSession]:
             raise
 
 
+async def get_db_session() -> AsyncIterator[AsyncSession]:
+    """FastAPI 依赖：请求级会话，正常退出提交、异常回滚。
+
+    由 session_scope 派生，供各业务 router 以 Depends(get_db_session) 注入；
+    复用同一进程级 PG engine，不额外建池。
+    """
+    async with session_scope() as session:
+        yield session
+
+
 async def dispose_engine() -> None:
     """释放进程级 ORM engine 连接池（服务关闭时调用，幂等）。"""
     global _engine, _factory

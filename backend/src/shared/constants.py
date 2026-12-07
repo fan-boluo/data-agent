@@ -82,42 +82,9 @@ TELEMETRY_OPEN = False
 # ----------------------python虚拟环境--------------------
 PYTHON_ENV = {"model": r"D:\CondaEnvs\model\python.exe"}
 
-# ----------------------数据源与库绑定--------------------
-# 所有用户项目共用同一个 PG 数据库，每个项目一个 schema
-ANALYSIS_DB = "analysis"
-# 公共数据集（所有用户可见），agent 仅基于这些公共库做问答
-# value 格式 datasource.schema，datasource 名即 PG database 名，需与语义层 meta_datasource.name 一致
-PUBLIC_DATASETS = [
-    {"value": "business.car_biz", "label": "车辆业务库（car_biz）"},
-    {"value": "business.dvdrental", "label": "DVD 租赁库（dvdrental）"},
-    {"value": "tpcds_sf1.public", "label": "TPC-DS SF1 数仓"},
-]
-# 权限白名单（后续权限管控时按用户圈定）
-PUBLIC_SCHEMAS = [d["value"] for d in PUBLIC_DATASETS]
-
-
 # 评测专用租户 id（内部端点重放时 userId=0）：chat_messages 不落库、记忆漏斗不提取，
 # 避免评测流量污染真实用户的会话历史与长期记忆
 EVAL_TENANT_USER_ID = "0"
-
-
-def resolve_db_schema(db_name: str) -> tuple[str, str]:
-    """解析 db 字段 → (datasource, schema)。
-
-    题集 db 字段是完整 'datasource.schema'（如 business.car_biz）；旧 --db 覆盖可能只传
-    裸 datasource。datasource 即 PG database 名，schema 取 '.' 之后部分；裸值时从
-    PUBLIC_SCHEMAS 反查（取首条匹配），查不到返回空串。
-    """
-    if not db_name:
-        return "", ""
-    if "." in db_name:
-        ds, _, sch = db_name.partition(".")
-        return ds, sch
-    sch = next(
-        (s.split(".", 1)[1] for s in PUBLIC_SCHEMAS if "." in s and s.split(".", 1)[0] == db_name),
-        "",
-    )
-    return db_name, sch
 
 
 # ----------------------评测错误分类（docs/标准题集设计.md §4.6）----------------------

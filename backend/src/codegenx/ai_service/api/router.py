@@ -22,12 +22,12 @@ from codegenx.ai_service.schema.ai_schema import (
 )
 from codegenx.ai_service.system_app import get_app
 from codegenx.ai_service.utils.config import config
-from codegenx.app_service.services.access import require_participant_by_id
+from codegenx.app_service import require_participant_by_id, resolve_allowed_schemas
+from codegenx.app_service.constants import PUBLIC_DATASETS, PUBLIC_SCHEMAS
 from codegenx.gateway.middleware.auth import require_login
 from codegenx.gateway.middleware.jwt_auth import JWTUser
-from db.mysql.session import get_db_session
+from db.postgres.orm_session import get_db_session
 from shared import log
-from shared.constants import PUBLIC_DATASETS, PUBLIC_SCHEMAS
 from shared.exceptions.business_exception import BusinessException
 from shared.exceptions.error_code import ErrorCode
 from shared.utils.result_utils import success
@@ -43,26 +43,52 @@ class SessionListItem(BaseModel):
     create_time: str
 
 
-@chat_router.get("/datasets")
-async def list_public_datasets(
+@chat_router.get("/datasets/candidates")
+async def list_dataset_candidates(
     login_user: JWTUser = Depends(require_login),
 ):
-    """可选数据集列表（前端输入框选择器用；后续权限管控后按用户圈定）。"""
-    return success(data=list(PUBLIC_DATASETS))
+    """全部可授权数据集候选项（仅 label/value，不含连接信息，无越权风险）。
+
+    供项目编辑页/管理端的「可访问业务库」多选使用；实际授权存 platform.app_dataset。
+    """
+    return success(
+        data=[{"value": f"{d['db']}.{d['schema']}", "label": d["label"]} for d in PUBLIC_DATASETS]
+    )
+
+
+@chat_router.get("/datasets")
+async def list_public_datasets(
+    app_id: str | None = Query(default=None, alias="appId"),
+    login_user: JWTUser = Depends(require_login),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """可选数据集列表：按项目授权过滤（白名单 = PUBLIC_SCHEMAS ∩ app_dataset）。
+
+    未传 appId 时返回空列表，避免越权展示全部公共数据集。
+    前端契约保持 {value, label}，value 为 db.schema。
+    """
+    if not app_id:
+        return success(data=[])
+    await require_participant_by_id(db, str(app_id), login_user)
+    scoped = await resolve_allowed_schemas(db, str(app_id), login_user, PUBLIC_SCHEMAS)
+    labels = {f"{d['db']}.{d['schema']}": d["label"] for d in PUBLIC_DATASETS}
+    return success(data=[{"value": s, "label": labels.get(s, s)} for s in scoped])
 
 
 @chat_router.post("/chat/gen")
 async def generate_code_stream(
     request: UserAIRequest,
     login_user: JWTUser = Depends(require_login),
+    db: AsyncSession = Depends(get_db_session),
 ):
     # 身份一律取 JWT 登录态，请求体 userId 不可信（防会话/工作区挂错用户）
     request.user_id = str(login_user.user_id)
-    # 可用公共数据源以后端为准（覆盖前端传值，防伪造圈定任意库；后续权限管控后按用户圈定）
-    request.available_schemas = list(PUBLIC_SCHEMAS)
-    # 当前数据集必须落在白名单内，越界或非法值一律置空（由 agent 反问用户选择）
-    if request.current_db and request.current_db not in PUBLIC_SCHEMAS:
-        log.warning("忽略非法 currentDb: {}", request.current_db)
+    # 白名单 = 项目授权 ∩ PUBLIC_SCHEMAS（admin 放行全部；以后端为准覆盖前端传值防伪造）
+    scoped = await resolve_allowed_schemas(db, str(request.app_id), login_user, PUBLIC_SCHEMAS)
+    request.available_schemas = scoped
+    # 当前数据集必须落在项目授权白名单内，越界或非法值一律置空（由 agent 反问用户选择）
+    if request.current_db and request.current_db not in scoped:
+        log.warning("忽略未授权 currentDb: {} appId={}", request.current_db, request.app_id)
         request.current_db = None
     trace_id, request_id, session_id = _validate_call_context(request)
     ctx = HookContext(event=HookEvent.ON_USER_INPUT, data={"user_input": request.message})

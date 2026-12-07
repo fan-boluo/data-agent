@@ -88,21 +88,33 @@
             </a-col>
           </a-row>
 
+          <a-form-item label="可访问业务库">
+            <a-select
+              v-model:value="selectedDatasets"
+              mode="multiple"
+              :options="candidateOptions"
+              placeholder="选择项目可访问的业务库（可多选）"
+              allow-clear
+              style="width: 100%"
+            />
+          </a-form-item>
+
           <!-- 项目成员管理：展示普通成员（owner 不在其中），可添加/移除 -->
           <a-form-item label="项目成员">
             <div class="member-add-row">
               <a-select
-                v-model:value="selectedUserId"
+                v-model:value="selectedUserIds"
+                mode="multiple"
                 show-search
                 :options="userOptions"
                 :filter-option="filterUserOption"
                 :disabled="addingMember"
-                placeholder="选择要添加的用户（账号/用户名）"
+                placeholder="选择要添加的用户（可多选，账号/用户名）"
                 style="flex: 1"
               />
               <a-button
                 type="primary"
-                :disabled="!selectedUserId"
+                :disabled="!selectedUserIds.length"
                 :loading="addingMember"
                 @click="handleAddMember"
               >
@@ -145,10 +157,11 @@ import {
   updateAppByAdmin,
   getAppVoById,
   listAppMembers,
-  addAppMember,
+  addAppMembers,
   removeAppMember,
 } from '@/api/appController'
 import { listUserVoByPage } from '@/api/userController'
+import { listDatasetCandidates } from '@/api/aiController'
 import BaseTable from '@/components/BaseTable.vue'
 import { formatTime } from '@/utils/time'
 const router = useRouter()
@@ -156,7 +169,14 @@ const router = useRouter()
 const columns = [
   { title: 'ID', dataIndex: 'id', width: 80, fixed: 'left' },
   { title: '项目名称', dataIndex: 'appName', width: 150 },
-  { title: '项目库', dataIndex: 'dbName', width: 150 },
+  { title: '项目库', dataIndex: 'dbName', width: 130 },
+  {
+    title: '可访问业务库',
+    dataIndex: 'datasets',
+    width: 200,
+    customRender: ({ text }: { text?: API.AppDatasetVO[] }) =>
+      (text || []).map((d) => `${d.dbName}.${d.schemaName}`).join(', ') || '-',
+  },
   { title: '创建者', dataIndex: 'owner', width: 120 },
   { title: '创建时间', dataIndex: 'createTime', width: 160 },
   { title: '操作', key: 'action', width: 130, fixed: 'right' },
@@ -178,11 +198,35 @@ const formData = reactive({
 const formRef = ref()
 const submitting = ref(false)
 
+// 可访问业务库多选（值 db.schema）
+const candidateOptions = ref<{ value: string; label: string }[]>([])
+const selectedDatasets = ref<string[]>([])
+
+const loadCandidates = async () => {
+  try {
+    const res = await listDatasetCandidates()
+    if (res.data?.code === 0 && Array.isArray(res.data.data)) {
+      candidateOptions.value = res.data.data.map((d: { value: string; label: string }) => ({
+        value: d.value,
+        label: d.label,
+      }))
+    }
+  } catch (error) {
+    console.error('加载数据集候选项失败：', error)
+  }
+}
+
+const toDatasetRefs = (values: string[]): API.DatasetRef[] =>
+  values.map((v) => {
+    const [db = '', ...rest] = v.split('.')
+    return { dbName: db, schemaName: rest.join('.') }
+  }).filter((d) => d.dbName && d.schemaName)
+
 // ---------------------- 项目成员管理 ----------------------
 const members = ref<API.AppMemberVO[]>([])
 const memberLoading = ref(false)
 const users = ref<API.UserVO[]>([])
-const selectedUserId = ref<string | undefined>()
+const selectedUserIds = ref<string[]>([])
 const addingMember = ref(false)
 
 // 下拉选项：排除属主与已有成员，label 展示 账号（用户名）
@@ -235,27 +279,37 @@ const fetchUsers = async () => {
   }
 }
 
-const handleAddMember = async () => {
-  if (!currentApp.value?.id || !selectedUserId.value) return
+const handleAddMember = async (): Promise<boolean> => {
+  if (!currentApp.value?.id || !selectedUserIds.value.length) return false
   addingMember.value = true
   try {
-    const res = await addAppMember({
+    const res = await addAppMembers({
       appId: String(currentApp.value.id),
-      userId: selectedUserId.value,
+      userIds: [...selectedUserIds.value],
     })
     if (res.data.code === 0) {
-      message.success('已添加成员')
-      selectedUserId.value = undefined
+      const result = res.data.data ?? {}
+      const added = result.addedCount ?? 0
+      const skipped = result.skippedCount ?? 0
+      if (added > 0) {
+        message.success(
+          `已添加 ${added} 个成员${skipped ? `，跳过 ${skipped} 个（已是成员/属主/无效）` : ''}`
+        )
+      } else {
+        message.warning(`未添加成员：${skipped} 个已存在或无效`)
+      }
+      selectedUserIds.value = []
       await fetchMembers()
-    } else {
-      message.error('添加成员失败：' + res.data.message)
+      return true
     }
-  } catch (error) {
+    message.error('添加成员失败：' + res.data.message)
+  } catch (error: any) {
     console.error('添加成员失败：', error)
-    message.error('添加成员失败')
+    message.error('添加成员失败：' + (error?.response?.data?.message || error?.message || '网络错误'))
   } finally {
     addingMember.value = false
   }
+  return false
 }
 
 const handleRemoveMember = async (userId?: string) => {
@@ -293,6 +347,7 @@ const fetchData = async () => {
 }
 
 onMounted(() => {
+  loadCandidates()
   fetchData()
 })
 
@@ -322,9 +377,12 @@ const editApp = async (app: API.AppVO) => {
     if (res.data.code === 0 && res.data.data) {
       currentApp.value = res.data.data
       formData.appName = res.data.data.appName || ''
+      selectedDatasets.value = (res.data.data.datasets || []).map(
+        (d: API.AppDatasetVO) => `${d.dbName}.${d.schemaName}`
+      )
       editModalOpen.value = true
       // 打开弹框时拉取成员列表与全量用户（下拉框数据源）
-      selectedUserId.value = undefined
+      selectedUserIds.value = []
       fetchMembers()
       fetchUsers()
     } else {
@@ -343,17 +401,26 @@ const handleSubmit = async () => {
     const res = await updateAppByAdmin({
       id: currentApp.value.id,
       appName: formData.appName,
+      datasets: toDatasetRefs(selectedDatasets.value),
     })
-    if (res.data.code === 0) {
-      message.success('修改成功')
-      editModalOpen.value = false
-      await fetchData()
-    } else {
+    if (res.data.code !== 0) {
       message.error('修改失败: ' + res.data.message)
+      return
     }
-  } catch (error) {
+    // 底部「保存修改」时，把多选里未提交的成员一并加入（不再需要单独点「添加」）
+    if (selectedUserIds.value.length) {
+      const ok = await handleAddMember()
+      if (!ok) {
+        message.warning('项目信息已保存，但成员添加失败，请检查后重试')
+        return
+      }
+    }
+    message.success('修改成功')
+    editModalOpen.value = false
+    await fetchData()
+  } catch (error: any) {
     console.error('修改失败: ', error)
-    message.error('修改失败')
+    message.error('修改失败：' + (error?.response?.data?.message || error?.message || '网络错误'))
   } finally {
     submitting.value = false
   }
@@ -367,8 +434,9 @@ const handleEditCancel = () => {
   editModalOpen.value = false
   currentApp.value = {}
   formData.appName = ''
+  selectedDatasets.value = []
   members.value = []
-  selectedUserId.value = undefined
+  selectedUserIds.value = []
 }
 
 const rules = {

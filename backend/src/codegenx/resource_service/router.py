@@ -13,8 +13,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from codegenx.app_service.orm.app import App
-from codegenx.app_service.services.access import require_manager
+from codegenx.app_service import require_manager
 from codegenx.gateway.middleware.auth import require_login, require_role
 from codegenx.gateway.middleware.jwt_auth import JWTUser
 from codegenx.resource_service.agent import service as agent_service
@@ -32,7 +31,8 @@ from codegenx.resource_service.schema import (
 from codegenx.resource_service.skill import service as skill_service
 from codegenx.resource_service.tool import service as tool_service
 from codegenx.user_service.user_enums import UserRole
-from db.mysql.session import get_db_session
+from db.postgres.orm_session import get_db_session
+from db.postgres.tables.platform import App
 from shared.exceptions.error_code import ErrorCode
 from shared.exceptions.throw_utils import ThrowUtils
 from shared.schema.common import BaseResponse

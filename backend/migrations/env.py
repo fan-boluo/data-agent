@@ -26,6 +26,7 @@ sys.path.insert(0, str(BACKEND_SRC))
 
 from db.postgres.postgres_client import postgres_dsn  # noqa: E402
 from db.postgres.tables import agent_params  # noqa: E402
+from db.postgres.tables import platform as platform_models  # noqa: E402
 from db.postgres.tables import telemetry as eval_models  # noqa: E402
 
 config = context.config
@@ -34,9 +35,9 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 # diff 基准：合并各 schema 已声明的 Core metadata
-# telemetry（评测域）+ agent（平台资源授权）
+# telemetry（评测域）+ agent（平台资源授权）+ platform（账号/项目/成员/业务库授权）
 target_metadata = sa.MetaData()
-for _meta in (eval_models.metadata, agent_params.metadata):
+for _meta in (eval_models.metadata, agent_params.metadata, platform_models.metadata):
     for _table in _meta.tables.values():
         _table.tometadata(target_metadata)
 

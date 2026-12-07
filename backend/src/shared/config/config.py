@@ -51,14 +51,6 @@ class Settings(BaseSettings):
     postgres_memory_pool_min: int = 2
     postgres_memory_pool_max: int = 10
 
-    # 系统数据
-    mysql_host: str = "127.0.0.1"
-    mysql_port: int = 3306
-    mysql_user: str = "root"
-    mysql_password: str = ""
-    mysql_db: str = "dataagent"
-    mysql_charset: str = "utf8mb4"
-
     # 用户项目数据库连接 postgres
     userdb_type: str = "postgres"
     userdb_host: str = "127.0.0.1"
@@ -98,17 +90,6 @@ class Settings(BaseSettings):
     # Fallback: if the key file is not found, try reading the key directly from these env vars.
     jwt_private_key: str = ""
     jwt_public_key: str = ""
-
-    @property
-    def mysql_dsn(self) -> str:
-        from urllib.parse import quote_plus
-
-        return (
-            "mysql+aiomysql://"
-            f"{self.mysql_user}:{quote_plus(self.mysql_password)}"
-            f"@{self.mysql_host}:{self.mysql_port}/{self.mysql_db}"
-            f"?charset={self.mysql_charset}"
-        )
 
     @property
     def redis_dsn(self) -> str:

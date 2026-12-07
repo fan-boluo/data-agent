@@ -1,22 +1,20 @@
-"""Project schema manager — PostgreSQL：一个项目一个 schema，统一落在 analysis 库。
+"""项目 schema 管理 — PostgreSQL：一个项目一个 schema，统一落在 analysis 库。
 
-历史实现为 MySQL CREATE DATABASE，现改为 PG：
 - 所有用户项目共用同一个 PG 数据库 analysis
 - 每个项目一个 schema（prj_ 前缀 + 用户命名）
-- 公共数据集由 config.json databases 段登记，不在本模块管理
+- 公共数据集由 app_service.constants.PUBLIC_DATASETS 登记，不在本模块管理
 """
 
 from __future__ import annotations
 
 import asyncpg
 
+from codegenx.app_service.constants import ANALYSIS_DB
 from shared.config.config import get_settings
-from shared.constants import ANALYSIS_DB
-
-settings = get_settings()
 
 
 def _dsn(database: str) -> str:
+    settings = get_settings()
     return (
         f"postgresql://{settings.postgres_user}:{settings.postgres_password}"
         f"@{settings.postgres_host}:{settings.postgres_port}/{database}"
