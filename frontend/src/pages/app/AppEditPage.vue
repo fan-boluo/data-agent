@@ -30,8 +30,8 @@
               show-count
             />
           </a-form-item>
-          <a-form-item label="数据库" name="dbName">
-            <a-input :value="appInfo?.dbName" placeholder="数据库名称" disabled />
+          <a-form-item label="项目 Schema" name="schemaName">
+            <a-input :value="appInfo?.schemaName" placeholder="项目 Schema 名称" disabled />
           </a-form-item>
 
           <a-form-item label="可访问业务库" name="datasets">

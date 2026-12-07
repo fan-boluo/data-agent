@@ -66,9 +66,9 @@ class MonitorService:
         session, turn_rows, stat_rows, message_rows = await self._repository.get_session_detail_data(normalized)
         if session is None:
             ThrowUtils.throw(ErrorCode.NOT_FOUND_ERROR, "session not found")
-        stat = self._stats_by_session(stat_rows).get(normalized, {})
+        stat = self._stats_by_trace(stat_rows)
         user_inputs = self._match_user_inputs(turn_rows, message_rows)
-        return [self._map_turn_row(row, stat, user_inputs.get(row["trace_id"], "")) for row in turn_rows]
+        return [self._map_turn_row(row, stat.get(row["trace_id"], {}), user_inputs.get(row["trace_id"], "")) for row in turn_rows]
 
     async def get_turn_spans(self, session_id: str, turn_id: str) -> TurnSpanTree:
         trace, spans = await self._repository.get_turn_spans_data(session_id, turn_id)
@@ -227,6 +227,17 @@ class MonitorService:
     def _stats_by_session(rows: list[asyncpg.Record]) -> dict[str, dict[str, Any]]:
         return {
             row["session_id"]: {
+                "tool_calls": int(row["tool_calls"] or 0),
+                "tool_errors": int(row["tool_errors"] or 0),
+                "llm_latency": float(row["llm_latency"] or 0),
+            }
+            for row in rows
+        }
+
+    @staticmethod
+    def _stats_by_trace(rows: list[asyncpg.Record]) -> dict[str, dict[str, Any]]:
+        return {
+            row["trace_id"]: {
                 "tool_calls": int(row["tool_calls"] or 0),
                 "tool_errors": int(row["tool_errors"] or 0),
                 "llm_latency": float(row["llm_latency"] or 0),

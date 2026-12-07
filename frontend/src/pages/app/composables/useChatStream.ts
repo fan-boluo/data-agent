@@ -321,7 +321,7 @@ export function useChatStream(options: UseChatStreamOptions) {
       const response = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-        body: JSON.stringify({ appId: String(appId.value), message: userMessage, sessionId: currentSessionId, requestId, traceId: createClientId(), dbName: appInfo.value?.dbName || null, currentDb: currentDb.value || null }),
+        body: JSON.stringify({ appId: String(appId.value), message: userMessage, sessionId: currentSessionId, requestId, traceId: createClientId(), schemaName: appInfo.value?.schemaName || null, currentDb: currentDb.value || null }),
         signal: controller.signal,
       })
       if (!response.ok) { throw new Error(`HTTP ${response.status}`) }

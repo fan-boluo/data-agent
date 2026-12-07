@@ -39,16 +39,22 @@ def encrypt_secret(plain: str) -> str:
     return _ENC_PREFIX + _fernet().encrypt(plain.encode()).decode()
 
 
-def decrypt_secret(value: str) -> str:
-    """解析口令字段：enc: 解密 / env: 取环境变量 / 其他原样返回。"""
+def decrypt_secret(value: str, _depth: int = 0) -> str:
+    """解析口令字段：enc: 解密 / env: 取环境变量 / 其他原样返回。
+
+    env: 取到的变量值本身仍可能是 enc: 密文（.env 存密文 + 配置存 env: 引用的
+    组合用法），故递归解析；_depth 限制层数防环，明文原样返回。
+    """
     raw = str(value or "")
+    if not raw or _depth >= 3:
+        return raw
     if raw.startswith(_ENC_PREFIX):
         try:
             return _fernet().decrypt(raw[len(_ENC_PREFIX) :].encode()).decode()
         except InvalidToken as exc:
             raise RuntimeError(f"口令解密失败：请检查 {KEY_ENV} 是否与加密时一致") from exc
     if raw.startswith(_ENV_PREFIX):
-        return os.getenv(raw[len(_ENV_PREFIX) :], "")
+        return decrypt_secret(os.getenv(raw[len(_ENV_PREFIX) :], ""), _depth + 1)
     return raw
 
 

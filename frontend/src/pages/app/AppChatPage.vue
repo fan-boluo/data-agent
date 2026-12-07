@@ -77,7 +77,7 @@
             <a-spin size="small" />
           </div>
           <div v-else-if="!dbTables.length" class="sidebar-empty">
-            <p>{{ appInfo?.dbName ? '暂无数据表' : '未配置项目库' }}</p>
+            <p>{{ appInfo?.schemaName ? '暂无数据表' : '未配置项目库' }}</p>
           </div>
           <a-tree
             v-else
@@ -555,7 +555,8 @@ const fetchAppInfo = async () => {
       }
       await sourceTree.loadSourceTree()
       await sourceTree.loadDbTables()
-      await chatInput.fetchDatasets()
+      // 数据集列表按项目授权过滤，必须带 appId，否则后端返回空、输入框业务库选择器不展示
+      await chatInput.fetchDatasets(id)
       return
     }
     handleAppLoadFailure()

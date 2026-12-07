@@ -64,7 +64,7 @@ const fetchMyApps = async () => {
 }
 
 const createModalVisible = ref(false)
-const createForm = ref({ appName: '', dbName: '' })
+const createForm = ref({ appName: '', schemaName: '' })
 const isCreating = ref(false)
 
 // 可访问业务库候选（创建时勾选；未勾选则按 PUBLIC_DATASETS 全量授权）
@@ -96,7 +96,7 @@ const openCreateChat = (prompt?: string) => {
     router.push('/user/login')
     return
   }
-  createForm.value = { appName: '', dbName: '' }
+  createForm.value = { appName: '', schemaName: '' }
   selectedDatasets.value = []
   createModalVisible.value = true
 }
@@ -115,9 +115,9 @@ const handleCreateProject = async () => {
     const payload: Record<string, any> = {
       appName: createForm.value.appName.trim(),
     }
-    const dbName = createForm.value.dbName.trim()
-    if (dbName) {
-      payload.dbName = 'prj_' + dbName
+    const schemaName = createForm.value.schemaName.trim()
+    if (schemaName) {
+      payload.schemaName = 'prj_' + schemaName
     }
     // 未勾选数据集时传空数组（显式：仅创建项目库、不授权业务库）；
     // 如需全量默认授权可不传 datasets，由后端按 PUBLIC_DATASETS 兜底。
@@ -248,7 +248,7 @@ watch(
               <h3 class="app-name">{{ app.appName || '未命名项目' }}</h3>
               <span class="app-db">
                 <DatabaseOutlined />
-                {{ app.dbName || '未绑定' }}
+                {{ app.schemaName || '未绑定' }}
               </span>
             </div>
 
@@ -315,7 +315,7 @@ watch(
               disabled
             />
             <a-input
-              v-model:value="createForm.dbName"
+              v-model:value="createForm.schemaName"
               placeholder="自定义库名后缀"
               style="width: calc(100% - 60px)"
             />

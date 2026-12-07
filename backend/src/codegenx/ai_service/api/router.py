@@ -22,7 +22,12 @@ from codegenx.ai_service.schema.ai_schema import (
 )
 from codegenx.ai_service.system_app import get_app
 from codegenx.ai_service.utils.config import config
-from codegenx.app_service import require_participant_by_id, resolve_allowed_schemas
+from codegenx.app_service import (
+    allowed_schemas,
+    list_allowed_datasets,
+    require_participant_by_id,
+    resolve_allowed_schemas,
+)
 from codegenx.gateway.middleware.auth import require_login
 from codegenx.gateway.middleware.jwt_auth import JWTUser
 from db.postgres.business_client import PUBLIC_DATASETS, PUBLIC_SCHEMAS
@@ -62,15 +67,18 @@ async def list_public_datasets(
     login_user: JWTUser = Depends(require_login),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """可选数据集列表：按项目授权过滤（白名单 = PUBLIC_SCHEMAS ∩ app_dataset）。
+    """可选数据集列表：仅展示该项目授权的业务库（白名单 = 项目授权 ∩ PUBLIC_SCHEMAS）。
 
+    注意：这里不走 resolve_allowed_schemas 的 admin 放行分支——选择框反映的是
+    项目数据范围，与用户角色无关；admin 的全量放行仅用于对话白名单（/ai/chat/gen）。
     未传 appId 时返回空列表，避免越权展示全部公共数据集。
     前端契约保持 {value, label}，value 为 db.schema。
     """
     if not app_id:
         return success(data=[])
     await require_participant_by_id(db, str(app_id), login_user)
-    scoped = await resolve_allowed_schemas(db, str(app_id), login_user, PUBLIC_SCHEMAS)
+    allowed = await list_allowed_datasets(db, str(app_id))
+    scoped = allowed_schemas(allowed, PUBLIC_SCHEMAS)
     labels = {f"{d['db']}.{d['schema']}": d["label"] for d in PUBLIC_DATASETS}
     return success(data=[{"value": s, "label": labels.get(s, s)} for s in scoped])
 

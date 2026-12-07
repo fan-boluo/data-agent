@@ -82,8 +82,8 @@
               </a-form-item>
             </a-col>
             <a-col :span="12">
-              <a-form-item label="数据库" name="dbName">
-                <a-input :value="currentApp?.dbName" placeholder="数据库名称" disabled />
+              <a-form-item label="项目 Schema" name="schemaName">
+                <a-input :value="currentApp?.schemaName" placeholder="项目 Schema 名称" disabled />
               </a-form-item>
             </a-col>
           </a-row>
@@ -169,7 +169,7 @@ const router = useRouter()
 const columns = [
   { title: 'ID', dataIndex: 'id', width: 80, fixed: 'left' },
   { title: '项目名称', dataIndex: 'appName', width: 150 },
-  { title: '项目库', dataIndex: 'dbName', width: 130 },
+  { title: '项目库', dataIndex: 'schemaName', width: 130 },
   {
     title: '可访问业务库',
     dataIndex: 'datasets',

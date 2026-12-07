@@ -2,6 +2,10 @@
 
 连接本身只由 db.postgres.project_client 提供；本模块负责读写
 platform.app_database_account 并执行项目相关 SQL。
+
+账号口令以 platform.app_database_account.password_cipher 为唯一来源：
+建项目和存量回填只登记账号名/schema/database，口令留空；运维创建好
+PostgreSQL 账号后，把该账号的真实口令（明文或 enc: 密文）写入表中。
 """
 
 from __future__ import annotations
@@ -14,7 +18,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from codegenx.app_service.project_db import repository as account_repo
 from db.postgres import postgres_client, project_client
 from shared.config.config import get_settings
-from shared.utils.secret import decrypt_secret, encrypt_secret
 
 
 @dataclass(frozen=True)
@@ -47,42 +50,40 @@ def account_name(app_id: str) -> str:
     return f"{get_settings().postgres_project_user_prefix}{project_id}"
 
 def build_credentials(app_id: str, schema: str) -> ProjectCredentials:
-    """新项目登记内容：账号按 user_<app_id> 生成，口令加密后入库。"""
+    """新项目登记：账号按 user_<app_id> 生成，口令留空由运维建账号后填入。"""
     settings = get_settings()
-    schema_name = validate_schema_name(schema)
-    plain_password = decrypt_secret(settings.postgres_project_password)
-    if not plain_password:
-        raise RuntimeError("POSTGRES_PROJECT_PASSWORD 不能为空")
     return ProjectCredentials(
         database=settings.postgres_project_db,
-        schema=schema_name,
+        schema=validate_schema_name(schema),
         account=account_name(app_id),
-        password_cipher=encrypt_secret(plain_password),
+        password_cipher="",
     )
 
 
 async def get_credentials(db: AsyncSession, app_id: str) -> ProjectCredentials:
-    """读取项目账号登记；存量未登记项目按统一配置回退。
-
-    注意：回退口令取自 settings.postgres_project_password，即全部存量未登记
-    项目共享同一口令（功能冻结期的已知取舍）；新项目一律走登记记录，
-    口令独立加密存储，不受此影响。
-    """
+    """读取项目账号登记；未登记时明确报错，不再回退统一口令。"""
     row = await account_repo.get_by_app(db, app_id)
-    if row is not None:
-        return ProjectCredentials(
-            database=row.database_name,
-            schema=row.schema_name,
-            account=row.account_name,
-            password_cipher=row.password_cipher,
+    if row is None:
+        raise RuntimeError(
+            f"项目 {app_id} 未登记数据库账号：请先在 platform.app_database_account "
+            "登记 schema 与账号口令"
         )
-    settings = get_settings()
     return ProjectCredentials(
-        database=settings.postgres_project_db,
-        schema="",
-        account=account_name(app_id),
-        password_cipher=settings.postgres_project_password,
+        database=row.database_name,
+        schema=row.schema_name,
+        account=row.account_name,
+        password_cipher=row.password_cipher,
     )
+
+
+def _ensure_password(app_id: str, credentials: ProjectCredentials) -> None:
+    """口令未填时给出可操作提示，避免连接层抛模糊的口令为空。"""
+    if not str(credentials.password_cipher or "").strip():
+        raise RuntimeError(
+            f"项目 {app_id} 的数据库账号 {credentials.account} 口令未登记："
+            "请把该账号的真实口令（明文或 enc: 密文）写入 "
+            "platform.app_database_account.password_cipher"
+        )
 
 
 def register(db: AsyncSession, app_id: str, credentials: ProjectCredentials) -> None:
@@ -126,6 +127,7 @@ async def list_tables(db: AsyncSession, app_id: str) -> list[dict[str, str]]:
     credentials = await get_credentials(db, app_id)
     if not credentials.schema:
         return []
+    _ensure_password(app_id, credentials)
     async with project_client.connection(
         credentials.account,
         credentials.password_cipher,

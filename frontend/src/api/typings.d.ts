@@ -17,7 +17,7 @@ declare namespace API {
     /** 属主用户名 */
     ownerName?: string | null
     /** 项目自建 schema 名（非业务库） */
-    dbName?: string | null
+    schemaName?: string | null
     /** 项目可访问的业务库授权 */
     datasets?: AppDatasetVO[] | null
     createTime?: string | null

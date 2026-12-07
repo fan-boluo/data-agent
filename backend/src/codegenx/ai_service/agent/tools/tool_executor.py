@@ -427,7 +427,8 @@ class ToolExecutor(BaseComponent):
                     }
                 )
                 span.set_status(ok=bool(result.success), error=message or None)
-                span_id = span.span["span_id"] if span.span else None
+                # SpanDTO 是数据类，取 span_id 用属性访问（下标访问会抛 TypeError）
+                span_id = span.span.span_id if span.span else None
         finally:
             # TurnStoppedError/CancelledError 会跳过 finally 里的后续记账（下面 return 之前还有步骤），
             # 但这两个异常会在 execute_parallel 的 gather 层被捕获并透传，

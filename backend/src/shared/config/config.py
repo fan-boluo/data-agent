@@ -49,14 +49,12 @@ class Settings(BaseSettings):
     postgres_memory_pool_min: int = 2
     postgres_memory_pool_max: int = 10
 
-    # 用户项目库：host/port 与系统库分开配置；每个项目一个 schema、一个 user_<prj_id> 账号
+    # 用户项目库：host/port 与系统库分开配置；每个项目一个 schema、一个 user_<prj_id> 账号。
+    # 账号口令不在 env 配置，以 platform.app_database_account.password_cipher 为准。
     postgres_project_host: str = "127.0.0.1"
     postgres_project_port: int = 5432
     postgres_project_db: str = "analysis"
     postgres_project_user_prefix: str = "user_"
-    postgres_project_password: str = ""
-    postgres_project_pool_min: int = 1
-    postgres_project_pool_max: int = 10
 
     # Docker 执行容器（非 dev 环境使用）
     # 容器内预装 mysql 客户端与 python 环境，供 SQL / Python 代码执行使用
