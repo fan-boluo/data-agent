@@ -40,6 +40,7 @@ _METRIC_FIELDS = {
     "grain": "grain",
     "dimensions": "dimensions",
     "status": "status",
+    "schema_name": "schema_name",
 }
 
 
@@ -287,15 +288,16 @@ async def update_column(column_id: int, fields: dict) -> dict:
 
 _METRICS_SQL = f"""
 SELECT id, name, synonyms, definition, expression, default_filters,
-       default_time_field, grain, dimensions, owner, version, status
+       default_time_field, grain, dimensions, owner, version, status, schema_name
 FROM {SCHEMA}.meta_metric
 WHERE datasource_id = $1
+  AND ($2::text = '' OR schema_name = $2)
 ORDER BY (status = 'verified') DESC, id
 """
 
 
-async def list_metrics(datasource_id: int) -> list[dict]:
-    rows = await fetch(_METRICS_SQL, datasource_id)
+async def list_metrics(datasource_id: int, schema: str = "") -> list[dict]:
+    rows = await fetch(_METRICS_SQL, datasource_id, schema.strip())
     return [dict(r) for r in rows]
 
 
@@ -320,6 +322,7 @@ async def create_metric(datasource_id: int, fields: dict) -> dict:
         dimensions=fields.get("dimensions") or [],
         status=fields.get("status") or "draft",
         default_time_field=fields.get("default_time_field") or "",
+        schema_name=fields.get("schema_name") or "",
     )
     return await get_metric(metric_id)
 
@@ -327,7 +330,7 @@ async def create_metric(datasource_id: int, fields: dict) -> dict:
 async def get_metric(metric_id: int) -> dict:
     row = await fetchrow(
         f"SELECT id, name, synonyms, definition, expression, default_filters, "
-        f"default_time_field, grain, dimensions, owner, version, status "
+        f"default_time_field, grain, dimensions, owner, version, status, schema_name "
         f"FROM {SCHEMA}.meta_metric WHERE id = $1",
         metric_id,
     )
@@ -379,12 +382,14 @@ JOIN {SCHEMA}.meta_schema fs ON fs.id = ft.schema_id
 JOIN {SCHEMA}.meta_table tt ON tt.id = r.to_table_id
 JOIN {SCHEMA}.meta_schema ts ON ts.id = tt.schema_id
 WHERE r.datasource_id = $1
+  AND ($2::text = '' OR fs.name = $2 OR ts.name = $2)
 ORDER BY r.verified, r.id
 """
 
 
-async def list_relations(datasource_id: int) -> list[dict]:
-    rows = await fetch(_RELATIONS_SQL, datasource_id)
+async def list_relations(datasource_id: int, schema: str = "") -> list[dict]:
+    """关系边按 schema 过滤：起点或终点落在该 schema 即命中。"""
+    rows = await fetch(_RELATIONS_SQL, datasource_id, schema.strip())
     return [dict(r) for r in rows]
 
 

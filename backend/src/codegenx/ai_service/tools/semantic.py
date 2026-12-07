@@ -27,6 +27,7 @@ from codegenx.ai_service.semantic.retrieval import hybrid
 from codegenx.ai_service.semantic.store import pg_store
 from codegenx.ai_service.tools.base import BaseTool, ToolResult
 from codegenx.ai_service.utils.config import config
+from db.postgres.business_client import get_biz_dbname
 from shared import log
 
 
@@ -46,13 +47,13 @@ def _datasource(params: dict, session_state: Any) -> str | None:
     """
     explicit = (params.get("datasource") or "").strip()
     if explicit:
-        return explicit.split(".")[0]
+        return get_biz_dbname(explicit)
     current = getattr(session_state, "current_db", None)
     if current:
-        return current.split(".")[0]
+        return get_biz_dbname(str(current))
     available = list(getattr(session_state, "available_schemas", None) or [])
     if available:
-        return available[0].split(".")[0]
+        return get_biz_dbname(str(available[0]))
     return getattr(session_state, "db_name", None)
 
 

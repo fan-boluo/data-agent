@@ -74,6 +74,8 @@ export interface SemanticMetric {
   owner: string
   version: number
   status: string
+  /** 指标归属的 schema（选择模式筛选） */
+  schema_name: string
 }
 
 export interface SemanticRelation {
@@ -137,7 +139,7 @@ export async function updateSemanticColumn(id: number, body: Record<string, unkn
   return request(`/api/admin/semantic/columns/${id}`, { method: 'PATCH', data: body })
 }
 
-export async function listSemanticMetrics(params: { datasourceId: number }) {
+export async function listSemanticMetrics(params: { datasourceId: number; schema?: string }) {
   return request('/api/admin/semantic/metrics', { method: 'GET', params: { ...params } })
 }
 
@@ -149,7 +151,7 @@ export async function updateSemanticMetric(id: number, body: Record<string, unkn
   return request(`/api/admin/semantic/metrics/${id}`, { method: 'PATCH', data: body })
 }
 
-export async function listSemanticRelations(params: { datasourceId: number }) {
+export async function listSemanticRelations(params: { datasourceId: number; schema?: string }) {
   return request('/api/admin/semantic/relations', { method: 'GET', params: { ...params } })
 }
 
@@ -158,7 +160,7 @@ export async function updateSemanticRelation(id: number, verified: boolean) {
 }
 
 export async function crawlSemanticDatasource(
-  body: { datasourceId: number; embed?: boolean },
+  body: { datasourceId: number; embed?: boolean; schema?: string },
   options?: { [key: string]: any },
 ) {
   return request('/api/admin/semantic/crawl', { method: 'POST', data: body, ...(options || {}) })

@@ -497,12 +497,33 @@ async def list_table_hashes(schema_id: int) -> dict[str, tuple[int, str]]:
     return {r["name"]: (int(r["id"]), r["source_hash"] or "") for r in rows}
 
 
-async def replace_fk_relations(datasource_id: int, edges: list[dict]) -> int:
-    """用最新 FK 覆盖采集来源的关系边；人工声明的 declared 边不动。"""
-    await execute(
-        f"DELETE FROM {SCHEMA}.meta_relation WHERE datasource_id = $1 AND provenance = 'pg_constraint'",
-        datasource_id,
-    )
+async def replace_fk_relations(
+    datasource_id: int,
+    edges: list[dict],
+    schemas: list[str] | None = None,
+) -> int:
+    """用最新 FK 覆盖采集来源的关系边；人工声明的 declared 边不动。
+
+    schemas 非空时只删这些来源 schema 的 pg_constraint 边（按 schema 采集时
+    不误删其他 schema 的关系）。
+    """
+    if schemas:
+        await execute(
+            f"""
+            DELETE FROM {SCHEMA}.meta_relation r
+            USING {SCHEMA}.meta_table ft, {SCHEMA}.meta_schema fs
+            WHERE r.datasource_id = $1 AND r.provenance = 'pg_constraint'
+              AND ft.id = r.from_table_id AND fs.id = ft.schema_id
+              AND fs.name = ANY($2::text[])
+            """,
+            datasource_id,
+            schemas,
+        )
+    else:
+        await execute(
+            f"DELETE FROM {SCHEMA}.meta_relation WHERE datasource_id = $1 AND provenance = 'pg_constraint'",
+            datasource_id,
+        )
     count = 0
     for e in edges:
         await execute(
@@ -593,13 +614,14 @@ async def upsert_metric(
     owner: str = "",
     status: str = "draft",
     default_time_field: str = "",
+    schema_name: str = "",
 ) -> int:
     row = await fetchrow(
         f"""
         INSERT INTO {SCHEMA}.meta_metric
           (datasource_id, name, synonyms, definition, expression, default_filters,
-           default_time_field, grain, dimensions, owner, status, updated_at)
-        VALUES ($1, $2, $3::text[], $4, $5, $6, $7, $8, $9::text[], $10, $11, now())
+           default_time_field, grain, dimensions, owner, status, schema_name, updated_at)
+        VALUES ($1, $2, $3::text[], $4, $5, $6, $7, $8, $9::text[], $10, $11, $12, now())
         ON CONFLICT (datasource_id, name) DO UPDATE
           SET synonyms = EXCLUDED.synonyms,
               definition = EXCLUDED.definition,
@@ -610,6 +632,7 @@ async def upsert_metric(
               dimensions = EXCLUDED.dimensions,
               owner = EXCLUDED.owner,
               status = EXCLUDED.status,
+              schema_name = EXCLUDED.schema_name,
               version = {SCHEMA}.meta_metric.version + 1,
               updated_at = now()
         RETURNING id
@@ -625,5 +648,6 @@ async def upsert_metric(
         dimensions or [],
         owner,
         status,
+        schema_name,
     )
     return int(row["id"])

@@ -122,9 +122,21 @@ async def crawl(
     domain: str = "",
     dsn_secret_ref: str = "SEMANTIC_TARGET_DSN",
     embed: bool = True,
+    schemas: list[str] | None = None,
 ) -> dict:
-    """采集一个 PG 数据源，返回统计摘要。"""
+    """采集一个 PG 数据源，返回统计摘要。
+
+    schemas 为空表示采集库内全部业务 schema；指定时只采集这些 schema，
+    且关系边只替换这些 schema 的来源边，其他 schema 的数据与标注不受影响。
+    """
+    scope = {s.strip() for s in (schemas or []) if s.strip()}
     tables, columns, pks, fks = await _read_catalog(dsn)
+    if scope:
+        # schema 范围采集：先按范围裁剪 catalog
+        tables = [r for r in tables if r["schema_name"] in scope]
+        columns = [r for r in columns if r["schema_name"] in scope]
+        pks = [r for r in pks if r["schema_name"] in scope]
+        fks = [r for r in fks if r["schema_name"] in scope]
 
     columns_by_table: dict[tuple[str, str], list[dict]] = {}
     for row in columns:
@@ -230,7 +242,7 @@ async def crawl(
                 "to_columns": pair["to"],
             }
         )
-    relation_count = await pg_store.replace_fk_relations(ds_id, edges)
+    relation_count = await pg_store.replace_fk_relations(ds_id, edges, schemas=sorted(scope) or None)
 
     embedded = 0
     if embed and embed_targets:

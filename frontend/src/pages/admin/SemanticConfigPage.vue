@@ -12,6 +12,15 @@
             allow-clear
             @change="handleDatasourceChange"
           />
+          <span class="filter-label">选择模式</span>
+          <a-select
+            v-model:value="metricSchema"
+            style="width: 160px"
+            placeholder="全部模式"
+            :options="schemaOptions"
+            allow-clear
+            @change="fetchMetrics"
+          />
           <a-button type="primary" @click="openMetricModal()">
             新建指标
           </a-button>
@@ -22,7 +31,7 @@
           :loading="metricLoading"
           :columns="metricColumns"
           :data-source="metrics"
-          :scroll="{ x: 1100 }"
+          :scroll="{ x: 1210 }"
         >
           <template #bodyCell="{ column, record }">
             <template v-if="column.dataIndex === 'expression'">
@@ -54,13 +63,13 @@
             allow-clear
             @change="handleDatasourceChange"
           />
-          <span class="filter-label">Schema</span>
+          <span class="filter-label">选择模式</span>
           <a-select
             v-model:value="schemaFilter"
             style="width: 140px"
-            placeholder="全部 Schema"
+            placeholder="请选择模式"
             :options="schemaOptions"
-            @change="handleSearchTables"
+            @change="handleSchemaChange"
           />
           <span class="filter-label">表名</span>
           <a-input
@@ -80,7 +89,7 @@
           :columns="tableColumns"
           :data-source="tables"
           :scroll="{ x: 910 }"
-          :locale="{ emptyText: datasourceId ? '暂无数据' : '请先选择仓库' }"
+          :locale="{ emptyText: schemaFilter ? '暂无数据' : '请先选择仓库与 Schema' }"
         >
           <template #bodyCell="{ column, record }">
             <template v-if="column.dataIndex === 'name'">
@@ -110,6 +119,15 @@
             :options="datasourceOptions"
             allow-clear
             @change="handleDatasourceChange"
+          />
+          <span class="filter-label">选择模式</span>
+          <a-select
+            v-model:value="relationSchema"
+            style="width: 160px"
+            placeholder="全部模式"
+            :options="schemaOptions"
+            allow-clear
+            @change="fetchRelations"
           />
         </div>
         <BaseTable
@@ -149,6 +167,14 @@
               allow-clear
               @change="handleDatasourceChange"
             />
+            <span class="filter-label">选择模式</span>
+            <a-select
+              v-model:value="crawlSchema"
+              style="width: 160px"
+              placeholder="全部模式"
+              :options="schemaOptions"
+              allow-clear
+            />
             <a-button type="primary" :loading="crawling" @click="handleCrawl">
               开始采集
             </a-button>
@@ -162,7 +188,7 @@
           <div class="crawl-desc">
             <p>采集会读取目标库的 schema、表、列与主外键关系，写入语义层元数据库，作为标注与问答的底座。</p>
             <p>采集只覆盖结构信息，已人工标注的列角色、同义词、值域与业务描述不会被冲掉；新表默认为草稿，需在「表与列」中完成表标注后才参与问数。</p>
-            <p>目标库连接串由数据源配置的环境变量提供，未配置时采集会直接报错。</p>
+            <p>「选择模式」为空时采集整库；指定模式时只刷新该 schema 的表与关系，其他 schema 不受影响。</p>
           </div>
         </a-card>
       </a-tab-pane>
@@ -233,6 +259,14 @@
             </a-form-item>
           </a-col>
         </a-row>
+        <a-form-item label="选择模式">
+          <a-select
+            v-model:value="metricForm.schema_name"
+            placeholder="指标归属的模式"
+            :options="schemaNameOptions"
+            allow-clear
+          />
+        </a-form-item>
         <a-form-item label="表达式" required>
           <a-textarea
             v-model:value="metricForm.expression"
@@ -340,6 +374,10 @@ const datasourceId = ref<number | undefined>()
 
 const metrics = ref<SemanticMetric[]>([])
 const metricLoading = ref(false)
+// 各页签的「选择模式」（schema）筛选：表与列为必选，其余可为空表示全部
+const metricSchema = ref('')
+const relationSchema = ref('')
+const crawlSchema = ref('')
 
 const tables = ref<SemanticTable[]>([])
 const tableLoading = ref(false)
@@ -372,6 +410,7 @@ const metricForm = reactive({
   default_time_field: undefined as string | undefined,
   dimensions: [] as string[],
   status: 'draft',
+  schema_name: '',
 })
 
 const tableModalOpen = ref(false)
@@ -412,6 +451,9 @@ const schemaOptions = computed(() =>
   })),
 )
 
+// 指标表单只显示模式名，不带表数量
+const schemaNameOptions = computed(() => schemas.value.map((item) => ({ value: item.name, label: item.name })))
+
 const currentDatasource = computed(() =>
   datasources.value.find((item) => item.id === datasourceId.value),
 )
@@ -435,6 +477,7 @@ const statusColor = (status?: string) =>
 
 const metricColumns = ref([
   { title: '指标', dataIndex: 'name', width: 180, resizable: true },
+  { title: '模式', dataIndex: 'schema_name', width: 110, resizable: true },
   { title: '表达式', dataIndex: 'expression', width: 280, resizable: true },
   { title: '默认时间字段', dataIndex: 'default_time_field', width: 180, resizable: true },
   { title: '可下钻维度', dataIndex: 'dimensions', width: 260, resizable: true },
@@ -502,7 +545,10 @@ const fetchDatasources = async () => {
 // 按当前仓库加载 schema/指标/表/关系/列提示
 const loadDatasourceScope = async () => {
   if (!datasourceId.value) return
-  await Promise.all([fetchSchemas(), fetchMetrics(), fetchTables(), fetchRelations(), fetchAllColumns()])
+  await fetchSchemas()
+  await Promise.all([fetchMetrics(), fetchRelations(), fetchAllColumns()])
+  // 表与列必须选定 Schema 后再查，避免未选模式时展示整库数据
+  if (schemaFilter.value) await fetchTables()
 }
 
 // 切换仓库时清空旧仓库数据，再按新仓库加载
@@ -515,6 +561,9 @@ const handleDatasourceChange = async () => {
   allColumns.value = []
   schemas.value = []
   schemaFilter.value = ''
+  metricSchema.value = ''
+  relationSchema.value = ''
+  crawlSchema.value = ''
   await loadDatasourceScope()
 }
 
@@ -528,15 +577,22 @@ const fetchMetrics = async () => {
   if (!datasourceId.value) return
   metricLoading.value = true
   try {
-    const res = await listSemanticMetrics({ datasourceId: datasourceId.value })
+    const res = await listSemanticMetrics({
+      datasourceId: datasourceId.value,
+      schema: metricSchema.value,
+    })
     metrics.value = unwrap(res, '获取指标卡失败') || []
   } finally {
     metricLoading.value = false
   }
 }
 
+// 表列表：必须先选 schema 才发起查询
 const fetchTables = async () => {
-  if (!datasourceId.value) return
+  if (!datasourceId.value || !schemaFilter.value) {
+    tables.value = []
+    return
+  }
   tableLoading.value = true
   try {
     const res = await listSemanticTables({
@@ -550,10 +606,23 @@ const fetchTables = async () => {
   }
 }
 
+// 切换 Schema 后重新查表；清空则回到未选状态
+const handleSchemaChange = () => {
+  if (!schemaFilter.value) {
+    tables.value = []
+    return
+  }
+  fetchTables()
+}
+
 // 按关键词/schema 筛选表
 const handleSearchTables = () => {
   if (!datasourceId.value) {
     message.warning('请先选择仓库')
+    return
+  }
+  if (!schemaFilter.value) {
+    message.warning('请先选择 Schema')
     return
   }
   fetchTables()
@@ -569,7 +638,10 @@ const fetchRelations = async () => {
   if (!datasourceId.value) return
   relationLoading.value = true
   try {
-    const res = await listSemanticRelations({ datasourceId: datasourceId.value })
+    const res = await listSemanticRelations({
+      datasourceId: datasourceId.value,
+      schema: relationSchema.value,
+    })
     relations.value = unwrap(res, '获取关系边失败') || []
   } finally {
     relationLoading.value = false
@@ -611,6 +683,8 @@ const openMetricModal = (record?: SemanticMetric) => {
   metricForm.default_time_field = record?.default_time_field || undefined
   metricForm.dimensions = [...(record?.dimensions || [])]
   metricForm.status = record?.status || 'draft'
+  // 新建默认落在当前筛选的模式上
+  metricForm.schema_name = record?.schema_name || metricSchema.value || ''
   metricModalOpen.value = true
 }
 
@@ -634,6 +708,7 @@ const saveMetric = async () => {
       defaultTimeField: metricForm.default_time_field || '',
       dimensions: metricForm.dimensions,
       status: metricForm.status,
+      schemaName: metricForm.schema_name || '',
     }
     const res = metricForm.id
       ? await updateSemanticMetric(metricForm.id, body)
@@ -724,10 +799,14 @@ const handleCrawl = async () => {
   }
   crawling.value = true
   try {
-    const res = await crawlSemanticDatasource({ datasourceId: datasourceId.value })
+    const res = await crawlSemanticDatasource({
+      datasourceId: datasourceId.value,
+      // 选择模式为空时采集整库
+      schema: crawlSchema.value,
+    })
     const data = unwrap(res, '采集失败')
     if (!data) return
-    message.success(`采集完成：${data.tables} 表 / ${data.columns} 列 / ${data.fk_relations} 关系`)
+    message.success(`采集完成：${data.schemas} schema / ${data.tables} 表 / ${data.columns} 列 / ${data.fk_relations} 关系`)
     await refreshAll()
   } finally {
     crawling.value = false

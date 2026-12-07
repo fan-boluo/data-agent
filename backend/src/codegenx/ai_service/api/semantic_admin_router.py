@@ -13,7 +13,6 @@
 
 from __future__ import annotations
 
-import os
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
@@ -22,6 +21,7 @@ from pydantic import BaseModel, Field
 from codegenx.ai_service.semantic.store import admin_store
 from codegenx.gateway.middleware.auth import require_role
 from codegenx.user_service.user_enums import UserRole
+from db.postgres.business_client import get_biz_dsn
 from shared.exceptions.business_exception import BusinessException
 from shared.exceptions.error_code import ErrorCode
 from shared.utils.result_utils import success
@@ -67,6 +67,7 @@ class MetricCreateRequest(BaseModel):
     grain: str = ""
     dimensions: list[str] = Field(default_factory=list)
     status: str = "draft"
+    schema_name: str = Field(default="", alias="schemaName")
 
 
 class MetricUpdateRequest(BaseModel):
@@ -81,6 +82,7 @@ class MetricUpdateRequest(BaseModel):
     grain: str | None = None
     dimensions: list[str] | None = None
     status: str | None = None
+    schema_name: str | None = Field(default=None, alias="schemaName")
 
 
 class RelationUpdateRequest(BaseModel):
@@ -90,6 +92,7 @@ class RelationUpdateRequest(BaseModel):
 class CrawlRequest(BaseModel):
     datasource_id: int = Field(alias="datasourceId")
     embed: bool = False
+    schema_name: str = Field(default="", alias="schema")
 
 
 # ═══════════════════════════════════════════════════════════
@@ -198,8 +201,12 @@ async def update_column(column_id: int, payload: ColumnUpdateRequest):
 
 
 @semantic_admin_router.get("/metrics")
-async def list_metrics(datasource_id: int = Query(alias="datasourceId")):
-    return success(data=await admin_store.list_metrics(datasource_id))
+async def list_metrics(
+    datasource_id: int = Query(alias="datasourceId"),
+    schema: str = Query(default=""),
+):
+    """指标卡列表；schema 为空表示全部（对应「选择模式」筛选）。"""
+    return success(data=await admin_store.list_metrics(datasource_id, schema))
 
 
 @semantic_admin_router.post("/metrics")
@@ -240,8 +247,12 @@ async def update_metric(metric_id: int, payload: MetricUpdateRequest):
 
 
 @semantic_admin_router.get("/relations")
-async def list_relations(datasource_id: int = Query(alias="datasourceId")):
-    return success(data=await admin_store.list_relations(datasource_id))
+async def list_relations(
+    datasource_id: int = Query(alias="datasourceId"),
+    schema: str = Query(default=""),
+):
+    """关系边列表；schema 为空表示全部（对应「选择模式」筛选）。"""
+    return success(data=await admin_store.list_relations(datasource_id, schema))
 
 
 @semantic_admin_router.patch("/relations/{relation_id}")
@@ -260,17 +271,18 @@ async def update_relation(relation_id: int, payload: RelationUpdateRequest):
 
 @semantic_admin_router.post("/crawl")
 async def crawl(payload: CrawlRequest):
-    """按数据源触发采集：DSN 从 dsn_secret_ref 指向的环境变量读取。"""
+    """按数据源触发采集：连接信息统一取 PUBLIC_DATASETS（口令密文由 DB_SECRET_KEY 解密）。"""
     ds = await admin_store.get_datasource(payload.datasource_id)
     if not ds:
         raise BusinessException(ErrorCode.PARAMS_ERROR, "数据源不存在")
 
-    secret_ref = str(ds["dsn_secret_ref"] or "")
-    dsn = os.getenv(secret_ref, "") if secret_ref else ""
+    schema_name = payload.schema_name.strip()
+    # 按 db.schema 取该数据集专属只读账号（同库多 schema 不串账号）；未指定 schema 时按库首条兜底
+    dsn = get_biz_dsn(str(ds["name"]), schema_name)
     if not dsn:
         raise BusinessException(
             ErrorCode.PARAMS_ERROR,
-            f"数据源 {ds['name']} 未配置 DSN：请设置环境变量 {secret_ref or 'SEMANTIC_TARGET_DSN'}",
+            f"数据源 {ds['name']}.{schema_name or '*'} 未在 PUBLIC_DATASETS 中配置连接信息",
         )
 
     from codegenx.ai_service.semantic.catalog.pg_crawler import crawl as run_crawl
@@ -280,5 +292,6 @@ async def crawl(payload: CrawlRequest):
         dsn,
         description=str(ds["description"] or ""),
         embed=payload.embed,
+        schemas=[schema_name] if schema_name else None,
     )
     return success(data=summary)

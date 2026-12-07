@@ -200,6 +200,12 @@ ALTER TABLE IF EXISTS semantic.meta_metric
 COMMENT ON COLUMN semantic.meta_metric.default_time_field IS
   '指标默认时间字段（逻辑列名），用于时间过滤与缺失时间时的自动补全';
 
+-- 指标归属 schema：管理端按「选择模式」筛选指标卡，空串表示未归类
+ALTER TABLE IF EXISTS semantic.meta_metric
+  ADD COLUMN IF NOT EXISTS schema_name TEXT NOT NULL DEFAULT '';
+COMMENT ON COLUMN semantic.meta_metric.schema_name IS
+  '指标归属的 schema（选择模式），用于管理端筛选';
+
 -- 列角色与值域：门禁 G3/G5 的依据
 ALTER TABLE IF EXISTS semantic.meta_column
   ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'unknown',
