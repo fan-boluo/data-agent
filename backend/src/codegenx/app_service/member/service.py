@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from codegenx.app_service import access
@@ -61,7 +62,12 @@ async def add_member(db: AsyncSession, request: AppMemberAddRequest, login_user:
         existing.is_delete = 0
     else:
         member_repo.add(db, request.app_id, member_user_id)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        # 并发重复添加命中唯一键：转业务错误而非 500
+        await db.rollback()
+        raise BusinessException(ErrorCode.PARAMS_ERROR, "该用户已是项目成员") from exc
     log.info(
         "app-service add member appId={} userId={} operator={}",
         request.app_id,
@@ -100,7 +106,12 @@ async def add_members(
             member_repo.add(db, request.app_id, user_id)
         added += 1
 
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        # 批量并发提交命中唯一键：转业务错误而非 500
+        await db.rollback()
+        raise BusinessException(ErrorCode.PARAMS_ERROR, "部分用户已是项目成员，请刷新后重试") from exc
     log.info(
         "app-service batch add members appId={} added={} skipped={} operator={}",
         request.app_id,

@@ -27,12 +27,12 @@ CREATE INDEX IF NOT EXISTS idx_user_name ON platform."user" (user_name);
 
 -- ------------------------------------------------------------
 -- platform.app：项目
--- db_name 仍表示项目自建 schema 名（analysis 库），业务库授权在 app_dataset，两者不要混。
+-- schema_name 表示项目自建 schema 名（analysis 库），业务库授权在 app_dataset，两者不要混。
 -- ------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS platform.app (
   id          VARCHAR(32)  PRIMARY KEY,
   app_name    VARCHAR(128) NOT NULL,
-  db_name     VARCHAR(128),
+  schema_name VARCHAR(128),
   owner       VARCHAR(32)  NOT NULL,
   create_time TIMESTAMPTZ  NOT NULL DEFAULT now(),
   update_time TIMESTAMPTZ  NOT NULL DEFAULT now(),

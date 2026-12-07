@@ -20,8 +20,8 @@ class CommonContext(ABC):
     session_id: str = ""
     app_id: str = ""
     user_id: str = ""
-    # 关联数据库名（leader _prepare_prompt_params 需要）
-    db_name: str = ""
+    # 项目自建 schema 名（当前无读取点，保留用于子智能体上下文对齐）
+    schema_name: str = ""
     # agent 的 system prompt（_prepare_agent 构建后写入）
     system_prompt: str = ""
     chat_messages: list[dict[str, Any]] = field(default_factory=list)

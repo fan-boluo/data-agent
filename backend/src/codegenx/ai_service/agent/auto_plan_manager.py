@@ -75,7 +75,7 @@ class AutoPlanManager:
             # 实例必须每请求新建、禁止缓存复用；context=会话真相源（SessionContext）
             cm = session_state.context
             if cm is not None:
-                cm.db_name = session_state.db_name  # 同步数据库名到 context
+                cm.schema_name = session_state.schema_name  # 同步项目 schema 名到 context
             agent = spec.cls(context=cm)
             next_msg = await agent.run(msg, session_state, is_stream=True)
 

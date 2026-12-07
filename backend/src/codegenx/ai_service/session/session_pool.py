@@ -113,7 +113,7 @@ class SessionPool(BaseComponent):
                 session = self._sessions[session_id]
                 self._sessions.move_to_end(session_id)
                 # 注意：此处不得改写 session.request——执行中的请求动态读取
-                # request_id/publish_context/db_name，入队新请求时改写会导致
+                # request_id/publish_context/schema_name，入队新请求时改写会导致
                 # 看板写入他人 request 文件、SSE 事件发错订阅队列（竞态）。
                 # request 由 worker pop 时统一设置（chat_service）。
                 session.touch()
@@ -137,7 +137,7 @@ class SessionPool(BaseComponent):
                 session_id=session.session_id,
                 app_id=session.app_id,
                 user_id=session.user_id,
-                db_name=session.db_name,
+                schema_name=session.schema_name,
             )
 
             # 上次聊天消息到chat_message??

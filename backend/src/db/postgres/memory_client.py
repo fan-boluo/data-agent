@@ -7,11 +7,12 @@ POSTGRES_MEMORY_POOL_*。SQL 执行方法复用 sql_channel.SqlChannel。
 
 from __future__ import annotations
 
+import asyncpg
+
 from db.postgres.dsn import build_dsn
 from db.postgres.pool_cache import PoolCache
 from db.postgres.sql_channel import SqlChannel
 from shared.config.config import get_settings
-import asyncpg
 
 _pool = PoolCache()
 

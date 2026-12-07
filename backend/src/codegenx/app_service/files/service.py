@@ -18,10 +18,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from codegenx.app_service import access
 from codegenx.app_service.app.service import get_existing_app
-from codegenx.app_service.db_manager import list_database_tables
+from codegenx.app_service.project_db import service as project_db_service
 from codegenx.gateway.middleware.jwt_auth import JWTUser
 from db.postgres.tables.platform import App
-from shared.constants import MAX_DOWNLOAD_FILE_SIZE, PYTHON_ENV, get_code_dir
+from shared import log
+from shared.constants import MAX_DOWNLOAD_FILE_SIZE, MAX_UPLOAD_FILE_SIZE, PYTHON_ENV, get_code_dir
 from shared.exceptions.error_code import ErrorCode
 from shared.exceptions.throw_utils import ThrowUtils
 
@@ -99,6 +100,11 @@ async def save_code_file(
     db: AsyncSession, app_id: str, file_path: str, content: str, login_user: JWTUser
 ) -> bool:
     app = await _participant_app(db, app_id, login_user)
+    ThrowUtils.throw_if(
+        len(content.encode("utf-8")) > MAX_UPLOAD_FILE_SIZE,
+        ErrorCode.PARAMS_ERROR,
+        "文件内容超过20MB，请缩减后重试",
+    )
     code_dir = get_code_dir(login_user.user_id, app.id)
     target = _resolve_in_code_dir(code_dir, file_path)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -129,6 +135,11 @@ async def upload_file(
     db: AsyncSession, app_id: str, file_path: str, content: bytes, login_user: JWTUser
 ) -> bool:
     app = await _participant_app(db, app_id, login_user)
+    ThrowUtils.throw_if(
+        len(content) > MAX_UPLOAD_FILE_SIZE,
+        ErrorCode.PARAMS_ERROR,
+        "上传文件超过20MB，请缩减后重试",
+    )
     code_dir = get_code_dir(login_user.user_id, app.id)
     target = _resolve_in_code_dir(code_dir, file_path)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -163,6 +174,10 @@ async def rename_node(
     return True
 
 
+# 脚本运行总时长上限（秒）：超时终止子进程并推 error/done 事件
+SCRIPT_RUN_TIMEOUT = 300
+
+
 async def run_script(
     db: AsyncSession, app_id: str, file_path: str, env: str, login_user: JWTUser
 ) -> AsyncGenerator[str, None]:
@@ -183,35 +198,71 @@ async def run_script(
         stderr=asyncio.subprocess.PIPE,
         cwd=str(code_dir),
     )
-    stdout_pipe = process.stdout
-    stderr_pipe = process.stderr
 
-    async def read_stream(pipe, tag):
+    # stdout/stderr 并发泵入同一队列：避免单路读流时另一路写满管道缓冲导致死锁
+    queue: asyncio.Queue[tuple[str, str] | None] = asyncio.Queue()
+
+    async def read_stream(pipe: asyncio.StreamReader | None, tag: str) -> None:
+        if pipe is None:
+            await queue.put(None)
+            return
         while True:
             line = await pipe.readline()
             if not line:
                 break
             text = line.decode("utf-8", errors="replace").rstrip("\n")
-            yield f"data: {json.dumps({'event_type': 'output', 'data': {'stream': tag, 'text': text}}, ensure_ascii=False)}\n\n"
+            await queue.put((tag, text))
+        await queue.put(None)
 
-    async for chunk in read_stream(stdout_pipe, "stdout"):
-        yield chunk
-    async for chunk in read_stream(stderr_pipe, "stderr"):
-        yield chunk
-    await process.wait()
-    yield f"data: {json.dumps({'event_type': 'done', 'data': {'code': process.returncode}}, ensure_ascii=False)}\n\n"
+    tasks = [
+        asyncio.create_task(read_stream(process.stdout, "stdout")),
+        asyncio.create_task(read_stream(process.stderr, "stderr")),
+    ]
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + SCRIPT_RUN_TIMEOUT
+    try:
+        finished = 0
+        while finished < len(tasks):
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                raise TimeoutError
+            item = await asyncio.wait_for(queue.get(), timeout=remaining)
+            if item is None:
+                finished += 1
+                continue
+            tag, text = item
+            yield f"data: {json.dumps({'event_type': 'output', 'data': {'stream': tag, 'text': text}}, ensure_ascii=False)}\n\n"
+        await asyncio.wait_for(process.wait(), timeout=5)
+        yield f"data: {json.dumps({'event_type': 'done', 'data': {'code': process.returncode}}, ensure_ascii=False)}\n\n"
+    except TimeoutError:
+        log.warning(
+            "run script timeout appId={} path={} timeout={}s",
+            app_id,
+            file_path,
+            SCRIPT_RUN_TIMEOUT,
+        )
+        yield f"data: {json.dumps({'event_type': 'error', 'data': {'message': f'脚本运行超过 {SCRIPT_RUN_TIMEOUT} 秒，已终止'}}, ensure_ascii=False)}\n\n"
+        yield f"data: {json.dumps({'event_type': 'done', 'data': {'code': None}}, ensure_ascii=False)}\n\n"
+    finally:
+        # 客户端断开（GeneratorExit）或异常退出时也要终止子进程，避免孤儿进程
+        for task in tasks:
+            task.cancel()
+        if process.returncode is None:
+            process.kill()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        if process.returncode is None:
+            await process.wait()
 
 
 async def get_db_tables(db: AsyncSession, app_id: str, login_user: JWTUser) -> list:
-    from shared import log
-
     app = await _participant_app(db, app_id, login_user)
-    if not app.db_name:
+    if not app.schema_name:
         return []
     try:
-        return await list_database_tables(app.db_name)
+        return await project_db_service.list_tables(db, str(app.id))
     except Exception as exc:
-        log.warning("get_db_tables failed appId={} dbName={} error={}", app_id, app.db_name, exc)
+        # 展示类接口 fail-open：表列表查询失败只影响前端展示，不阻断主流程
+        log.warning("get_db_tables failed appId={} schemaName={} error={}", app_id, app.schema_name, exc)
         return []
 
 

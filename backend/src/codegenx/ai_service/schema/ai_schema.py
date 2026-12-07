@@ -16,7 +16,7 @@ class UserAIRequest(CamelBaseModel):
     trace_id: str = Field(default="", alias="traceId")
     request_id: str = Field(default="", alias="requestId")
     client_version: str = Field(default="ai-service", alias="clientVersion")
-    db_name: str | None = Field(default=None, alias="dbName")
+    schema_name: str | None = Field(default=None, alias="schemaName")  # 项目自建 schema 名
     # 当前用户可问答的公共数据源列表（权限白名单，由路由层注入）
     available_schemas: list[str] = Field(default_factory=list, alias="availableSchemas")
     # 用户当前选择的数据集（格式 datasource.schema，如 business.dvdrental），agent 只聚焦此库

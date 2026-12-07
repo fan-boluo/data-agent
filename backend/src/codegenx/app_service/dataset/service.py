@@ -1,7 +1,7 @@
 """业务库数据集用例：项目授权管理 + 数据集目录 + 问答白名单选择。
 
 数据集选择权限（白名单 = 项目授权 ∩ PUBLIC_SCHEMAS）原先散落在 access 与
-AppService 中，现统一收口到本模块，连接配置在 app_service.constants。
+AppService 中，现统一收口到本模块，业务库目录与连接配置在 db.postgres.business_client。
 
 权限敏感，默认直读库不缓存；单实例高频读可按需开启 TTL 缓存（见 _DATASET_CACHE_TTL）。
 """
@@ -15,13 +15,14 @@ from collections.abc import Iterable
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from codegenx.app_service import access
-from codegenx.app_service.constants import PUBLIC_DATASETS
 from codegenx.app_service.dataset import repository as dataset_repo
 from codegenx.app_service.dataset.request import DatasetRef
 from codegenx.app_service.dataset.vo import AppDatasetVO
 from codegenx.gateway.middleware.jwt_auth import JWTUser
+from db.postgres.business_client import PUBLIC_DATASETS
 from shared.exceptions.business_exception import BusinessException
 from shared.exceptions.error_code import ErrorCode
+from shared.exceptions.throw_utils import ThrowUtils
 
 # 数据集授权缓存：默认 TTL=0（关闭，直读库）。权限敏感场景开启会有最长 TTL 的回收延迟，
 # 且多实例部署 TTL 内短暂不一致；如需开启改为正整数并配合 invalidate_dataset_cache。
@@ -60,17 +61,40 @@ def dataset_label_map() -> dict[str, str]:
 
 
 def _pairs_from_refs(refs: list[DatasetRef] | None) -> set[tuple[str, str]]:
-    """授权引用 → (db, schema) 集合；None 表示按 PUBLIC_DATASETS 全量授权（存量行为）。"""
+    """授权引用 → (db, schema) 集合；None 表示按 PUBLIC_DATASETS 全量授权（存量行为）。
+
+    显式传入但字段缺失的引用直接报错，不静默丢弃——避免实际授权与用户意图不一致。
+    """
     if refs is None:
         return {(d["db"], d["schema"]) for d in PUBLIC_DATASETS}
-    return {(r.db_name.strip(), r.schema_name.strip()) for r in refs if r.db_name and r.schema_name}
+    pairs: set[tuple[str, str]] = set()
+    for ref in refs:
+        db_name = str(ref.db_name or "").strip()
+        schema_name = str(ref.schema_name or "").strip()
+        ThrowUtils.throw_if(
+            not db_name or not schema_name,
+            ErrorCode.PARAMS_ERROR,
+            f"数据集引用不完整: {ref.db_name}.{ref.schema_name}",
+        )
+        pairs.add((db_name, schema_name))
+    return pairs
 
 
 def insert_default_datasets(
     db: AsyncSession, app_id: str, refs: list[DatasetRef] | None, granted_by: str
 ) -> None:
-    """把授权引用写入 app_dataset（调用方负责 flush/commit）。未指定时按 PUBLIC_DATASETS 全量。"""
+    """把授权引用写入 app_dataset（调用方负责 flush/commit）。
+
+    未指定时按 PUBLIC_DATASETS 全量；显式传入时校验必须在登记目录内，
+    未登记数据集拒绝写入（运行期 business_client 还会显式报错兜底）。
+    """
+    known = dataset_labels()
     for db_name, schema_name in _pairs_from_refs(refs):
+        ThrowUtils.throw_if(
+            (db_name, schema_name) not in known,
+            ErrorCode.PARAMS_ERROR,
+            f"未登记的数据集: {db_name}.{schema_name}",
+        )
         dataset_repo.add(db, app_id, db_name, schema_name, granted_by)
 
 

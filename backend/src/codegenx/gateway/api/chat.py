@@ -49,8 +49,8 @@ async def chat_to_gen_code_post(
     if "userId" not in payload:
         payload["userId"] = str(login_user.user_id)
 
-    # dbName 后端以项目记录为准，覆盖前端传值（前端传值仅参考，防伪造查任意库）
-    payload["dbName"] = app.db_name
+    # schemaName 后端以项目记录为准，覆盖前端传值（前端传值仅参考，防伪造查任意库）
+    payload["schemaName"] = app.schema_name
     # 可用数据源白名单 = 项目授权 ∩ PUBLIC_SCHEMAS（admin 放行全部；agent 只聚焦 currentDb）
     scoped = await resolve_allowed_schemas(db, app_id, login_user, PUBLIC_SCHEMAS)
     payload["availableSchemas"] = scoped

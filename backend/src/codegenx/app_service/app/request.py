@@ -8,7 +8,7 @@ from shared.schema.common import CamelBaseModel, PageRequest
 
 class AppAddRequest(CamelBaseModel):
     app_name: str = Field(alias="appName")
-    db_name: str | None = Field(default=None, alias="dbName")
+    schema_name: str | None = Field(default=None, alias="schemaName")
     # 可访问业务库授权；未传时按 PUBLIC_DATASETS 全量授权（存量行为）
     datasets: list[DatasetRef] | None = None
 

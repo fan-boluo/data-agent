@@ -23,9 +23,9 @@ import argparse
 import sys
 from pathlib import Path
 
+from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
-from cryptography.hazmat.backends import default_backend
 
 
 def generate_key_pair(output_dir: str) -> tuple[Path, Path]:
@@ -62,10 +62,10 @@ def generate_key_pair(output_dir: str) -> tuple[Path, Path]:
     print(f"Public key written to:  {public_key_path}")
 
     print("\nK8s Secret command:")
-    print(f"  kubectl create secret generic jwt-keys \\")
+    print("  kubectl create secret generic jwt-keys \\")
     print(f"      --from-file=jwt_private.pem={private_key_path} \\")
     print(f"      --from-file=jwt_public.pem={public_key_path} \\")
-    print(f"      -n codegenx")
+    print("      -n codegenx")
 
     return private_key_path, public_key_path
 

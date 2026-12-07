@@ -7,11 +7,12 @@ memory_client（同实例、独立池隔离负载）；ORM 使用 orm_session；
 
 from __future__ import annotations
 
+import asyncpg
+
 from db.postgres.dsn import build_dsn
 from db.postgres.pool_cache import PoolCache
 from db.postgres.sql_channel import SqlChannel
 from shared.config.config import get_settings
-import asyncpg
 
 _pool = PoolCache()
 

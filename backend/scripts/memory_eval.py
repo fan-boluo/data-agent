@@ -96,7 +96,7 @@ async def _recall(app_id: str, user_id: str, query: str) -> list:
 
 async def run_hit_samples() -> dict:
     """① 跨 session 追问命中率。"""
-    sid_a, sid_b = f"{RUN_TAG}_hit_A", f"{RUN_TAG}_hit_B"
+    sid_a = f"{RUN_TAG}_hit_A"
     for i, s in enumerate(HIT_SAMPLES):
         await write_memories(EVAL_USER, EVAL_APP, f"{sid_a}_{i}",
                              [{"content": s["fact"], "memory_type": s["memory_type"],

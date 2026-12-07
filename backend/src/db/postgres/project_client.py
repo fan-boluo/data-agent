@@ -9,7 +9,6 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -39,7 +38,3 @@ async def connection(account: str, password: str, database: str) -> AsyncIterato
         yield conn
     finally:
         await conn.close()
-
-
-async def fetch():
-    ...

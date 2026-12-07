@@ -126,7 +126,7 @@ INSERT_SQL = {
         "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (id) DO NOTHING"
     ),
     "app": (
-        "INSERT INTO platform.app (id,app_name,db_name,owner,create_time,update_time,is_delete) "
+        "INSERT INTO platform.app (id,app_name,schema_name,owner,create_time,update_time,is_delete) "
         "VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (id) DO NOTHING"
     ),
     "app_member": (

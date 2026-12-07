@@ -4,7 +4,7 @@ declare namespace API {
     owner?: string
     ownerName?: string | null
     appName?: string
-    dbName?: string
+    schemaName?: string
     createTime?: string
     updateTime?: string
   }

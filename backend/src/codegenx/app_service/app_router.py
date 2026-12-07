@@ -38,8 +38,10 @@ from codegenx.gateway.middleware.auth import JWTUser, require_login, require_rol
 from codegenx.user_service.user_enums import UserRole
 from db.postgres.orm_session import get_db_session
 from shared import log
+from shared.constants import MAX_UPLOAD_FILE_SIZE
 from shared.exceptions.business_exception import BusinessException
 from shared.exceptions.error_code import ErrorCode
+from shared.exceptions.throw_utils import ThrowUtils
 from shared.schema.common import BaseResponse, DeleteRequest, PageData
 from shared.utils.result_utils import success
 
@@ -448,6 +450,8 @@ async def upload_app_code_file(
     db: AsyncSession = Depends(get_db_session),
 ) -> BaseResponse[bool]:
     try:
+        if file.size is not None and file.size > MAX_UPLOAD_FILE_SIZE:
+            ThrowUtils.throw_if(True, ErrorCode.PARAMS_ERROR, "上传文件超过20MB，请缩减后重试")
         content = await file.read()
         return success(await files_service.upload_file(db, app_id, path, content, current_user))
     except BusinessException:

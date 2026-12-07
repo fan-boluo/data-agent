@@ -109,8 +109,8 @@ class RuntimeSessionState:
         return str(getattr(self.request, "app_id", "main") or "main")
 
     @property
-    def db_name(self) -> str | None:
-        return getattr(self.request, "db_name", None)
+    def schema_name(self) -> str | None:
+        return getattr(self.request, "schema_name", None)
 
     @property
     def available_schemas(self) -> list[str]:

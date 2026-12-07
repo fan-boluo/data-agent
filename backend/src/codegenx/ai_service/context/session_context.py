@@ -97,7 +97,7 @@ class SessionContext(CommonContext):
     app_id: str = ""
     # 会话归属用户，决定 .data/{userId}/{appId} 两级路径
     user_id: str = ""
-    db_name: str | None = None
+    schema_name: str | None = None
 
     # 系统提示词
     system_prompt: str = ""

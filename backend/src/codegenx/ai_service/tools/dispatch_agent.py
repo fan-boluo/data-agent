@@ -144,7 +144,7 @@ class DispatchAgentTool(BaseTool):
             session_id=session_state.session_id,
             app_id=session_state.app_id,
             user_id=session_state.user_id,
-            db_name=session_state.db_name,
+            schema_name=session_state.schema_name,
             agent_name=agent,
         )
         dispatch = AgentMessage(

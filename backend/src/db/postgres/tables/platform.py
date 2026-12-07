@@ -71,7 +71,7 @@ class User(PlatformBase):
 
 
 # ------------------------------------------------------------
-# platform.app：项目（db_name 是项目自建 schema 名，非业务库）
+# platform.app：项目（schema_name 是项目自建 schema 名，非业务库）
 # ------------------------------------------------------------
 class App(PlatformBase):
     """项目。属主即创建人（owner）。"""
@@ -85,7 +85,7 @@ class App(PlatformBase):
 
     id: Mapped[str] = mapped_column(sa.String(32), primary_key=True, comment="id（app_xxxx，服务层生成）")
     app_name: Mapped[str] = mapped_column(sa.String(128), nullable=False, comment="项目名称")
-    db_name: Mapped[str | None] = mapped_column(
+    schema_name: Mapped[str | None] = mapped_column(
         sa.String(128), nullable=True, comment="项目自建 schema 名（analysis 库），非业务库"
     )
     owner: Mapped[str] = mapped_column(sa.String(32), nullable=False, comment="项目属主（user_xxxx）")

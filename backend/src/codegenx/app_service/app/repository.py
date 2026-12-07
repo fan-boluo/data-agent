@@ -17,6 +17,11 @@ async def exists_id(db: AsyncSession, app_id: str) -> bool:
     return bool(await db.scalar(select(App.id).where(App.id == app_id)))
 
 
+async def exists_schema_name(db: AsyncSession, schema_name: str) -> bool:
+    """检查项目 schema 名是否已被其他项目占用（项目自建 schema 全局唯一）。"""
+    return bool(await db.scalar(select(App.id).where(App.schema_name == schema_name).limit(1)))
+
+
 async def generate_unique_id(db: AsyncSession) -> str:
     """生成 app_xxxx 前缀 ID，撞主键时重试（最多 5 次）。"""
     for _ in range(5):
@@ -26,8 +31,8 @@ async def generate_unique_id(db: AsyncSession) -> str:
     raise RuntimeError("应用ID生成失败，请重试")
 
 
-def add(db: AsyncSession, app_id: str, owner: str, app_name: str, db_name: str | None) -> App:
-    app = App(id=app_id, owner=owner, app_name=app_name, db_name=db_name)
+def add(db: AsyncSession, app_id: str, owner: str, app_name: str, schema_name: str | None) -> App:
+    app = App(id=app_id, owner=owner, app_name=app_name, schema_name=schema_name)
     db.add(app)
     return app
 
