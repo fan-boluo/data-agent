@@ -49,9 +49,7 @@ async def execute_rows(
 ) -> tuple[list[dict[str, Any]] | None, Exception | None]:
     """执行模型提交的 SQL；返回 (行, 异常)，由调用方按异常类型归类 error_type。"""
     try:
-        rows = await business_client.fetch_all(
-            db_name, sql, timeout_seconds=_timeout(), max_rows=max_rows
-        )
+        rows = await business_client.fetch_all(db_name, sql, timeout_seconds=_timeout(), max_rows=max_rows)
         return rows, None
     except Exception as exc:  # noqa: BLE001
         return None, exc

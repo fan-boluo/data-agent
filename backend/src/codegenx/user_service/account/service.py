@@ -21,15 +21,15 @@ from shared.exceptions.error_code import ErrorCode
 from shared.schema.common import PageData
 
 
-async def register(
-    db: AsyncSession, user_account: str, user_password: str, check_password: str, user_name: str
-) -> str:
+async def register(db: AsyncSession, user_account: str, user_password: str, check_password: str, user_name: str) -> str:
     _validate_register_params(user_account, user_password, check_password, user_name)
     if await user_repo.count_account(db, user_account) > 0:
         raise BusinessException(ErrorCode.PARAMS_ERROR, f"账号重复：{user_account}")
 
     user_id = await user_repo.generate_unique_id(db)
-    user = user_repo.add(db, user_id, user_account, encrypt_password(user_password), user_name.strip(), UserRole.USER.value)
+    user = user_repo.add(
+        db, user_id, user_account, encrypt_password(user_password), user_name.strip(), UserRole.USER.value
+    )
     await db.commit()
     await db.refresh(user)
     return user.id
@@ -173,9 +173,7 @@ def _apply_sort(stmt: Select, sort_field: str | None, sort_order: str | None) ->
     return stmt.order_by(order_field.asc() if sort_order == "ascend" else order_field.desc())
 
 
-def _validate_register_params(
-    user_account: str, user_password: str, check_password: str, user_name: str
-) -> None:
+def _validate_register_params(user_account: str, user_password: str, check_password: str, user_name: str) -> None:
     if not user_account or not user_password or not check_password:
         raise BusinessException(ErrorCode.PARAMS_ERROR, "参数为空")
     if not user_name or not user_name.strip():

@@ -241,7 +241,9 @@ class MemoryTaskStore:
 
     async def get_watermark(self, session_id: str) -> int:
         """读取会话消费水位（已消费的最大 chat_message.seq）；无记录返回 0。"""
-        val = await memory_client.fetchval("SELECT last_seq FROM agent.memory_watermark WHERE session_id = $1", session_id)
+        val = await memory_client.fetchval(
+            "SELECT last_seq FROM agent.memory_watermark WHERE session_id = $1", session_id
+        )
         return int(val or 0)
 
     async def get_watermark_full(self, session_id: str) -> dict | None:

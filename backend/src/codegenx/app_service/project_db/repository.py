@@ -14,9 +14,7 @@ async def get_by_app(db: AsyncSession, app_id: str) -> AppDatabaseAccount | None
 
 async def get_by_schema(db: AsyncSession, schema_name: str) -> AppDatabaseAccount | None:
     """按 schema 名查登记记录（一个 schema 只允许登记给一个项目）。"""
-    result = await db.execute(
-        select(AppDatabaseAccount).where(AppDatabaseAccount.schema_name == schema_name)
-    )
+    result = await db.execute(select(AppDatabaseAccount).where(AppDatabaseAccount.schema_name == schema_name))
     return result.scalars().first()
 
 

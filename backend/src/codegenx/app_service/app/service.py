@@ -50,9 +50,7 @@ class AppService:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
 
-    async def create_app(
-        self, app_add_request: AppAddRequest, login_user: JWTUser, trace_id: str | None = None
-    ) -> str:
+    async def create_app(self, app_add_request: AppAddRequest, login_user: JWTUser, trace_id: str | None = None) -> str:
         app_name = app_add_request.app_name.strip()
         ThrowUtils.throw_if(not app_name, ErrorCode.PARAMS_ERROR, "项目名称不能为空")
         ThrowUtils.throw_if(len(app_name) > 20, ErrorCode.PARAMS_ERROR, "项目名称不能超过20字")
@@ -72,9 +70,7 @@ class AppService:
         created_schema = False
         try:
             # 业务库授权：与 app 同一事务写入。未指定则按 PUBLIC_DATASETS 全量（存量行为）
-            insert_default_datasets(
-                self.db, str(app.id), app_add_request.datasets, str(login_user.user_id)
-            )
+            insert_default_datasets(self.db, str(app.id), app_add_request.datasets, str(login_user.user_id))
 
             # 能力授权初始化（PG 独立事务，失败时按 appId 补偿清理）
             await grant_service.init_app_grants(str(app.id))
@@ -220,15 +216,11 @@ class AppService:
         await self.db.commit()
         return True
 
-    async def list_my_app_vo_by_page(
-        self, query_request: AppQueryRequest, login_user: JWTUser
-    ) -> PageData[AppVO]:
+    async def list_my_app_vo_by_page(self, query_request: AppQueryRequest, login_user: JWTUser) -> PageData[AppVO]:
         # 我参与的项目：属主或成员
         return await self._list_app_vo_by_page(query_request, login_user=login_user)
 
-    async def list_all_app_vo_by_page(
-        self, query_request: AppQueryRequest, login_user: JWTUser
-    ) -> PageData[AppVO]:
+    async def list_all_app_vo_by_page(self, query_request: AppQueryRequest, login_user: JWTUser) -> PageData[AppVO]:
         self._require_admin(login_user)
         return await self._list_app_vo_by_page(query_request)
 

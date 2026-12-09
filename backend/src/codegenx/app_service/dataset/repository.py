@@ -14,9 +14,7 @@ from db.postgres.tables.platform import AppDataset
 async def list_rows(db: AsyncSession, app_id: str) -> list[AppDataset]:
     """列出项目全部授权记录，按 db+schema 排序。"""
     result = await db.execute(
-        select(AppDataset)
-        .where(AppDataset.app_id == app_id)
-        .order_by(AppDataset.db_name, AppDataset.schema_name)
+        select(AppDataset).where(AppDataset.app_id == app_id).order_by(AppDataset.db_name, AppDataset.schema_name)
     )
     return list(result.scalars().all())
 
@@ -31,17 +29,13 @@ async def list_rows_by_app_ids(db: AsyncSession, app_ids: set[str]) -> list[AppD
 
 async def query_allowed_pairs(db: AsyncSession, app_id: str) -> list[tuple[str, str]]:
     """直读项目授权的 (db_name, schema_name) 二元组（不去重，由调用方决定）。"""
-    result = await db.execute(
-        select(AppDataset.db_name, AppDataset.schema_name).where(AppDataset.app_id == app_id)
-    )
+    result = await db.execute(select(AppDataset.db_name, AppDataset.schema_name).where(AppDataset.app_id == app_id))
     return [(row.db_name, row.schema_name) for row in result.all()]
 
 
 def add(db: AsyncSession, app_id: str, db_name: str, schema_name: str, granted_by: str) -> None:
     """新增一条授权记录（调用方负责 flush/commit）。"""
-    db.add(
-        AppDataset(app_id=app_id, db_name=db_name, schema_name=schema_name, granted_by=granted_by)
-    )
+    db.add(AppDataset(app_id=app_id, db_name=db_name, schema_name=schema_name, granted_by=granted_by))
 
 
 async def delete_by_app(db: AsyncSession, app_id: str) -> None:

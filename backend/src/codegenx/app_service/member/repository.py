@@ -35,18 +35,14 @@ async def get_users_by_ids(db: AsyncSession, user_ids: list[str]) -> dict[str, U
 
 
 async def get_member(db: AsyncSession, app_id: str, user_id: str) -> AppMember | None:
-    result = await db.execute(
-        select(AppMember).where(AppMember.app_id == app_id, AppMember.user_id == user_id)
-    )
+    result = await db.execute(select(AppMember).where(AppMember.app_id == app_id, AppMember.user_id == user_id))
     return result.scalars().first()
 
 
 async def get_members_by_ids(db: AsyncSession, app_id: str, user_ids: list[str]) -> dict[str, AppMember]:
     if not user_ids:
         return {}
-    result = await db.execute(
-        select(AppMember).where(AppMember.app_id == app_id, AppMember.user_id.in_(user_ids))
-    )
+    result = await db.execute(select(AppMember).where(AppMember.app_id == app_id, AppMember.user_id.in_(user_ids)))
     return {member.user_id: member for member in result.scalars()}
 
 

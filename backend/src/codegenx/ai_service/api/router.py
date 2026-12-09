@@ -56,9 +56,7 @@ async def list_dataset_candidates(
 
     供项目编辑页/管理端的「可访问业务库」多选使用；实际授权存 platform.app_dataset。
     """
-    return success(
-        data=[{"value": f"{d['db']}.{d['schema']}", "label": d["label"]} for d in PUBLIC_DATASETS]
-    )
+    return success(data=[{"value": f"{d['db']}.{d['schema']}", "label": d["label"]} for d in PUBLIC_DATASETS])
 
 
 @chat_router.get("/datasets")

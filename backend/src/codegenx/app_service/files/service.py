@@ -96,9 +96,7 @@ async def download_code_file(db: AsyncSession, app_id: str, file_path: str, logi
     return target
 
 
-async def save_code_file(
-    db: AsyncSession, app_id: str, file_path: str, content: str, login_user: JWTUser
-) -> bool:
+async def save_code_file(db: AsyncSession, app_id: str, file_path: str, content: str, login_user: JWTUser) -> bool:
     app = await _participant_app(db, app_id, login_user)
     ThrowUtils.throw_if(
         len(content.encode("utf-8")) > MAX_UPLOAD_FILE_SIZE,
@@ -131,9 +129,7 @@ async def create_folder(db: AsyncSession, app_id: str, dir_path: str, login_user
     return True
 
 
-async def upload_file(
-    db: AsyncSession, app_id: str, file_path: str, content: bytes, login_user: JWTUser
-) -> bool:
+async def upload_file(db: AsyncSession, app_id: str, file_path: str, content: bytes, login_user: JWTUser) -> bool:
     app = await _participant_app(db, app_id, login_user)
     ThrowUtils.throw_if(
         len(content) > MAX_UPLOAD_FILE_SIZE,
@@ -160,9 +156,7 @@ async def delete_node(db: AsyncSession, app_id: str, node_path: str, login_user:
     return True
 
 
-async def rename_node(
-    db: AsyncSession, app_id: str, old_path: str, new_path: str, login_user: JWTUser
-) -> bool:
+async def rename_node(db: AsyncSession, app_id: str, old_path: str, new_path: str, login_user: JWTUser) -> bool:
     app = await _participant_app(db, app_id, login_user)
     code_dir = get_code_dir(login_user.user_id, app.id)
     old_target = _resolve_in_code_dir(code_dir, old_path)

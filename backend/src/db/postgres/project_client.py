@@ -19,9 +19,7 @@ from db.postgres.pool_cache import DEFAULT_COMMAND_TIMEOUT
 from shared.config.config import Settings, get_settings
 
 
-def project_dsn(
-    account: str, password: str, database: str,     settings: Settings | None = None
-) -> str:
+def project_dsn(account: str, password: str, database: str, settings: Settings | None = None) -> str:
     """用户项目库 DSN：host/port 来自项目库独立配置，账密来自登记记录。"""
     s = settings or get_settings()
     return build_dsn(s.postgres_project_host, s.postgres_project_port, account, password, database)

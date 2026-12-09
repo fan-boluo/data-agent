@@ -42,12 +42,14 @@ def _quote_ident(name: str) -> str:
 
 _PROJECT_ID_RE = re.compile(r"^[A-Za-z0-9_]+$")
 
+
 def account_name(app_id: str) -> str:
     """按 user_<app_id> 规则生成项目账号名。"""
     project_id = str(app_id or "").strip()
     if not _PROJECT_ID_RE.match(project_id):
         raise ValueError(f"非法项目 ID: {app_id}")
     return f"{get_settings().postgres_project_user_prefix}{project_id}"
+
 
 def build_credentials(app_id: str, schema: str) -> ProjectCredentials:
     """新项目登记：账号按 user_<app_id> 生成，口令留空由运维建账号后填入。"""
@@ -65,8 +67,7 @@ async def get_credentials(db: AsyncSession, app_id: str) -> ProjectCredentials:
     row = await account_repo.get_by_app(db, app_id)
     if row is None:
         raise RuntimeError(
-            f"项目 {app_id} 未登记数据库账号：请先在 platform.app_database_account "
-            "登记 schema 与账号口令"
+            f"项目 {app_id} 未登记数据库账号：请先在 platform.app_database_account 登记 schema 与账号口令"
         )
     return ProjectCredentials(
         database=row.database_name,

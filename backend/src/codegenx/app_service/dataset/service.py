@@ -80,9 +80,7 @@ def _pairs_from_refs(refs: list[DatasetRef] | None) -> set[tuple[str, str]]:
     return pairs
 
 
-def insert_default_datasets(
-    db: AsyncSession, app_id: str, refs: list[DatasetRef] | None, granted_by: str
-) -> None:
+def insert_default_datasets(db: AsyncSession, app_id: str, refs: list[DatasetRef] | None, granted_by: str) -> None:
     """把授权引用写入 app_dataset（调用方负责 flush/commit）。
 
     未指定时按 PUBLIC_DATASETS 全量；显式传入时校验必须在登记目录内，

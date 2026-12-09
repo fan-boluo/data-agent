@@ -68,7 +68,10 @@ class MonitorService:
             ThrowUtils.throw(ErrorCode.NOT_FOUND_ERROR, "session not found")
         stat = self._stats_by_trace(stat_rows)
         user_inputs = self._match_user_inputs(turn_rows, message_rows)
-        return [self._map_turn_row(row, stat.get(row["trace_id"], {}), user_inputs.get(row["trace_id"], "")) for row in turn_rows]
+        return [
+            self._map_turn_row(row, stat.get(row["trace_id"], {}), user_inputs.get(row["trace_id"], ""))
+            for row in turn_rows
+        ]
 
     async def get_turn_spans(self, session_id: str, turn_id: str) -> TurnSpanTree:
         trace, spans = await self._repository.get_turn_spans_data(session_id, turn_id)
