@@ -1,7 +1,8 @@
 """业务库数据集用例：项目授权管理 + 数据集目录 + 问答白名单选择。
 
 数据集选择权限（白名单 = 项目授权 ∩ PUBLIC_SCHEMAS）原先散落在 access 与
-AppService 中，现统一收口到本模块，业务库目录与连接配置在 db.postgres.business_client。
+AppService 中，现统一收口到本模块；业务库目录在 db.postgres.dataset_catalog，
+连接配置在 db.postgres.business_client。
 
 权限敏感，默认直读库不缓存；单实例高频读可按需开启 TTL 缓存（见 _DATASET_CACHE_TTL）。
 """
@@ -19,7 +20,7 @@ from codegenx.app_service.dataset import repository as dataset_repo
 from codegenx.app_service.dataset.request import DatasetRef
 from codegenx.app_service.dataset.vo import AppDatasetVO
 from codegenx.gateway.middleware.jwt_auth import JWTUser
-from db.postgres.business_client import PUBLIC_DATASETS
+from db.postgres.dataset_catalog import PUBLIC_DATASETS
 from shared.exceptions.business_exception import BusinessException
 from shared.exceptions.error_code import ErrorCode
 from shared.exceptions.throw_utils import ThrowUtils
@@ -42,19 +43,19 @@ def invalidate_dataset_cache(app_id: str | None = None) -> None:
 # ------------------------------------------------------------ 数据集目录
 
 
-def dataset_labels() -> dict[tuple[str, str], str | None]:
+def dataset_labels() -> dict[tuple[str, str], str]:
     """(db, schema) → label 映射，供授权 VO 反查展示名。"""
-    return {(d["db"], d["schema"]): d.get("label") for d in PUBLIC_DATASETS}
+    return {(d.db, d.schema): d.label for d in PUBLIC_DATASETS}
 
 
 def dataset_candidates() -> list[dict[str, str]]:
     """全部可授权数据集候选项（仅 value/label，不含连接信息）。"""
-    return [{"value": f"{d['db']}.{d['schema']}", "label": d["label"]} for d in PUBLIC_DATASETS]
+    return [{"value": d.full_name, "label": d.label} for d in PUBLIC_DATASETS]
 
 
 def dataset_label_map() -> dict[str, str]:
     """'db.schema' → label 映射。"""
-    return {f"{d['db']}.{d['schema']}": d["label"] for d in PUBLIC_DATASETS}
+    return {d.full_name: d.label for d in PUBLIC_DATASETS}
 
 
 # ------------------------------------------------------------ 项目授权管理
@@ -66,7 +67,7 @@ def _pairs_from_refs(refs: list[DatasetRef] | None) -> set[tuple[str, str]]:
     显式传入但字段缺失的引用直接报错，不静默丢弃——避免实际授权与用户意图不一致。
     """
     if refs is None:
-        return {(d["db"], d["schema"]) for d in PUBLIC_DATASETS}
+        return {(d.db, d.schema) for d in PUBLIC_DATASETS}
     pairs: set[tuple[str, str]] = set()
     for ref in refs:
         db_name = str(ref.db_name or "").strip()

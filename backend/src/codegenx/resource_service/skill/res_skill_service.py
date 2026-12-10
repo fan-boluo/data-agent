@@ -10,8 +10,8 @@ from shared import log
 from shared.exceptions.error_code import ErrorCode
 from shared.exceptions.throw_utils import ThrowUtils
 
-from ..schema import AppGrantUpdateRequest, AppSkillGrantVO, PlatformSkillVO, SkillUpdateRequest
-from . import repository as skill_repo
+from ..resource_schema import AppGrantUpdateRequest, AppSkillGrantVO, PlatformSkillVO, SkillUpdateRequest
+from . import res_skill_repo as skill_repo
 
 # ---------------------- 平台技能 ----------------------
 

@@ -35,9 +35,7 @@ async def register(db: AsyncSession, user_account: str, user_password: str, chec
         raise BusinessException(ErrorCode.PARAMS_ERROR, f"账号重复：{user_account}")
 
     user_id = await user_repo.generate_unique_id(db)
-    user = user_repo.add(
-        db, user_id, user_account, encrypt_password(user_password), user_name.strip()
-    )
+    user = user_repo.add(db, user_id, user_account, encrypt_password(user_password), user_name.strip())
     await grant_role(db, user_id, UserRole.USER)
     await db.commit()
     await db.refresh(user)

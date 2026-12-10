@@ -7,9 +7,9 @@ from __future__ import annotations
 
 from shared import log
 
-from ..schema import AppGrantListVO
-from ..skill import service as skill_service
-from ..tool import service as tool_service
+from ..resource_schema import AppGrantListVO
+from ..skill import res_skill_service as skill_service
+from ..tool import res_tool_service as tool_service
 
 
 async def list_app_grants(app_id: str) -> AppGrantListVO:

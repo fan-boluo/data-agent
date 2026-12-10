@@ -96,9 +96,13 @@ async def add_role(
     await require_manager(db, login_user)
     code = role_code.strip()
     name = role_name.strip()
-    ThrowUtils.throw_if(not _ROLE_CODE_PATTERN.match(code), ErrorCode.PARAMS_ERROR, "角色编码只能为小写字母、数字和下划线，且以字母开头")
+    ThrowUtils.throw_if(
+        not _ROLE_CODE_PATTERN.match(code), ErrorCode.PARAMS_ERROR, "角色编码只能为小写字母、数字和下划线，且以字母开头"
+    )
     ThrowUtils.throw_if(not name, ErrorCode.PARAMS_ERROR, "角色名称不能为空")
-    ThrowUtils.throw_if(await role_repo.get_role_by_code(db, code) is not None, ErrorCode.PARAMS_ERROR, "角色编码已存在")
+    ThrowUtils.throw_if(
+        await role_repo.get_role_by_code(db, code) is not None, ErrorCode.PARAMS_ERROR, "角色编码已存在"
+    )
 
     # 角色类型严格按权限放行：admin 建系统角色，业务库管理员建业务角色；其他角色不可新增
     is_admin = await role_repo.has_active_role_by_code(db, login_user.user_id, UserRole.ADMIN)
@@ -148,7 +152,9 @@ async def remove_member(db: AsyncSession, login_user: JWTUser, role_code: str, u
         raise BusinessException(ErrorCode.NOT_FOUND_ERROR, "该用户不持有此角色")
     binding.is_delete = 1
     await db.commit()
-    log.info("role-service remove member roleCode={} userId={} operator={}", role.role_code, user_id, login_user.user_id)
+    log.info(
+        "role-service remove member roleCode={} userId={} operator={}", role.role_code, user_id, login_user.user_id
+    )
     return True
 
 
@@ -179,7 +185,9 @@ async def set_members(db: AsyncSession, login_user: JWTUser, role_code: str, use
                 binding.is_delete = 1
 
     await db.commit()
-    log.info("role-service set members roleCode={} count={} operator={}", role.role_code, len(target_ids), login_user.user_id)
+    log.info(
+        "role-service set members roleCode={} count={} operator={}", role.role_code, len(target_ids), login_user.user_id
+    )
     return True
 
 

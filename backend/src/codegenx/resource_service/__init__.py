@@ -6,10 +6,10 @@
 
 from __future__ import annotations
 
-from .agent.service import get_unavailable_agent_names
+from .agent.res_agent_service import get_unavailable_agent_names
 from .grant.service import init_app_grants, remove_app_grants
-from .skill.service import get_disabled_skill_codes
-from .tool.service import get_disabled_tool_codes
+from .skill.res_skill_service import get_disabled_skill_codes
+from .tool.res_tool_service import get_disabled_tool_codes
 
 __all__ = [
     "get_disabled_skill_codes",

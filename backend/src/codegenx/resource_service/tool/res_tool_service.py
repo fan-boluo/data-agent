@@ -10,9 +10,9 @@ from shared import log
 from shared.exceptions.error_code import ErrorCode
 from shared.exceptions.throw_utils import ThrowUtils
 
-from ..schema import AppGrantUpdateRequest, AppToolGrantVO, PlatformToolVO, ToolUpdateRequest
-from ..skill import service as skill_service
-from . import repository as tool_repo
+from ..resource_schema import AppGrantUpdateRequest, AppToolGrantVO, PlatformToolVO, ToolUpdateRequest
+from ..skill import res_skill_service as skill_service
+from . import res_tool_repo as tool_repo
 
 # ---------------------- 平台工具 ----------------------
 

@@ -67,7 +67,9 @@ async def get_user_by_id(db: AsyncSession, user_id: str) -> User | None:
 
 async def get_binding(db: AsyncSession, user_id: str, role_id: int) -> UserRoleTable | None:
     """含逻辑删除记录，便于重新授予时恢复。"""
-    return await db.scalar(select(UserRoleTable).where(UserRoleTable.user_id == user_id, UserRoleTable.role_id == role_id))
+    return await db.scalar(
+        select(UserRoleTable).where(UserRoleTable.user_id == user_id, UserRoleTable.role_id == role_id)
+    )
 
 
 def add_binding(db: AsyncSession, user_id: str, role_id: int) -> UserRoleTable:

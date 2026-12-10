@@ -193,7 +193,9 @@ class Role(PlatformBase):
 
     # PG 方言下 BigInteger 主键默认 autoincrement=True → BIGSERIAL
     id: Mapped[int] = mapped_column(sa.BigInteger, primary_key=True, autoincrement=True, comment="自增主键")
-    role_code: Mapped[str] = mapped_column(sa.String(64), nullable=False, comment="角色编码（唯一，如 admin/project_admin）")
+    role_code: Mapped[str] = mapped_column(
+        sa.String(64), nullable=False, comment="角色编码（唯一，如 admin/project_admin）"
+    )
     role_name: Mapped[str] = mapped_column(sa.String(64), nullable=False, comment="角色名称")
     role_type: Mapped[str] = mapped_column(
         sa.String(16), nullable=False, default="系统", server_default=sa.text("'系统'"), comment="类型：系统/业务"

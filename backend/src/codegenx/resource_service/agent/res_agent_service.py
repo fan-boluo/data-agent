@@ -14,8 +14,8 @@ from shared import log
 from shared.exceptions.error_code import ErrorCode
 from shared.exceptions.throw_utils import ThrowUtils
 
-from ..schema import AgentModelStateVO, AgentUpdateRequest, PlatformAgentVO
-from . import repository
+from ..resource_schema import AgentModelStateVO, AgentUpdateRequest, PlatformAgentVO
+from . import res_agent_repo
 
 if TYPE_CHECKING:
     from codegenx.ai_service.agent.agent_registry import AgentSpec
