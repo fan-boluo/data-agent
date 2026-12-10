@@ -7,7 +7,7 @@ from redis.asyncio import Redis
 
 from codegenx.gateway.middleware.auth import JWTUser, require_role
 from codegenx.gateway.services.blacklist_service import BlacklistService
-from codegenx.user_service.user_enums import UserRole
+from codegenx.user_service.role.role_enum import UserRole
 from db.redis.redis_client import get_redis_client
 from shared.schema.common import BaseResponse, CamelBaseModel
 from shared.utils.result_utils import success

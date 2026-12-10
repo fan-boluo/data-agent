@@ -1,9 +1,10 @@
-"""platform schema 表结构声明（平台账号、项目权限与项目数据库账号）。
+"""platform schema 表结构声明（平台账号、项目权限、角色与项目数据库账号）。
 
-5 张表：
+7 张表：
   - platform.user / platform.app / platform.app_member：原 MySQL 三表迁入，列名转 snake_case；
   - platform.app_dataset：项目→业务库授权（PUBLIC_DATASETS 的 db + schema）；
-  - platform.app_database_account：项目 schema 对应的数据库账号登记。
+  - platform.app_database_account：项目 schema 对应的数据库账号登记；
+  - platform.role / platform.user_role：角色定义与用户-角色多对多绑定。
 
 表结构真源：init/pg_platform_schema.sql
 约定：本文件是 platform schema 唯一声明处，alembic 与各业务域 ORM 共用这一份 metadata。
@@ -181,12 +182,71 @@ class AppDatabaseAccount(PlatformBase):
     )
 
 
+# ------------------------------------------------------------
+# platform.role：角色定义（内置角色 + 业务角色）
+# ------------------------------------------------------------
+class Role(PlatformBase):
+    """角色定义：内置角色不可删除，业务角色可新增。"""
+
+    __tablename__ = "role"
+    __table_args__ = (
+        sa.Index("uk_role_code", "role_code", unique=True),
+        {"comment": "角色定义（内置角色 + 业务角色）"},
+    )
+
+    id: Mapped[str] = mapped_column(sa.String(32), primary_key=True, comment="id（role_xxxx，服务层生成）")
+    role_code: Mapped[str] = mapped_column(sa.String(64), nullable=False, comment="角色编码（唯一，如 admin/project_admin）")
+    role_name: Mapped[str] = mapped_column(sa.String(64), nullable=False, comment="角色名称")
+    role_type: Mapped[str] = mapped_column(
+        sa.String(16), nullable=False, default="business", server_default=sa.text("'business'"), comment="类型：builtin/business"
+    )
+    description: Mapped[str | None] = mapped_column(sa.String(255), nullable=True, comment="角色描述")
+    create_time: Mapped[datetime] = mapped_column(
+        tstz_column(), nullable=False, default=utcnow, server_default=now_default(), comment="创建时间"
+    )
+    update_time: Mapped[datetime] = mapped_column(
+        tstz_column(), nullable=False, default=utcnow, onupdate=utcnow, server_default=now_default(), comment="更新时间"
+    )
+    is_delete: Mapped[int] = mapped_column(
+        sa.SMALLINT(), nullable=False, default=0, server_default=sa.text("0"), comment="是否删除：0/1"
+    )
+
+
+# ------------------------------------------------------------
+# platform.user_role：用户-角色绑定（一个用户可拥有多个角色）
+# ------------------------------------------------------------
+class UserRole(PlatformBase):
+    """用户-角色绑定：逻辑删除（is_delete=1），重新授予时恢复原记录。"""
+
+    __tablename__ = "user_role"
+    __table_args__ = (
+        sa.Index("uk_user_role", "user_id", "role_id", unique=True),
+        sa.Index("idx_user_role_role", "role_id"),
+        {"comment": "用户-角色绑定（一个用户多个角色）"},
+    )
+
+    id: Mapped[int] = mapped_column(sa.BigInteger, sa.Identity(), primary_key=True, comment="自增主键")
+    user_id: Mapped[str] = mapped_column(sa.String(32), nullable=False, comment="用户 id（user_xxxx）")
+    role_id: Mapped[str] = mapped_column(sa.String(32), nullable=False, comment="角色 id（role_xxxx）")
+    create_time: Mapped[datetime] = mapped_column(
+        tstz_column(), nullable=False, default=utcnow, server_default=now_default(), comment="授予时间"
+    )
+    update_time: Mapped[datetime] = mapped_column(
+        tstz_column(), nullable=False, default=utcnow, onupdate=utcnow, server_default=now_default(), comment="更新时间"
+    )
+    is_delete: Mapped[int] = mapped_column(
+        sa.SMALLINT(), nullable=False, default=0, server_default=sa.text("0"), comment="是否删除：0/1"
+    )
+
+
 __all__ = [
     "App",
     "AppDatabaseAccount",
     "AppDataset",
     "AppMember",
     "PlatformBase",
+    "Role",
     "User",
+    "UserRole",
     "metadata",
 ]

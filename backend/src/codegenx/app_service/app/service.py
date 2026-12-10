@@ -29,6 +29,7 @@ from codegenx.app_service.dataset.service import (
 from codegenx.app_service.project_db import service as project_db_service
 from codegenx.gateway.middleware.jwt_auth import JWTUser
 from codegenx.resource_service.grant import service as grant_service
+from codegenx.user_service.role import grant_project_admin
 from db.postgres.tables.platform import App, AppDataset
 from shared import log
 from shared.constants import get_code_dir
@@ -69,6 +70,9 @@ class AppService:
 
         created_schema = False
         try:
+            # 项目创建人自动获得全局「项目管理员」角色，同事务写入（无独立 commit）
+            await grant_project_admin(self.db, login_user.user_id)
+
             # 业务库授权：与 app 同一事务写入。未指定则按 PUBLIC_DATASETS 全量（存量行为）
             insert_default_datasets(self.db, str(app.id), app_add_request.datasets, str(login_user.user_id))
 

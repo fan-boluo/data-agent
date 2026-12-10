@@ -28,9 +28,13 @@ router.beforeEach(async (to) => {
     return redirect
   }
 
+  // 角色管理：管理员或业务库管理员可访问；其余 /admin 页面仅管理员可访问
   const toUrl = to.fullPath
+  const canManageRole =
+    loginUser?.userRole === 'admin' || !!loginUser?.roleCodes?.includes('biz_db_admin')
   if (toUrl.startsWith('/admin')) {
-    if (!loginUser || loginUser.userRole !== 'admin') {
+    const allowed = toUrl.startsWith('/admin/roleManage') ? canManageRole : loginUser?.userRole === 'admin'
+    if (!allowed) {
       message.error('没有权限')
       return `/user/login?redirect=${to.fullPath}`
     }

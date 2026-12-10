@@ -7,7 +7,7 @@
 from fastapi import HTTPException, Request, Response
 
 from codegenx.gateway.middleware.jwt_auth import JWTAuth, JWTUser
-from codegenx.user_service.user_enums import UserRole
+from codegenx.user_service.role.role_enum import UserRole
 from shared.exceptions.business_exception import BusinessException
 
 # 你的错误码、角色枚举

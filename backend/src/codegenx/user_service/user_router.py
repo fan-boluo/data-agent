@@ -89,10 +89,7 @@ async def get_login(
     jwt_user: JWTUser = Depends(require_login),
     db=Depends(get_db_session),
 ) -> BaseResponse[LoginUserVO]:
-    user = await account.get_by_id(db, jwt_user.user_id)
-    if user is None:
-        raise BusinessException(ErrorCode.NOT_FOUND_ERROR, "用户不存在")
-    return success(LoginUserVO.model_validate(user))
+    return success(await account.get_login_vo(db, jwt_user.user_id))
 
 
 @router.get("/get", response_model=BaseResponse[UserVO])

@@ -76,7 +76,7 @@ from codegenx.ai_service.eval.run.vo import (
     RunItemDetailResponse,
 )
 from codegenx.gateway.middleware.auth import require_role
-from codegenx.user_service.user_enums import UserRole
+from codegenx.user_service.role.role_enum import UserRole
 from shared.schema.common import BaseResponse
 from shared.utils.result_utils import success
 

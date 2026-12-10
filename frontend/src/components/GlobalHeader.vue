@@ -112,6 +112,7 @@ import {
   HomeOutlined,
   AppstoreOutlined,
   UserOutlined,
+  SafetyCertificateOutlined,
   DashboardOutlined,
   LineChartOutlined,
   ExperimentOutlined,
@@ -172,6 +173,13 @@ const originItems: MenuProps['items'] = [
     icon: () => h(UserOutlined),
     label: '用户管理',
     title: '用户管理',
+  },
+  {
+    // 角色管理：管理员 / 业务库管理员可见
+    key: '/admin/roleManage',
+    icon: () => h(SafetyCertificateOutlined),
+    label: '角色管理',
+    title: '角色管理',
   },
   {
     // 平台层：仅管理员可见，平台资源总开关与平台级配置
@@ -270,7 +278,13 @@ const filterMenus = (items: MenuProps['items']): MenuProps['items'] => {
       if (filtered?.length) out.push({ ...item, children: filtered })
       continue
     }
-    if (key.startsWith('/admin') && loginUserStore.loginUser.userRole !== 'admin') continue
+    const canManageRole =
+      loginUserStore.loginUser.userRole === 'admin' ||
+      !!loginUserStore.loginUser.roleCodes?.includes('biz_db_admin')
+    if (key.startsWith('/admin')) {
+      const allowed = key === '/admin/roleManage' ? canManageRole : loginUserStore.loginUser.userRole === 'admin'
+      if (!allowed) continue
+    }
     out.push(item)
   }
   return out

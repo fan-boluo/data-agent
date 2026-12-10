@@ -52,7 +52,7 @@ from codegenx.ai_service.schedule.memory_task_store import (
 from codegenx.ai_service.utils.config import config
 from codegenx.gateway.middleware.auth import require_role
 from codegenx.gateway.middleware.jwt_auth import JWTUser
-from codegenx.user_service.user_enums import UserRole
+from codegenx.user_service.role.role_enum import UserRole
 from shared.exceptions.business_exception import BusinessException
 from shared.exceptions.error_code import ErrorCode
 from shared.utils.result_utils import success

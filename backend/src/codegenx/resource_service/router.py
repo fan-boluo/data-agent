@@ -30,7 +30,7 @@ from codegenx.resource_service.schema import (
 )
 from codegenx.resource_service.skill import service as skill_service
 from codegenx.resource_service.tool import service as tool_service
-from codegenx.user_service.user_enums import UserRole
+from codegenx.user_service.role.role_enum import UserRole
 from db.postgres.orm_session import get_db_session
 from db.postgres.tables.platform import App
 from shared.exceptions.error_code import ErrorCode

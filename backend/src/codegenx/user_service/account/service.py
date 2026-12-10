@@ -11,9 +11,10 @@ from sqlalchemy import Select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from codegenx.user_service.account import repository as user_repo
-from codegenx.user_service.account.vo import UserVO
+from codegenx.user_service.account.vo import LoginUserVO, UserVO
+from codegenx.user_service.role import active_role_codes
+from codegenx.user_service.role.role_enum import UserRole
 from codegenx.user_service.security_utils import encrypt_password
-from codegenx.user_service.user_enums import UserRole
 from db.postgres.tables.platform import User
 from shared.constants import DEFAULT_PAGE_NUM, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
 from shared.exceptions.business_exception import BusinessException
@@ -51,6 +52,24 @@ async def login(db: AsyncSession, user_account: str, user_password: str):
 
 async def get_by_id(db: AsyncSession, user_id: str):
     return await user_repo.get_by_id(db, user_id)
+
+
+async def get_login_vo(db: AsyncSession, user_id: str) -> LoginUserVO:
+    """登录用户信息：账号字段 + 新角色编码（admin 仍走 user_role 旧字段）。"""
+    user = await user_repo.get_by_id(db, user_id)
+    if user is None:
+        raise BusinessException(ErrorCode.NOT_FOUND_ERROR, "用户不存在")
+    codes = await active_role_codes(db, user_id)
+    return LoginUserVO(
+        id=user.id,
+        user_account=user.user_account,
+        user_name=user.user_name,
+        user_profile=user.user_profile,
+        user_role=user.user_role,
+        role_codes=codes,
+        create_time=user.create_time,
+        update_time=user.update_time,
+    )
 
 
 async def add_user(

@@ -35,7 +35,7 @@ from codegenx.app_service.member.request import (
 )
 from codegenx.app_service.member.vo import AppMemberVO
 from codegenx.gateway.middleware.auth import JWTUser, require_login, require_role
-from codegenx.user_service.user_enums import UserRole
+from codegenx.user_service.role.role_enum import UserRole
 from db.postgres.orm_session import get_db_session
 from shared import log
 from shared.constants import MAX_UPLOAD_FILE_SIZE

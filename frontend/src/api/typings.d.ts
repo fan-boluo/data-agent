@@ -57,6 +57,59 @@ declare namespace API {
     message: string
   }
 
+  type BaseResponseListRoleVO_ = {
+    /** Code */
+    code: number
+    data?: RoleVO[] | null
+    /** Message */
+    message: string
+  }
+
+  type BaseResponseListRoleMemberVO_ = {
+    /** Code */
+    code: number
+    data?: RoleMemberVO[] | null
+    /** Message */
+    message: string
+  }
+
+  type RoleVO = {
+    id?: string | null
+    /** 角色编码 */
+    roleCode?: string | null
+    /** 角色名称 */
+    roleName?: string | null
+    /** 类型：builtin/business */
+    roleType?: string | null
+    description?: string | null
+    /** 成员数 */
+    memberCount?: number
+    createTime?: string | null
+  }
+
+  type RoleMemberVO = {
+    userId?: string | null
+    userAccount?: string | null
+    userName?: string | null
+    userRole?: string | null
+  }
+
+  type RoleAddRequest = {
+    /** 小写字母、数字、下划线，以字母开头 */
+    roleCode: string
+    roleName: string
+    description?: string | null
+  }
+
+  type RoleMemberRequest = {
+    roleCode: string
+    userId: string
+  }
+
+  type listRoleMembersApiRoleMembersGetParams = {
+    roleCode: string
+  }
+
   type BaseResponseStr_ = {
     /** Code */
     code: number
@@ -142,6 +195,8 @@ declare namespace API {
     userProfile?: string | null
     /** Userrole */
     userRole?: string | null
+    /** 用户持有的新角色编码 */
+    roleCodes?: string[] | null
     /** Createtime */
     createTime?: string | null
     /** Updatetime */

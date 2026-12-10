@@ -24,6 +24,11 @@ const router = createRouter({
       component: () => import('@/pages/admin/UserManagePage.vue'),
     },
     {
+      path: '/admin/roleManage',
+      name: '角色管理',
+      component: () => import('@/pages/admin/RoleManagePage.vue'),
+    },
+    {
       path: '/admin/appManage',
       name: '项目信息',
       component: () => import('@/pages/admin/AppManagePage.vue'),
