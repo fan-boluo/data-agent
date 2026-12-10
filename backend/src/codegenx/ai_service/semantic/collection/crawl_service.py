@@ -1,5 +1,4 @@
-"""
-PG 元数据采集器：把目标库的 catalog 落到 semantic schema。
+"""采集用例：读取目标 PG 库 catalog 并落到 semantic schema。
 
 采集内容（S0）：
   - schema / 表 / 列 / 主键 / 外键关系，表与列注释作为业务描述的初始值
@@ -11,7 +10,7 @@ PG 元数据采集器：把目标库的 catalog 落到 semantic schema。
   LLM 生成或推断的描述一律先 draft，不得自动置 verified。
 
 用法：
-  python -m codegenx.ai_service.semantic.catalog.pg_crawler \
+  python -m codegenx.ai_service.semantic.collection.crawl_service \
       --name pagila --dsn "postgresql://user:pass@host:5432/pagila"
 """
 
@@ -24,8 +23,14 @@ import os
 
 import asyncpg
 
-from codegenx.ai_service.semantic.store import pg_store
+from codegenx.ai_service.semantic.collection import crawl_repo
+from codegenx.ai_service.semantic.collection.crawl_vo import CrawlSummaryVO
+from db.postgres import dataset_catalog
+from db.postgres.business_client import get_biz_dsn
+from db.postgres.orm_session import session_scope
 from shared import log
+from shared.exceptions.business_exception import BusinessException
+from shared.exceptions.error_code import ErrorCode
 
 _TABLES_SQL = """
 SELECT n.nspname AS schema_name,
@@ -118,9 +123,7 @@ async def crawl(
     name: str,
     dsn: str,
     *,
-    description: str = "",
     domain: str = "",
-    dsn_secret_ref: str = "SEMANTIC_TARGET_DSN",
     embed: bool = True,
     schemas: list[str] | None = None,
 ) -> dict:
@@ -147,103 +150,102 @@ async def crawl(
         pk_by_table.setdefault((row["schema_name"], row["table_name"]), []).append(row["column_name"])
 
     # FK 按约束聚合（复合外键要成对写入 from/to 列）
-    fk_edges: dict[tuple, dict] = {}
+    fk_edges: dict[tuple[str, str, str, str, str], dict[str, list[str]]] = {}
     for row in fks:
-        key = (
+        fk_key = (
             row["schema_name"],
             row["table_name"],
             row["ref_schema"],
             row["ref_table"],
             row["constraint_name"],
         )
-        edge = fk_edges.setdefault(key, {"from": [], "to": []})
+        edge = fk_edges.setdefault(fk_key, {"from": [], "to": []})
         edge["from"].append(row["column_name"])
         edge["to"].append(row["ref_column"])
 
-    ds_id = await pg_store.upsert_datasource(
-        name,
-        dialect="postgres",
-        dsn_secret_ref=dsn_secret_ref,
-        description=description,
-    )
-
-    tables_by_schema: dict[str, list[dict]] = {}
-    for row in tables:
-        tables_by_schema.setdefault(row["schema_name"], []).append(dict(row))
-
-    table_ids: dict[tuple[str, str], int] = {}
+    # 主元数据写入：一个事务内完成，失败整体回滚
     embed_targets: list[tuple[int, str]] = []
+    async with session_scope() as db:
+        ds_id = await crawl_repo.upsert_datasource(db, name)
 
-    for schema_name, schema_tables in tables_by_schema.items():
-        schema_id = await pg_store.upsert_schema(ds_id, schema_name, domain)
-        # 增量同步：读取现有表的 hash，结构未变则跳过 upsert/向量化
-        existing = await pg_store.list_table_hashes(schema_id)
-        for table in schema_tables:
-            key = (schema_name, table["table_name"])
-            cols = columns_by_table.get(key, [])
-            comment = (table["comment"] or "").strip()
-            new_hash = _source_hash(comment, cols)
+        tables_by_schema: dict[str, list[dict]] = {}
+        for row in tables:
+            tables_by_schema.setdefault(row["schema_name"], []).append(dict(row))
 
-            old = existing.get(table["table_name"])
-            if old is not None and old[1] == new_hash:
-                # 表结构未变：复用现有 table_id，跳过列 upsert 与向量化
-                table_ids[key] = old[0]
-                continue
+        table_ids: dict[tuple[str, str], int] = {}
+        for schema_name, schema_tables in tables_by_schema.items():
+            schema_id = await crawl_repo.upsert_schema(db, ds_id, schema_name, domain)
+            # 增量同步：读取现有表的 hash，结构未变则跳过 upsert/向量化
+            existing = await crawl_repo.list_table_hashes(db, schema_id)
+            for table in schema_tables:
+                key = (schema_name, table["table_name"])
+                cols = columns_by_table.get(key, [])
+                comment = (table["comment"] or "").strip()
+                new_hash = _source_hash(comment, cols)
 
-            status = "verified" if comment else "draft"
-            table_id = await pg_store.upsert_table(
-                schema_id,
-                name=table["table_name"],
-                comment=comment,
-                primary_key=pk_by_table.get(key, []),
-                row_estimate=int(table["row_estimate"] or 0),
-                status=status,
-                source_hash=new_hash,
-            )
-            table_ids[key] = table_id
+                old = existing.get(table["table_name"])
+                if old is not None and old[1] == new_hash:
+                    # 表结构未变：复用现有 table_id，跳过列 upsert 与向量化
+                    table_ids[key] = old[0]
+                    continue
 
-            for col in cols:
-                await pg_store.upsert_column(
-                    table_id,
-                    name=col["column_name"],
-                    ordinal=int(col["ordinal"]),
-                    data_type=col["data_type"],
-                    nullable=bool(col["nullable"]),
-                    comment=(col["comment"] or "").strip(),
+                status = "verified" if comment else "draft"
+                table_id = await crawl_repo.upsert_table(
+                    db,
+                    schema_id,
+                    name=table["table_name"],
+                    comment=comment,
+                    business_desc=comment,
+                    primary_key=pk_by_table.get(key, []),
+                    row_estimate=int(table["row_estimate"] or 0),
+                    source_hash=new_hash,
+                    status=status,
                 )
-            await pg_store.prune_columns(table_id, [c["column_name"] for c in cols])
+                table_ids[key] = table_id
 
-            if embed:
-                text = " ".join(
-                    filter(
-                        None,
-                        [
-                            table["table_name"],
-                            comment,
-                            schema_name,
-                        ],
+                for col in cols:
+                    await crawl_repo.upsert_column(
+                        db,
+                        table_id,
+                        name=col["column_name"],
+                        ordinal=int(col["ordinal"]),
+                        data_type=col["data_type"],
+                        nullable=bool(col["nullable"]),
+                        comment=(col["comment"] or "").strip(),
+                        business_desc="",
+                        synonyms=[],
+                        is_pii=False,
+                        cardinality=0,
+                        sample_values=None,
                     )
-                )
-                embed_targets.append((table_id, text))
+                await crawl_repo.prune_columns(db, table_id, [c["column_name"] for c in cols])
 
-        await pg_store.prune_tables(schema_id, [t["table_name"] for t in schema_tables])
+                if embed:
+                    text = " ".join(filter(None, [table["table_name"], comment, schema_name]))
+                    embed_targets.append((table_id, text))
 
-    edges: list[dict] = []
-    for (schema_name, table_name, ref_schema, ref_table, _con), pair in fk_edges.items():
-        from_id = table_ids.get((schema_name, table_name))
-        to_id = table_ids.get((ref_schema, ref_table))
-        if from_id is None or to_id is None:
-            continue
-        edges.append(
-            {
-                "from_table_id": from_id,
-                "to_table_id": to_id,
-                "from_columns": pair["from"],
-                "to_columns": pair["to"],
-            }
-        )
-    relation_count = await pg_store.replace_fk_relations(ds_id, edges, schemas=sorted(scope) or None)
+            await crawl_repo.prune_tables(db, schema_id, [t["table_name"] for t in schema_tables])
 
+        edges: list[dict] = []
+        for (schema_name, table_name, ref_schema, ref_table, _con), pair in fk_edges.items():
+            from_id = table_ids.get((schema_name, table_name))
+            to_id = table_ids.get((ref_schema, ref_table))
+            if from_id is None or to_id is None:
+                continue
+            edges.append(
+                {
+                    "datasource_id": ds_id,
+                    "from_table_id": from_id,
+                    "to_table_id": to_id,
+                    "from_columns": pair["from"],
+                    "to_columns": pair["to"],
+                    "rel_type": "fk",
+                    "provenance": "pg_constraint",
+                }
+            )
+        relation_count = await crawl_repo.replace_fk_relations(db, ds_id, edges, schemas=sorted(scope) or None)
+
+    # 向量化：独立短事务，失败不影响已提交的元数据（关键词通道仍可用）
     embedded = 0
     if embed and embed_targets:
         embedded = await _embed_tables(embed_targets)
@@ -260,6 +262,38 @@ async def crawl(
     return summary
 
 
+async def crawl_datasource(datasource: str, schema_name: str) -> CrawlSummaryVO:
+    """管理端采集用例：从数据集目录解析 (db, schema) 与专属只读账号，触发 catalog 同步。
+
+    schema 为空时采集该库在目录登记的全部 schema（目录即白名单，
+    不把未登记的库内 schema 带进语义层）。
+    """
+    schema = schema_name.strip()
+    dataset = dataset_catalog.get_dataset(datasource.strip(), schema)
+    if dataset is None:
+        raise BusinessException(
+            ErrorCode.PARAMS_ERROR,
+            f"数据集 {datasource}.{schema or '*'} 未在数据集目录中登记",
+        )
+
+    # 按登记项取该数据集专属只读账号（同库多 schema 不串账号）
+    dsn = get_biz_dsn(dataset.db, dataset.schema)
+    if not dsn:
+        raise BusinessException(
+            ErrorCode.PARAMS_ERROR,
+            f"数据集 {dataset.full_name} 的口令未配置，请检查 backend/.env 对应环境变量",
+        )
+
+    schemas = [dataset.schema] if schema else [d.schema for d in dataset_catalog.list_schemas_of(dataset.db)]
+    summary = await crawl(dataset.db, dsn, embed=True, schemas=schemas)
+    return CrawlSummaryVO(
+        schemas=int(summary["schemas"]),
+        tables=int(summary["tables"]),
+        columns=int(summary["columns"]),
+        fk_relations=int(summary["fk_relations"]),
+    )
+
+
 async def _embed_tables(targets: list[tuple[int, str]]) -> int:
     """表卡向量化；失败不影响采集结果（关键词通道仍可用）。"""
     try:
@@ -267,14 +301,18 @@ async def _embed_tables(targets: list[tuple[int, str]]) -> int:
 
         client = get_embedding_client()
         vectors = await client.embed_texts([text for _id, text in targets])
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - 向量化降级，不阻断采集
         log.warning("表卡向量化失败，本次仅采集结构化元数据: {}", exc)
         return 0
 
     count = 0
     for (table_id, _text), vec in zip(targets, vectors, strict=False):
-        await pg_store.update_table_embedding(table_id, vec)
-        count += 1
+        try:
+            async with session_scope() as db:
+                await crawl_repo.update_table_embedding(db, table_id, vec)
+            count += 1
+        except Exception as exc:  # noqa: BLE001 - 单条失败不影响其余
+            log.warning("表卡向量写入失败 table_id={} err={}", table_id, exc)
     return count
 
 
@@ -284,7 +322,6 @@ def main() -> None:
     parser.add_argument(
         "--dsn", default=os.getenv("SEMANTIC_TARGET_DSN", ""), help="目标库只读 DSN，默认取环境变量 SEMANTIC_TARGET_DSN"
     )
-    parser.add_argument("--description", default="", help="数据源说明")
     parser.add_argument("--domain", default="", help="主题域（如 销售/会员）")
     parser.add_argument("--no-embed", action="store_true", help="跳过表卡向量化")
     args = parser.parse_args()
@@ -296,7 +333,6 @@ def main() -> None:
         crawl(
             args.name,
             args.dsn,
-            description=args.description,
             domain=args.domain,
             embed=not args.no_embed,
         )

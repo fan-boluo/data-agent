@@ -22,7 +22,7 @@ from codegenx.app_service import require_participant_by_id, resolve_allowed_sche
 from codegenx.gateway.middleware.auth import require_login
 from codegenx.gateway.middleware.jwt_auth import JWTUser
 from codegenx.gateway.services.rate_limit_service import RateLimitService
-from db.postgres.business_client import PUBLIC_SCHEMAS
+from db.postgres.dataset_catalog import PUBLIC_SCHEMAS
 from db.postgres.orm_session import get_db_session
 from db.redis.redis_client import get_redis_client
 from shared.exceptions.business_exception import BusinessException

@@ -1,28 +1,60 @@
-"""
-语义层在线检索：embedding + 混合召回 + 上下文组装。
+"""在线检索用例：名称型富读 + embedding 混合召回 + 语义上下文组装。
 
 职责边界：
-  - 只做“召回与格式化”，不生成 SQL、不调用 LLM；
-  - embedding 失败/超时自动降级为关键词通道（不要让向量服务拖垮分析主链路）。
+  - 只做“解析与召回、格式化”，不生成 SQL、不直接调用 LLM 生成答案；
+  - embedding 失败/超时自动降级为关键词通道（不让向量服务拖垮分析主链路）；
+  - 数据访问走本子包 retrieval_repo（简单查询走 ORM；向量检索 / 递归 CTE 保留裸 SQL）。
 """
 
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable, Coroutine
+from typing import Any
 
-from codegenx.ai_service.semantic.model.cards import (
+from codegenx.ai_service.semantic.retrieval import retrieval_repo
+from codegenx.ai_service.semantic.retrieval.cards import (
     fmt_metric_card,
     fmt_table_card,
     fmt_verified_query,
 )
-from codegenx.ai_service.semantic.store import pg_store
 from codegenx.ai_service.utils.config import config
 from shared import log
 
 # embedding 属于共享基础设施（与记忆系统共用模型配置），此处只借用客户端
 
 
-async def embed_query(text: str) -> list[float] | None:
+# ═══════════════════════════════════════════════════════════
+# 名称型富读：工具/编译链路按数据源名称调用
+# ═══════════════════════════════════════════════════════════
+
+
+async def resolve_datasource(name: str | None = None) -> tuple[int, str]:
+    return await retrieval_repo.resolve_datasource(name)
+
+
+async def list_datasources() -> list[dict]:
+    return await retrieval_repo.list_datasources()
+
+
+async def get_table_cards(datasource: str | None, table: str, schema: str | None = None) -> list[dict]:
+    return await retrieval_repo.get_table_cards(datasource, table, schema)
+
+
+async def get_columns(table_id: int) -> list[dict]:
+    return await retrieval_repo.get_columns(table_id)
+
+
+async def find_join_path(datasource: str | None, from_table: str, to_table: str, max_hops: int = 3) -> list[dict]:
+    return await retrieval_repo.find_join_path(datasource, from_table, to_table, max_hops=max_hops)
+
+
+# ═══════════════════════════════════════════════════════════
+# 混合召回
+# ═══════════════════════════════════════════════════════════
+
+
+async def _embed_query(text: str) -> list[float] | None:
     if not (text or "").strip():
         return None
     try:
@@ -37,7 +69,12 @@ async def embed_query(text: str) -> list[float] | None:
         return None
 
 
-async def _with_keyword_fallback(call, *args, embedding: list[float] | None, **kwargs):
+async def _with_keyword_fallback(
+    call: Callable[..., Coroutine[Any, Any, list[dict]]],
+    *args: Any,
+    embedding: list[float] | None,
+    **kwargs: Any,
+) -> list[dict]:
     """先走混合检索；向量维度/扩展异常时退化为纯关键词检索一次。"""
     try:
         return await call(*args, embedding=embedding, **kwargs)
@@ -59,9 +96,9 @@ async def search_tables(
     embedding: list[float] | None = None,
 ) -> list[dict]:
     s = config.semantic
-    emb = embedding if embedding is not None else await embed_query(query)
+    emb = embedding if embedding is not None else await _embed_query(query)
     return await _with_keyword_fallback(
-        pg_store.search_tables,
+        retrieval_repo.search_tables,
         query,
         embedding=emb,
         datasource=datasource,
@@ -80,9 +117,9 @@ async def search_metrics(
     embedding: list[float] | None = None,
 ) -> list[dict]:
     s = config.semantic
-    emb = embedding if embedding is not None else await embed_query(query)
+    emb = embedding if embedding is not None else await _embed_query(query)
     return await _with_keyword_fallback(
-        pg_store.search_metrics,
+        retrieval_repo.search_metrics,
         query,
         embedding=emb,
         datasource=datasource,
@@ -100,9 +137,9 @@ async def search_verified_queries(
     embedding: list[float] | None = None,
 ) -> list[dict]:
     s = config.semantic
-    emb = embedding if embedding is not None else await embed_query(question)
+    emb = embedding if embedding is not None else await _embed_query(question)
     return await _with_keyword_fallback(
-        pg_store.search_verified_queries,
+        retrieval_repo.search_verified_queries,
         question,
         embedding=emb,
         datasource=datasource,
@@ -122,7 +159,7 @@ async def build_context(question: str, datasource: str | None = None) -> str:
     if not s.enabled:
         return ""
 
-    emb = await embed_query(question)
+    emb = await _embed_query(question)
     try:
         tables, metrics, examples = await asyncio.gather(
             search_tables(question, datasource=datasource, embedding=emb),

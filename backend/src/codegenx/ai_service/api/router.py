@@ -30,7 +30,7 @@ from codegenx.app_service import (
 )
 from codegenx.gateway.middleware.auth import require_login
 from codegenx.gateway.middleware.jwt_auth import JWTUser
-from db.postgres.business_client import PUBLIC_DATASETS, PUBLIC_SCHEMAS
+from db.postgres.dataset_catalog import PUBLIC_DATASETS, PUBLIC_SCHEMAS
 from db.postgres.orm_session import get_db_session
 from shared import log
 from shared.exceptions.business_exception import BusinessException
@@ -56,7 +56,7 @@ async def list_dataset_candidates(
 
     供项目编辑页/管理端的「可访问业务库」多选使用；实际授权存 platform.app_dataset。
     """
-    return success(data=[{"value": f"{d['db']}.{d['schema']}", "label": d["label"]} for d in PUBLIC_DATASETS])
+    return success(data=[{"value": d.full_name, "label": d.label} for d in PUBLIC_DATASETS])
 
 
 @chat_router.get("/datasets")
@@ -77,7 +77,7 @@ async def list_public_datasets(
     await require_participant_by_id(db, str(app_id), login_user)
     allowed = await list_allowed_datasets(db, str(app_id))
     scoped = allowed_schemas(allowed, PUBLIC_SCHEMAS)
-    labels = {f"{d['db']}.{d['schema']}": d["label"] for d in PUBLIC_DATASETS}
+    labels = {d.full_name: d.label for d in PUBLIC_DATASETS}
     return success(data=[{"value": s, "label": labels.get(s, s)} for s in scoped])
 
 

@@ -40,11 +40,7 @@ from codegenx.ai_service.eval.score.service import (  # noqa: E402
     write_scores,
 )
 from codegenx.ai_service.utils.config import config  # noqa: E402
-from db.postgres.business_client import (  # noqa: E402
-    PUBLIC_SCHEMAS,
-    get_biz_dbname,
-    get_schema_from_db,
-)
+from db.postgres import dataset_catalog  # noqa: E402
 from db.postgres.postgres_client import system_dsn  # noqa: E402
 from shared.config.config import get_settings  # noqa: E402
 from shared.constants import EVAL_TENANT_USER_ID  # noqa: E402
@@ -73,9 +69,9 @@ def build_payload(case: dict, app_id: str) -> dict:
     if db_name:
         payload["dbName"] = db_name
         # currentDb 需是白名单中完整的 datasource.schema 值
-        current_db = db_name if db_name in PUBLIC_SCHEMAS else None
+        current_db = db_name if db_name in dataset_catalog.PUBLIC_SCHEMAS else None
         if not current_db:
-            ds, sch = get_biz_dbname(db_name), get_schema_from_db(db_name)
+            ds, sch = dataset_catalog.db_name(db_name), dataset_catalog.schema_name(db_name)
             current_db = f"{ds}.{sch}" if ds and sch else None
         if current_db:
             payload["currentDb"] = current_db

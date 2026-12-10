@@ -9,8 +9,8 @@ from codegenx.ai_service.agent.agents.base_react_agent import BaseReActAgent
 from codegenx.ai_service.context.common_context import CommonContext
 from codegenx.ai_service.prompt.prompt_manager import PromptConfig
 from codegenx.ai_service.schema.ai_schema import UserAIRequest
-from codegenx.ai_service.semantic.retrieval import hybrid
-from db.postgres.business_client import get_biz_dbname
+from codegenx.ai_service.semantic.retrieval import retrieval_service
+from db.postgres.dataset_catalog import db_name
 from shared import log, settings
 
 
@@ -66,10 +66,10 @@ class DateExploreAgent(BaseReActAgent):
         方言固定取 settings.public_db_dialect。
         """
         current = str(getattr(request, "current_db", None) or "")
-        public_ds = get_biz_dbname(current) or None
+        public_ds = db_name(current) or None
         return {
             "type": settings.public_db_dialect,
-            "database_info": await hybrid.build_context(
+            "database_info": await retrieval_service.build_context(
                 request.message,
                 datasource=public_ds,
             ),

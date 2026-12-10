@@ -16,18 +16,17 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from codegenx.ai_service.semantic.model.cards import (
+from codegenx.ai_service.semantic.retrieval import retrieval_service
+from codegenx.ai_service.semantic.retrieval.cards import (
     fmt_join_path,
     fmt_metric_card,
     fmt_table_card,
     fmt_table_detail,
     fmt_verified_query,
 )
-from codegenx.ai_service.semantic.retrieval import hybrid
-from codegenx.ai_service.semantic.store import pg_store
 from codegenx.ai_service.tools.base import BaseTool, ToolResult
 from codegenx.ai_service.utils.config import config
-from db.postgres.business_client import get_biz_dbname
+from db.postgres.dataset_catalog import db_name
 from shared import log
 
 
@@ -47,13 +46,13 @@ def _datasource(params: dict, session_state: Any) -> str | None:
     """
     explicit = (params.get("datasource") or "").strip()
     if explicit:
-        return get_biz_dbname(explicit)
+        return db_name(explicit)
     current = getattr(session_state, "current_db", None)
     if current:
-        return get_biz_dbname(str(current))
+        return db_name(str(current))
     available = list(getattr(session_state, "available_schemas", None) or [])
     if available:
-        return get_biz_dbname(str(available[0]))
+        return db_name(str(available[0]))
     return getattr(session_state, "db_name", None)
 
 
@@ -79,7 +78,7 @@ async def _failure(exc: Exception) -> ToolResult:
     message = str(exc)
     if isinstance(exc, LookupError):
         try:
-            known = [d["name"] for d in await pg_store.list_datasources()]
+            known = [d["name"] for d in await retrieval_service.list_datasources()]
         except Exception:
             known = []
         message = f"{message}；已注册数据源: {', '.join(known) or '无'}"
@@ -123,7 +122,7 @@ class SearchTablesTool(SemanticTool):
         session_state: Any = None,
     ) -> ToolResult:
         try:
-            rows = await hybrid.search_tables(
+            rows = await retrieval_service.search_tables(
                 params["query"],
                 datasource=_datasource(params, session_state),
                 domain=(params.get("domain") or "").strip() or None,
@@ -197,7 +196,7 @@ class DescribeTableCardTool(SemanticTool):
         datasource = _datasource(params, session_state) or ds_from_ref
 
         try:
-            cards = await pg_store.get_table_cards(datasource, table, schema)
+            cards = await retrieval_service.get_table_cards(datasource, table, schema)
             if not cards:
                 hint = f"{schema + '.' if schema else ''}{table}"
                 return ToolResult(success=False, message=f"语义层未登记表 {hint}，请先用 search_tables 检索")
@@ -212,7 +211,7 @@ class DescribeTableCardTool(SemanticTool):
             if params.get("detail", "full") == "summary":
                 text = fmt_table_card(card)
             else:
-                columns = await pg_store.get_columns(card["id"])
+                columns = await retrieval_service.get_columns(card["id"])
                 text = fmt_table_detail(card, columns)
         except Exception as exc:
             log.warning("describe_table_card 失败: {}", exc)
@@ -263,7 +262,7 @@ class FindJoinPathTool(SemanticTool):
         from_ref = f"{from_schema}.{from_name}" if from_schema else from_name
         to_ref = f"{to_schema}.{to_name}" if to_schema else to_name
         try:
-            paths = await pg_store.find_join_path(
+            paths = await retrieval_service.find_join_path(
                 datasource,
                 from_ref,
                 to_ref,
@@ -315,7 +314,7 @@ class SearchMetricsTool(SemanticTool):
         session_state: Any = None,
     ) -> ToolResult:
         try:
-            rows = await hybrid.search_metrics(
+            rows = await retrieval_service.search_metrics(
                 params["query"],
                 datasource=_datasource(params, session_state),
                 top_k=_clamp(params.get("top_k"), config.semantic.metric_top_k),
@@ -365,7 +364,7 @@ class FindVerifiedQueriesTool(SemanticTool):
         session_state: Any = None,
     ) -> ToolResult:
         try:
-            rows = await hybrid.search_verified_queries(
+            rows = await retrieval_service.search_verified_queries(
                 params["question"],
                 datasource=_datasource(params, session_state),
                 top_k=_clamp(params.get("top_k"), config.semantic.verified_query_top_k, upper=10),

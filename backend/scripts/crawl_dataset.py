@@ -4,9 +4,6 @@
   # 采集单个数据集（datasource 名默认等于库名）
   python scripts/collector/crawl_dataset.py --db tpcds_sf1
 
-  # 指定数据源名与说明
-  python scripts/collector/crawl_dataset.py --db business --description "DVD 租赁示例库"
-
   # 采集 db.postgres.business_client.PUBLIC_DATASETS 中配置的全部公共数据集
   python scripts/collector/crawl_dataset.py --all
 
@@ -24,8 +21,9 @@ from urllib.parse import quote_plus
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from codegenx.ai_service.semantic.catalog.pg_crawler import crawl
-from db.postgres.business_client import PUBLIC_DATASETS, get_biz_dsn
+from codegenx.ai_service.semantic.collection.crawl_service import crawl
+from db.postgres import dataset_catalog
+from db.postgres.business_client import get_biz_dsn
 from shared.config.config import get_settings
 
 
@@ -47,7 +45,6 @@ def _dsn(database: str, schema: str = "") -> str:
 async def _crawl_one(
     database: str,
     name: str,
-    description: str,
     domain: str,
     embed: bool,
     schemas: list[str] | None = None,
@@ -58,7 +55,6 @@ async def _crawl_one(
     summary = await crawl(
         name,
         _dsn(database, dsn_schema),
-        description=description,
         domain=domain,
         embed=embed,
         schemas=schemas,
@@ -68,15 +64,14 @@ async def _crawl_one(
 
 async def _run(args: argparse.Namespace) -> int:
     if args.all:
-        # PUBLIC_DATASETS 已按库与 schema 分开配置，逐条采集避免整库扫入无关 schema
-        for item in PUBLIC_DATASETS:
+        # 数据集目录已按库与 schema 分开配置，逐条采集避免整库扫入无关 schema
+        for item in dataset_catalog.list_datasets():
             await _crawl_one(
-                item["db"],
-                item["db"],
-                item["label"],
+                item.db,
+                item.db,
                 args.domain,
                 not args.no_embed,
-                [item["schema"]],
+                [item.schema],
             )
         return 0
 
@@ -88,7 +83,6 @@ async def _run(args: argparse.Namespace) -> int:
     await _crawl_one(
         args.db,
         args.name or args.db,
-        args.description,
         args.domain,
         not args.no_embed,
         schemas or None,
@@ -100,7 +94,6 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="采集 PG 数据集 catalog 到 semantic schema")
     parser.add_argument("--db", help="目标 PG 库名")
     parser.add_argument("--name", help="数据源名（语义层 meta_datasource.name，默认等于 --db）")
-    parser.add_argument("--description", default="", help="数据源说明")
     parser.add_argument("--domain", default="", help="主题域（如 销售/会员）")
     parser.add_argument("--no-embed", action="store_true", help="跳过表卡向量化")
     parser.add_argument("--schema", default="", help="只采集指定 schema（逗号分隔，默认全部）")

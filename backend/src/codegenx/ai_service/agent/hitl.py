@@ -19,7 +19,7 @@ from typing import Any
 from codegenx.ai_service.agent.agent_schema import AgentEventType, AgentState
 from codegenx.ai_service.agent.runtime_schema import RuntimeSessionState, TurnStoppedError
 from codegenx.ai_service.utils.config import config
-from db.postgres.business_client import get_biz_dbname, get_schema_from_db
+from db.postgres.dataset_catalog import db_name, schema_name
 from shared import log
 
 # ── 风险策略常量 ──────────────────────────────────────────────
@@ -84,7 +84,7 @@ class PendingApproval:
 
 def _current_schema(session_state: RuntimeSessionState | None) -> str:
     current_db = getattr(session_state, "current_db", None) if session_state else None
-    return get_schema_from_db(str(current_db)) if current_db else ""
+    return schema_name(str(current_db)) if current_db else ""
 
 
 def _cross_schema_refs(sql: str, session_state: RuntimeSessionState | None) -> list[str]:
@@ -94,7 +94,7 @@ def _cross_schema_refs(sql: str, session_state: RuntimeSessionState | None) -> l
     写成表限定前缀，一并视为合法，避免误拦。
     """
     current_db = str(getattr(session_state, "current_db", "") or "") if session_state else ""
-    allowed = {part.lower() for part in (get_biz_dbname(current_db), get_schema_from_db(current_db)) if part}
+    allowed = {part.lower() for part in (db_name(current_db), schema_name(current_db)) if part}
     refs: list[str] = []
     for schema, table in _TABLE_REF_RE.findall(sql):
         lowered = schema.lower()

@@ -273,3 +273,91 @@ CREATE INDEX IF NOT EXISTS idx_query_snapshot_contract
   ON semantic.query_snapshot (contract_id);
 CREATE INDEX IF NOT EXISTS idx_query_snapshot_turn
   ON semantic.query_snapshot (turn_id, created_at DESC);
+
+-- ------------------------------------------------------------
+-- 11. 指标卡语义扩展（docs/语义层设计.md §3；迁移 0008 同步）
+-- ------------------------------------------------------------
+-- 约定：时间字段沿用 default_time_field、维度沿用 dimensions、
+--       固定过滤沿用 default_filters、别名沿用 synonyms，不另起同义列
+ALTER TABLE IF EXISTS semantic.meta_metric
+  ADD COLUMN IF NOT EXISTS biz_name TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS table_name TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS family_id TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS discriminator TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS confusable_with TEXT[] NOT NULL DEFAULT '{}',
+  ADD COLUMN IF NOT EXISTS examples TEXT[] NOT NULL DEFAULT '{}',
+  ADD COLUMN IF NOT EXISTS formula JSONB,
+  ADD COLUMN IF NOT EXISTS source_type TEXT NOT NULL DEFAULT 't1'
+      CHECK (source_type IN ('t1', 'realtime')),
+  ADD COLUMN IF NOT EXISTS is_additive BOOLEAN NOT NULL DEFAULT TRUE,
+  ADD COLUMN IF NOT EXISTS unit TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS output_format TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS effective_from DATE,
+  ADD COLUMN IF NOT EXISTS semantic_binding TEXT NOT NULL DEFAULT '';
+COMMENT ON COLUMN semantic.meta_metric.biz_name IS '展示用业务名（name 为唯一英文标识）';
+COMMENT ON COLUMN semantic.meta_metric.table_name IS '度量来源物理表名（一期单表度量）';
+COMMENT ON COLUMN semantic.meta_metric.family_id IS '指标族：同业务概念的多口径归一族，召回先收族';
+COMMENT ON COLUMN semantic.meta_metric.discriminator IS '判别字段/判别说明：生成澄清问句的依据';
+COMMENT ON COLUMN semantic.meta_metric.confusable_with IS '易混指标名清单，强制登记';
+COMMENT ON COLUMN semantic.meta_metric.examples IS '示例问法（>=3 条）';
+COMMENT ON COLUMN semantic.meta_metric.formula IS '派生指标公式树（ADD/SUBTRACT/MULTIPLY/DIVIDE），基础度量为 NULL';
+COMMENT ON COLUMN semantic.meta_metric.source_type IS '服务类型：t1=离线预聚合（一期）/ realtime=实时（预留）';
+COMMENT ON COLUMN semantic.meta_metric.is_additive IS '可加性：不可加度量禁止跨组聚合';
+COMMENT ON COLUMN semantic.meta_metric.unit IS '度量单位（元/人/件/%）';
+COMMENT ON COLUMN semantic.meta_metric.output_format IS '表达格式：percent 等';
+COMMENT ON COLUMN semantic.meta_metric.effective_from IS '口径生效日（空=长期有效）';
+COMMENT ON COLUMN semantic.meta_metric.semantic_binding IS '指标定义稳定版本哈希，进契约/指纹/快照';
+
+-- ------------------------------------------------------------
+-- 12. 行列权限策略（docs/语义层设计.md §4；迁移 0008 同步）
+-- 登记在语义层，执行在指标查询编译期（fail-closed）
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS semantic.meta_row_policy (
+  id            BIGSERIAL PRIMARY KEY,
+  datasource_id BIGINT      NOT NULL REFERENCES semantic.meta_datasource(id) ON DELETE CASCADE,
+  schema_name   TEXT        NOT NULL DEFAULT '',
+  table_name    TEXT        NOT NULL,
+  scope_type    TEXT        NOT NULL
+                CHECK (scope_type IN ('dept', 'self', 'custom')),
+  scope_field   TEXT        NOT NULL,
+  scope_rule    JSONB       NOT NULL DEFAULT '{}'::jsonb,
+  subject_type  TEXT        NOT NULL DEFAULT 'role'
+                CHECK (subject_type IN ('role', 'user', 'all')),
+  subject_id    TEXT        NOT NULL DEFAULT '',
+  enabled       BOOLEAN     NOT NULL DEFAULT TRUE,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (datasource_id, schema_name, table_name, subject_type, subject_id, scope_type)
+);
+COMMENT ON TABLE semantic.meta_row_policy IS '行权限策略：编译期注入谓词，与用户筛选 AND 交集，同字段强制覆盖';
+COMMENT ON COLUMN semantic.meta_row_policy.scope_field IS '权限字段（如 dept_code），主表须物理冗余，注册期强校验';
+COMMENT ON COLUMN semantic.meta_row_policy.scope_rule IS '规则来源：{from:"role_scope",field:"dept_code"} 或 {self:"emp_id"}';
+COMMENT ON COLUMN semantic.meta_row_policy.subject_type IS '授权对象：role=角色 / user=用户 / all=全体';
+CREATE INDEX IF NOT EXISTS idx_meta_row_policy_tbl
+  ON semantic.meta_row_policy (datasource_id, schema_name, table_name);
+CREATE INDEX IF NOT EXISTS idx_meta_row_policy_subject
+  ON semantic.meta_row_policy (subject_type, subject_id);
+
+CREATE TABLE IF NOT EXISTS semantic.meta_column_policy (
+  id            BIGSERIAL PRIMARY KEY,
+  datasource_id BIGINT      NOT NULL REFERENCES semantic.meta_datasource(id) ON DELETE CASCADE,
+  schema_name   TEXT        NOT NULL DEFAULT '',
+  table_name    TEXT        NOT NULL,
+  column_name   TEXT        NOT NULL,
+  policy_type   TEXT        NOT NULL
+                CHECK (policy_type IN ('hidden', 'masked')),
+  mask_rule     TEXT        NOT NULL DEFAULT ''
+                CHECK (mask_rule IN ('', 'hash', 'truncate', 'null')),
+  subject_type  TEXT        NOT NULL DEFAULT 'role'
+                CHECK (subject_type IN ('role', 'user', 'all')),
+  subject_id    TEXT        NOT NULL DEFAULT '',
+  enabled       BOOLEAN     NOT NULL DEFAULT TRUE,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (datasource_id, schema_name, table_name, column_name, subject_type, subject_id)
+);
+COMMENT ON TABLE semantic.meta_column_policy IS '列权限策略：hidden 不进 Scan 与模型上下文；masked 按规则脱敏后返回';
+COMMENT ON COLUMN semantic.meta_column_policy.mask_rule IS '脱敏规则：hash / truncate / null';
+CREATE INDEX IF NOT EXISTS idx_meta_column_policy_tbl
+  ON semantic.meta_column_policy (datasource_id, schema_name, table_name);
+
