@@ -1,4 +1,4 @@
-"""role 子包常量：用户角色编码枚举，供权限判定与成员展示分支复用。"""
+"""role 子包常量：用户角色编码 / 角色类型枚举，供权限判定与角色管理复用。"""
 
 from enum import StrEnum
 
@@ -12,7 +12,15 @@ class UserRole(StrEnum):
     BIZ_DB_ADMIN = "biz_db_admin"
 
 
+class RoleType(StrEnum):
+    """角色类型：系统内置 / 业务自定义。"""
+
+    SYSTEM = "系统"
+    BUSINESS = "业务"
+
+
 BUILTIN_ROLE_CODES = frozenset(UserRole)
 
-# 成员写在 user.user_role（JWT/守卫不变），不落 user_role 绑定表
-LEGACY_ROLE_CODES = frozenset({UserRole.USER, UserRole.ADMIN})
+# 需要授予内置角色的用户：注册/添加用户时默认授予 user；项目创建人授予 project_admin
+DEFAULT_ROLE_CODE = UserRole.USER
+MANAGEABLE_ROLE_CODES = frozenset({UserRole.ADMIN, UserRole.BIZ_DB_ADMIN})

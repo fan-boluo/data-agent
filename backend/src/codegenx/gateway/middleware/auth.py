@@ -15,12 +15,19 @@ from shared.exceptions.error_code import ErrorCode
 
 
 # ============== 登录：返回 Token，不种 Cookie ==============
-async def login_and_create_token(response: Response, user) -> str:
+async def login_and_create_token(response: Response, user, role_codes: list[str] | None = None) -> str:
     """
     登录成功：生成 JWT，返回给前端
-    不再使用 session + redis
+    不再使用 session + redis；角色编码来自 user_role 绑定表。
     """
-    jwt_user = JWTUser(user_id=user.id, user_account=user.user_account, user_role=user.user_role)
+    codes = list(role_codes or [])
+    display_role = UserRole.ADMIN.value if UserRole.ADMIN.value in codes else UserRole.USER.value
+    jwt_user = JWTUser(
+        user_id=user.id,
+        user_account=user.user_account,
+        user_role=display_role,
+        role_codes=codes,
+    )
     # Get current token_version for user-level mass revocation support
     from codegenx.gateway.services.jwt_revocation_service import get_revocation_service
 

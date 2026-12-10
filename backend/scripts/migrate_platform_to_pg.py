@@ -103,7 +103,7 @@ def _to_pg_row(table: str, row: dict) -> tuple:
     if table == "user":
         return (
             row["id"], row["userAccount"], row["userPassword"], row.get("userName"),
-            row.get("userProfile"), row["userRole"] or "user", row["editTime"],
+            row.get("userProfile"), row["editTime"],
             row["createTime"], row["updateTime"], int(row.get("isDelete") or 0),
         )
     if table == "app":
@@ -122,8 +122,8 @@ def _to_pg_row(table: str, row: dict) -> tuple:
 INSERT_SQL = {
     "user": (
         'INSERT INTO platform."user" '
-        "(id,user_account,user_password,user_name,user_profile,user_role,edit_time,create_time,update_time,is_delete) "
-        "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (id) DO NOTHING"
+        "(id,user_account,user_password,user_name,user_profile,edit_time,create_time,update_time,is_delete) "
+        "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (id) DO NOTHING"
     ),
     "app": (
         "INSERT INTO platform.app (id,app_name,schema_name,owner,create_time,update_time,is_delete) "
@@ -163,6 +163,29 @@ async def _seed_app_datasets(pg_conn, app_rows: list[dict], dry_run: bool) -> in
         (r["id"], d["db"], d["schema"], "migration")
         for r in apps_with_db
         for d in PUBLIC_DATASETS
+    ]
+    if dry_run:
+        return len(params)
+    await pg_conn.executemany(sql, params)
+    return len(params)
+
+
+async def _seed_user_roles(pg_conn, user_rows: list[dict], dry_run: bool) -> int:
+    """按 MySQL userRole 回填角色绑定（旧列值 → role_id 1/2）。"""
+    if not user_rows:
+        return 0
+    sql = (
+        'INSERT INTO platform.user_role (user_id, role_id) '
+        "SELECT u.id, r.id FROM platform.\"user\" u "
+        "JOIN platform.role r ON r.role_code = $2 "
+        "WHERE u.id = $1 "
+        "AND NOT EXISTS (SELECT 1 FROM platform.user_role ur "
+        "  WHERE ur.user_id = u.id AND ur.role_id = r.id)"
+    )
+    params = [
+        (r["id"], "admin" if (r.get("userRole") or "user") == "admin" else "user")
+        for r in user_rows
+        if not r.get("isDelete")
     ]
     if dry_run:
         return len(params)
@@ -220,6 +243,7 @@ async def run(args: argparse.Namespace) -> None:
             rows = [_to_pg_row(table, r) for r in data[table]]
             stats[table] = await _batch_insert(pg_conn, table, rows, args.batch, args.dry_run)
         stats["app_dataset"] = await _seed_app_datasets(pg_conn, data["app"], args.dry_run)
+        stats["user_role"] = await _seed_user_roles(pg_conn, data["user"], args.dry_run)
 
         print("\n=== 写入统计 ===")
         for table, count in stats.items():

@@ -20,6 +20,7 @@ from codegenx.user_service.account.request import (
     UserUpdateRequest,
 )
 from codegenx.user_service.account.vo import LoginUserVO, UserVO
+from codegenx.user_service.role import active_role_codes
 from db.postgres.orm_session import get_db_session
 from shared.exceptions.business_exception import BusinessException
 from shared.exceptions.error_code import ErrorCode
@@ -42,7 +43,8 @@ async def user_login(
     db=Depends(get_db_session),
 ) -> BaseResponse[str]:
     user = await account.login(db, payload.user_account, payload.user_password)
-    token = await login_and_create_token(response, user)
+    codes = await active_role_codes(db, user.id)
+    token = await login_and_create_token(response, user, codes)
     return success(token)
 
 

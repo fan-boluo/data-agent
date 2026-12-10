@@ -177,7 +177,7 @@ const columns = [
     customRender: ({ text }: { text?: API.AppDatasetVO[] }) =>
       (text || []).map((d) => `${d.dbName}.${d.schemaName}`).join(', ') || '-',
   },
-  { title: '创建者', dataIndex: 'owner', width: 120 },
+  { title: '项目管理员', dataIndex: 'owner', width: 120 },
   { title: '创建时间', dataIndex: 'createTime', width: 160 },
   { title: '操作', key: 'action', width: 130, fixed: 'right' },
 ]

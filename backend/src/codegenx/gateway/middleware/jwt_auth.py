@@ -34,7 +34,7 @@ from typing import Any
 import jwt
 from fastapi import HTTPException, Request
 from fastapi.security import HTTPBearer
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from shared.config.config import get_settings
 
@@ -73,7 +73,8 @@ class JWTUser(BaseModel):
 
     user_id: str  # user_xxxx 前缀 ID
     user_account: str
-    user_role: str
+    user_role: str  # 兼容字段：admin / user，由角色编码派生
+    role_codes: list[str] = Field(default_factory=list)
 
 
 class JWTAuth:
@@ -91,6 +92,7 @@ class JWTAuth:
             "user_id": user.user_id,
             "user_account": user.user_account,
             "user_role": user.user_role,
+            "role_codes": user.role_codes,
             "jti": str(uuid.uuid4()),  # unique JWT ID for precise revocation
             "token_version": token_version,
             "exp": expire,
@@ -135,6 +137,7 @@ class JWTAuth:
             user_id=user_id,
             user_account=payload["user_account"],
             user_role=payload["user_role"],
+            role_codes=list(payload.get("role_codes") or []),
         )
 
     @staticmethod

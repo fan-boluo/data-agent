@@ -4,7 +4,7 @@
       <a-card title="项目信息" :loading="loading" class="edit-card">
         <a-descriptions :column="2" bordered style="margin-bottom: 24px">
           <a-descriptions-item label="项目ID">{{ appInfo.id }}</a-descriptions-item>
-          <a-descriptions-item label="创建者">
+          <a-descriptions-item label="项目管理员">
             {{ appInfo.ownerName || (appInfo.owner ? `用户 ${appInfo.owner}` : '未知用户') }}
           </a-descriptions-item>
           <a-descriptions-item label="创建时间">{{

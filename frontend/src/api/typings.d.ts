@@ -73,17 +73,22 @@ declare namespace API {
     message: string
   }
 
+  type BaseResponseNumber_ = {
+    code: number
+    data?: number | null
+    message: string
+  }
+
   type RoleVO = {
-    id?: string | null
+    /** 自增主键 */
+    id?: number | null
     /** 角色编码 */
     roleCode?: string | null
     /** 角色名称 */
     roleName?: string | null
-    /** 类型：builtin/business */
+    /** 类型：系统/业务 */
     roleType?: string | null
     description?: string | null
-    /** 成员数 */
-    memberCount?: number
     createTime?: string | null
   }
 
@@ -91,19 +96,25 @@ declare namespace API {
     userId?: string | null
     userAccount?: string | null
     userName?: string | null
-    userRole?: string | null
   }
 
   type RoleAddRequest = {
     /** 小写字母、数字、下划线，以字母开头 */
     roleCode: string
     roleName: string
+    /** 角色类型：系统 / 业务 */
+    roleType?: string | null
     description?: string | null
   }
 
   type RoleMemberRequest = {
     roleCode: string
     userId: string
+  }
+
+  type RoleMembersSetRequest = {
+    roleCode: string
+    userIds: string[]
   }
 
   type listRoleMembersApiRoleMembersGetParams = {
@@ -317,8 +328,10 @@ declare namespace API {
     userName?: string | null
     /** Userprofile */
     userProfile?: string | null
-    /** Userrole */
+    /** Userrole（兼容字段：admin / user） */
     userRole?: string | null
+    /** 用户持有的全部角色编码 */
+    roleCodes?: string[] | null
     /** Createtime */
     createTime?: string | null
   }

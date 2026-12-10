@@ -54,9 +54,6 @@ class User(PlatformBase):
     user_password: Mapped[str] = mapped_column(sa.String(512), nullable=False, comment="密码（MD5，算法不变）")
     user_name: Mapped[str | None] = mapped_column(sa.String(256), nullable=True, comment="用户昵称")
     user_profile: Mapped[str | None] = mapped_column(sa.String(512), nullable=True, comment="用户简介")
-    user_role: Mapped[str] = mapped_column(
-        sa.String(256), nullable=False, default="user", server_default=sa.text("'user'"), comment="角色：user/admin"
-    )
     edit_time: Mapped[datetime] = mapped_column(
         tstz_column(), nullable=False, default=utcnow, server_default=now_default(), comment="编辑时间"
     )
@@ -186,19 +183,20 @@ class AppDatabaseAccount(PlatformBase):
 # platform.role：角色定义（内置角色 + 业务角色）
 # ------------------------------------------------------------
 class Role(PlatformBase):
-    """角色定义：内置角色不可删除，业务角色可新增。"""
+    """角色定义：系统角色不可删除，业务角色可新增。"""
 
     __tablename__ = "role"
     __table_args__ = (
         sa.Index("uk_role_code", "role_code", unique=True),
-        {"comment": "角色定义（内置角色 + 业务角色）"},
+        {"comment": "角色定义（系统角色 + 业务角色）"},
     )
 
-    id: Mapped[str] = mapped_column(sa.String(32), primary_key=True, comment="id（role_xxxx，服务层生成）")
+    # PG 方言下 BigInteger 主键默认 autoincrement=True → BIGSERIAL
+    id: Mapped[int] = mapped_column(sa.BigInteger, primary_key=True, autoincrement=True, comment="自增主键")
     role_code: Mapped[str] = mapped_column(sa.String(64), nullable=False, comment="角色编码（唯一，如 admin/project_admin）")
     role_name: Mapped[str] = mapped_column(sa.String(64), nullable=False, comment="角色名称")
     role_type: Mapped[str] = mapped_column(
-        sa.String(16), nullable=False, default="business", server_default=sa.text("'business'"), comment="类型：builtin/business"
+        sa.String(16), nullable=False, default="系统", server_default=sa.text("'系统'"), comment="类型：系统/业务"
     )
     description: Mapped[str | None] = mapped_column(sa.String(255), nullable=True, comment="角色描述")
     create_time: Mapped[datetime] = mapped_column(
@@ -227,7 +225,7 @@ class UserRole(PlatformBase):
 
     id: Mapped[int] = mapped_column(sa.BigInteger, sa.Identity(), primary_key=True, comment="自增主键")
     user_id: Mapped[str] = mapped_column(sa.String(32), nullable=False, comment="用户 id（user_xxxx）")
-    role_id: Mapped[str] = mapped_column(sa.String(32), nullable=False, comment="角色 id（role_xxxx）")
+    role_id: Mapped[int] = mapped_column(sa.BigInteger, nullable=False, comment="角色 id（platform.role.id）")
     create_time: Mapped[datetime] = mapped_column(
         tstz_column(), nullable=False, default=utcnow, server_default=now_default(), comment="授予时间"
     )

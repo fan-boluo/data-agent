@@ -48,7 +48,6 @@ def add(
     user_account: str,
     encrypted_password: str,
     user_name: str,
-    user_role: str,
     user_profile: str | None = None,
 ) -> User:
     user = User(
@@ -57,7 +56,6 @@ def add(
         user_password=encrypted_password,
         user_name=user_name,
         user_profile=user_profile,
-        user_role=user_role,
     )
     db.add(user)
     return user

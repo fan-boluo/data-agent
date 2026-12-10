@@ -30,7 +30,11 @@
           {{ record[column.dataIndex] }}
         </template>
         <template v-else-if="column.dataIndex === 'userRole'">
-          <a-tag v-if="record.userRole === 'admin'" color="blue">管理员</a-tag>
+          <template v-if="record.roleCodes?.length">
+            <a-tag v-for="code in record.roleCodes" :key="code" :color="roleTagColor(code)">
+              {{ roleLabel(code) }}
+            </a-tag>
+          </template>
           <a-tag v-else color="default">普通用户</a-tag>
         </template>
         <template v-else-if="column.dataIndex === 'createTime'">
@@ -60,6 +64,22 @@ const columns = [
   { title: '创建时间', dataIndex: 'createTime' },
   { title: '操作', key: 'action' },
 ]
+
+const ROLE_LABELS: Record<string, string> = {
+  user: '普通用户',
+  admin: '管理员',
+  project_admin: '项目管理员',
+  biz_db_admin: '业务库管理员',
+}
+
+const ROLE_COLORS: Record<string, string> = {
+  admin: 'blue',
+  project_admin: 'green',
+  biz_db_admin: 'purple',
+}
+
+const roleLabel = (code: string) => ROLE_LABELS[code] ?? code
+const roleTagColor = (code: string) => ROLE_COLORS[code] ?? 'default'
 
 const data = ref<API.UserVO[]>([])
 const total = ref(0)

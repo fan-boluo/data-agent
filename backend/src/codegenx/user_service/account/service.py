@@ -1,25 +1,32 @@
 """account 子模块 service：账号用例（注册/登录/CRUD/分页）+ 业务校验 + 事务边界。
 
-数据访问下沉到 account.repository；VO 组装在本层；口令加密用域级 security_utils。
+数据访问下沉到 account.repository；角色统一来自 user_service.role 绑定表；
+口令加密用域级 security_utils。
 """
 
 from __future__ import annotations
 
 from math import ceil
 
-from sqlalchemy import Select
+from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from codegenx.user_service.account import repository as user_repo
 from codegenx.user_service.account.vo import LoginUserVO, UserVO
-from codegenx.user_service.role import active_role_codes
+from codegenx.user_service.role import active_role_codes, grant_role
 from codegenx.user_service.role.role_enum import UserRole
 from codegenx.user_service.security_utils import encrypt_password
-from db.postgres.tables.platform import User
+from db.postgres.tables.platform import Role, User
+from db.postgres.tables.platform import UserRole as UserRoleTable
 from shared.constants import DEFAULT_PAGE_NUM, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
 from shared.exceptions.business_exception import BusinessException
 from shared.exceptions.error_code import ErrorCode
 from shared.schema.common import PageData
+
+
+def _display_role(codes: list[str]) -> str:
+    """兼容字段：管理员优先，其余视为普通用户。"""
+    return UserRole.ADMIN.value if UserRole.ADMIN.value in codes else UserRole.USER.value
 
 
 async def register(db: AsyncSession, user_account: str, user_password: str, check_password: str, user_name: str) -> str:
@@ -29,8 +36,9 @@ async def register(db: AsyncSession, user_account: str, user_password: str, chec
 
     user_id = await user_repo.generate_unique_id(db)
     user = user_repo.add(
-        db, user_id, user_account, encrypt_password(user_password), user_name.strip(), UserRole.USER.value
+        db, user_id, user_account, encrypt_password(user_password), user_name.strip()
     )
+    await grant_role(db, user_id, UserRole.USER)
     await db.commit()
     await db.refresh(user)
     return user.id
@@ -55,7 +63,7 @@ async def get_by_id(db: AsyncSession, user_id: str):
 
 
 async def get_login_vo(db: AsyncSession, user_id: str) -> LoginUserVO:
-    """登录用户信息：账号字段 + 新角色编码（admin 仍走 user_role 旧字段）。"""
+    """登录用户信息：账号字段 + user_role 绑定表中的全部角色编码。"""
     user = await user_repo.get_by_id(db, user_id)
     if user is None:
         raise BusinessException(ErrorCode.NOT_FOUND_ERROR, "用户不存在")
@@ -65,7 +73,7 @@ async def get_login_vo(db: AsyncSession, user_id: str) -> LoginUserVO:
         user_account=user.user_account,
         user_name=user.user_name,
         user_profile=user.user_profile,
-        user_role=user.user_role,
+        user_role=_display_role(codes),
         role_codes=codes,
         create_time=user.create_time,
         update_time=user.update_time,
@@ -92,9 +100,9 @@ async def add_user(
         user_account,
         encrypt_password(user_password),
         user_name.strip(),
-        user_role or UserRole.USER.value,
         user_profile,
     )
+    await grant_role(db, user_id, user_role or UserRole.USER.value)
     await db.commit()
     await db.refresh(user)
     return user.id
@@ -112,8 +120,7 @@ async def update_user(
         raise BusinessException(ErrorCode.NOT_FOUND_ERROR, "用户不存在")
     user.user_name = user_name
     user.user_profile = user_profile
-    if user_role:
-        user.user_role = user_role
+    # 角色统一在角色管理页维护，此处不再改身份字段
     await db.commit()
     return True
 
@@ -145,14 +152,35 @@ async def list_user_vo_page(
     stmt = _build_query(user_id, user_role, user_account, user_name, user_profile)
     stmt = _apply_sort(stmt, sort_field, sort_order)
     rows, count = await user_repo.page(db, stmt, page_num, page_size)
+    codes_by_user = await _role_codes_for_users(db, [row.id for row in rows])
+    records = []
+    for item in rows:
+        codes = codes_by_user.get(item.id, [])
+        records.append(
+            UserVO(
+                id=item.id,
+                user_account=item.user_account,
+                user_name=item.user_name,
+                user_profile=item.user_profile,
+                user_role=_display_role(codes),
+                role_codes=codes,
+                create_time=item.create_time,
+            )
+        )
     return PageData[UserVO](
-        records=[UserVO.model_validate(item) for item in rows],
+        records=records,
         page_number=page_num,
         page_size=page_size,
         total_page=ceil(count / page_size) if count else 0,
         total_row=count,
         optimizeCountQuery=True,
     )
+
+
+async def _role_codes_for_users(db: AsyncSession, user_ids: list[str]) -> dict[str, list[str]]:
+    from codegenx.user_service.role import repository as role_repo
+
+    return await role_repo.list_role_codes_by_users(db, user_ids)
 
 
 def _build_query(
@@ -166,7 +194,13 @@ def _build_query(
     if user_id is not None:
         stmt = stmt.where(User.id == user_id)
     if user_role:
-        stmt = stmt.where(User.user_role == user_role)
+        # 角色筛选改为绑定表子查询，兼容旧参数
+        role_ids = select(Role.id).where(Role.role_code == user_role, Role.is_delete == 0)
+        holders = select(UserRoleTable.user_id).where(
+            UserRoleTable.role_id.in_(role_ids),
+            UserRoleTable.is_delete == 0,
+        )
+        stmt = stmt.where(User.id.in_(holders))
     if user_account:
         stmt = stmt.where(User.user_account.like(f"%{user_account}%"))
     if user_name:
@@ -182,7 +216,6 @@ def _apply_sort(stmt: Select, sort_field: str | None, sort_order: str | None) ->
         "userAccount": User.user_account,
         "userName": User.user_name,
         "userProfile": User.user_profile,
-        "userRole": User.user_role,
         "createTime": User.create_time,
         "updateTime": User.update_time,
     }
