@@ -25,7 +25,27 @@ class ColumnUpdateRequest(CamelBaseModel):
     value_domain: Any = Field(default=None, alias="valueDomain")
 
 
+class ColumnBatchUpdateItem(ColumnUpdateRequest):
+    """批量标注单项：id 定位列，其余字段与单列更新一致。"""
+
+    id: int
+
+
+class ColumnBatchUpdateRequest(CamelBaseModel):
+    """整表列标注一次性提交；空列表视为无改动。"""
+
+    columns: list[ColumnBatchUpdateItem]
+
+
 class RelationUpdateRequest(CamelBaseModel):
     """关系边核验：仅允许切换 verified。"""
 
     verified: bool
+
+
+class RelationBatchUpdateRequest(CamelBaseModel):
+    """按数据源批量核验关系边：可传 relationIds 精确控制，或不传则按 verified 状态全量翻转。"""
+
+    datasource_id: int = Field(alias="datasourceId")
+    verified: bool
+    relation_ids: list[int] | None = Field(default=None, alias="relationIds")

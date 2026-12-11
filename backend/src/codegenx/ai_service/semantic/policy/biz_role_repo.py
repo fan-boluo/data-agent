@@ -26,11 +26,18 @@ async def platform_user_exists(db: AsyncSession, user_id: str) -> bool:
 
 
 async def list_biz_roles(
-    db: AsyncSession, datasource_id: int = 0, keyword: str = "", enabled_only: bool = False
+    db: AsyncSession,
+    datasource_id: int = 0,
+    keyword: str = "",
+    enabled_only: bool = False,
+    schema_name: str = "",
 ) -> list[m.BizRole]:
     stmt = select(m.BizRole)
     if datasource_id:
         stmt = stmt.where(m.BizRole.datasource_id == datasource_id)
+    if schema_name:
+        # 归属该模式，或不限模式（存量数据 schema_name='' 始终可见）
+        stmt = stmt.where(sa.or_(m.BizRole.schema_name == schema_name, m.BizRole.schema_name == ""))
     if enabled_only:
         stmt = stmt.where(m.BizRole.enabled.is_(True))
     if keyword:
@@ -56,6 +63,7 @@ async def upsert_biz_role(
     role_name: str,
     description: str,
     enabled: bool,
+    schema_name: str = "",
 ) -> m.BizRole:
     """同数据源内按 role_code 覆盖（唯一键 datasource_id+role_code）。"""
     entity = await get_biz_role_by_code(db, datasource_id, role_code)
@@ -63,6 +71,7 @@ async def upsert_biz_role(
         entity = m.BizRole(datasource_id=datasource_id, role_code=role_code)
         db.add(entity)
     entity.role_name = role_name
+    entity.schema_name = schema_name
     entity.description = description
     entity.enabled = enabled
     entity.updated_at = sa.func.now()

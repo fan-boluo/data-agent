@@ -142,7 +142,29 @@ async def update_column(column_id: int, role: str, default_agg: str, synonyms: l
             raise BusinessException(ErrorCode.PARAMS_ERROR, f"列不存在: {column_id}")
 
 
+async def batch_update_columns(
+    items: list[tuple[int, str, str, list[str], object]],
+) -> int:
+    """整表列标注一次事务写入；先在内存校验全部项，避免部分写入。"""
+    normalized: list[tuple[int, str, str, list[str], object]] = []
+    for column_id, role, default_agg, synonyms, value_domain in items:
+        normalized.append((column_id, _check_role(role), default_agg, synonyms, _check_domain(value_domain)))
+    async with session_scope() as db:
+        for column_id, role, default_agg, synonyms, value_domain in normalized:
+            if not await catalog_repo.update_column(db, column_id, role, default_agg, synonyms, value_domain):
+                raise BusinessException(ErrorCode.PARAMS_ERROR, f"列不存在: {column_id}")
+    return len(normalized)
+
+
 async def set_relation_verified(relation_id: int, verified: bool) -> None:
     async with session_scope() as db:
         if not await catalog_repo.set_relation_verified(db, relation_id, verified):
             raise BusinessException(ErrorCode.PARAMS_ERROR, f"关系边不存在: {relation_id}")
+
+
+async def batch_set_relation_verified(
+    datasource_id: int, verified: bool, relation_ids: list[int] | None = None
+) -> int:
+    """批量核验关系边，返回命中行数（0 表示数据源无关系边）。"""
+    async with session_scope() as db:
+        return await catalog_repo.batch_set_relation_verified(db, datasource_id, verified, relation_ids)

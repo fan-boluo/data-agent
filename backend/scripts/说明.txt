@@ -1,0 +1,3 @@
+import_metrics.py 导入init/car_biz/metrics.json 指标数据
+draft_column_roles.py semantic.meta_column表 role/default_agg列自动填值
+readiness_report.py 输出语义层就绪体检报告

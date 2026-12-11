@@ -17,9 +17,11 @@ from shared.exceptions.error_code import ErrorCode
 _BIZ_ROLE_CODE_PATTERN = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
 
 
-async def list_biz_roles(datasource_id: int = 0, keyword: str = "") -> list[BizRoleVO]:
+async def list_biz_roles(
+    datasource_id: int = 0, keyword: str = "", schema_name: str = ""
+) -> list[BizRoleVO]:
     async with session_scope() as db:
-        rows = await biz_role_repo.list_biz_roles(db, datasource_id, keyword.strip())
+        rows = await biz_role_repo.list_biz_roles(db, datasource_id, keyword.strip(), schema_name=schema_name.strip())
         result: list[BizRoleVO] = []
         for r in rows:
             member_count = len(await biz_role_repo.list_biz_role_members(db, r.id))
@@ -29,6 +31,7 @@ async def list_biz_roles(datasource_id: int = 0, keyword: str = "") -> list[BizR
                     datasource_id=r.datasource_id,
                     role_code=r.role_code,
                     role_name=r.role_name,
+                    schema_name=r.schema_name or "",
                     description=r.description or "",
                     enabled=bool(r.enabled),
                     member_count=member_count,
@@ -52,6 +55,7 @@ async def upsert_biz_role(
     role_name: str,
     description: str,
     enabled: bool,
+    schema_name: str = "",
 ) -> None:
     if datasource_id <= 0:
         raise BusinessException(ErrorCode.PARAMS_ERROR, "数据源 id 非法")
@@ -62,7 +66,9 @@ async def upsert_biz_role(
     if not name:
         raise BusinessException(ErrorCode.PARAMS_ERROR, "角色名称不能为空")
     async with session_scope() as db:
-        await biz_role_repo.upsert_biz_role(db, datasource_id, code, name, description.strip(), bool(enabled))
+        await biz_role_repo.upsert_biz_role(
+            db, datasource_id, code, name, description.strip(), bool(enabled), schema_name.strip()
+        )
 
 
 async def delete_biz_role(biz_role_id: int) -> None:

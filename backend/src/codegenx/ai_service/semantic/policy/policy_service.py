@@ -49,9 +49,16 @@ def _check_scope_type(scope_type: str) -> str:
 
 
 # ── 角色数据范围 ────────────────────────────────────────────────
-async def list_role_scopes(subject_type: str = "", keyword: str = "") -> list[RoleScopeVO]:
+async def list_role_scopes(
+    subject_type: str = "",
+    keyword: str = "",
+    datasource_id: int = 0,
+    schema: str = "",
+) -> list[RoleScopeVO]:
     async with session_scope() as db:
-        rows = await policy_repo.list_role_scopes(db, subject_type.strip(), keyword.strip())
+        rows = await policy_repo.list_role_scopes(
+            db, subject_type.strip(), keyword.strip(), datasource_id, schema.strip()
+        )
     return [
         RoleScopeVO(
             id=r.id,

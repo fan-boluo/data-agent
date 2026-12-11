@@ -213,3 +213,18 @@ async def set_relation_verified(db: AsyncSession, relation_id: int, verified: bo
         .values(verified=verified, updated_at=sa.func.now())
     )
     return int(getattr(res, "rowcount", 0) or 0) > 0
+
+
+async def batch_set_relation_verified(
+    db: AsyncSession, datasource_id: int, verified: bool, relation_ids: list[int] | None = None
+) -> int:
+    """按数据源批量核验关系边；relation_ids 非空则只更新指定 id（仍限定数据源）。返回命中行数。"""
+    conditions = [m.MetaRelation.datasource_id == datasource_id]
+    if relation_ids:
+        conditions.append(m.MetaRelation.id.in_(relation_ids))
+    res = await db.execute(
+        sa.update(m.MetaRelation)
+        .where(*conditions)
+        .values(verified=verified, updated_at=sa.func.now())
+    )
+    return int(getattr(res, "rowcount", 0) or 0)

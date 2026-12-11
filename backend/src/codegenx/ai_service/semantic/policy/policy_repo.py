@@ -16,13 +16,34 @@ from db.postgres.tables import semantic as m
 
 
 # ── 角色数据范围 ────────────────────────────────────────────────
-async def list_role_scopes(db: AsyncSession, subject_type: str = "", keyword: str = "") -> list[m.RoleScope]:
+async def list_role_scopes(
+    db: AsyncSession,
+    subject_type: str = "",
+    keyword: str = "",
+    datasource_id: int = 0,
+    schema: str = "",
+) -> list[m.RoleScope]:
     stmt = select(m.RoleScope)
     if subject_type:
         stmt = stmt.where(m.RoleScope.subject_type == subject_type)
     if keyword:
         pattern = f"%{keyword}%"
         stmt = stmt.where(sa.or_(m.RoleScope.subject_id.ilike(pattern), m.RoleScope.scope_dim.ilike(pattern)))
+    if datasource_id or schema:
+        # role 主体绑定到业务角色，按角色归属过滤；user/all 主体是跨模式通用配置，始终保留
+        role_ids = select(sa.cast(m.BizRole.id, sa.Text))
+        if datasource_id:
+            role_ids = role_ids.where(m.BizRole.datasource_id == datasource_id)
+        if schema:
+            role_ids = role_ids.where(
+                sa.or_(m.BizRole.schema_name == schema, m.BizRole.schema_name == "")
+            )
+        stmt = stmt.where(
+            sa.or_(
+                m.RoleScope.subject_type != "role",
+                sa.and_(m.RoleScope.subject_type == "role", m.RoleScope.subject_id.in_(role_ids)),
+            )
+        )
     return list(
         (await db.scalars(stmt.order_by(m.RoleScope.subject_type, m.RoleScope.subject_id, m.RoleScope.scope_dim))).all()
     )

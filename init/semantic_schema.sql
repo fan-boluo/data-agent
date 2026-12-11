@@ -351,6 +351,7 @@ CREATE TABLE IF NOT EXISTS semantic.biz_role (
   datasource_id BIGINT      NOT NULL REFERENCES semantic.meta_datasource(id) ON DELETE CASCADE,
   role_code     TEXT        NOT NULL,
   role_name     TEXT        NOT NULL,
+  schema_name   TEXT        NOT NULL DEFAULT '',
   description   TEXT        NOT NULL DEFAULT '',
   enabled       BOOLEAN     NOT NULL DEFAULT TRUE,
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -359,6 +360,7 @@ CREATE TABLE IF NOT EXISTS semantic.biz_role (
 );
 COMMENT ON TABLE semantic.biz_role IS '业务角色：按数据源隔离，行/列权限的主体来源';
 COMMENT ON COLUMN semantic.biz_role.role_code IS '角色编码，同一数据源内唯一';
+COMMENT ON COLUMN semantic.biz_role.schema_name IS '归属模式；空串表示不限模式（存量兼容），用于权限配置页按模式过滤';
 
 CREATE TABLE IF NOT EXISTS semantic.biz_user_role (
   id            BIGSERIAL PRIMARY KEY,

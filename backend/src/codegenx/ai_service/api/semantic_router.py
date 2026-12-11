@@ -17,7 +17,9 @@ from fastapi import APIRouter, Depends, Query, Request
 
 from codegenx.ai_service.semantic.catalog import catalog_service
 from codegenx.ai_service.semantic.catalog.catalog_request import (
+    ColumnBatchUpdateRequest,
     ColumnUpdateRequest,
+    RelationBatchUpdateRequest,
     RelationUpdateRequest,
     TableUpdateRequest,
 )
@@ -50,6 +52,8 @@ from codegenx.ai_service.semantic.policy.policy_vo import (
     RoleScopeVO,
     RowPolicyVO,
 )
+from codegenx.ai_service.semantic.readiness import readiness_service
+from codegenx.ai_service.semantic.readiness.readiness_vo import DatasourceReadinessVO
 from codegenx.gateway.middleware.auth import get_login_user, require_role
 from codegenx.gateway.middleware.jwt_auth import JWTUser
 from codegenx.user_service.role import repository as role_repo
@@ -93,9 +97,12 @@ semantic_policy_router = APIRouter(
 # ═══════════════════════════════════════════════════════════
 
 
-@semantic_admin_router.get("/datasources", response_model=BaseResponse[list[DatasourceVO]])
+@semantic_policy_router.get("/datasources", response_model=BaseResponse[list[DatasourceVO]])
 async def list_datasources():
-    """仓库下拉：id/名称/最后采集时间，管理端首屏。"""
+    """仓库下拉：id/名称/最后采集时间。
+
+    admin 与 biz_db_admin 均可读；业务角色「所属业务库」下拉依赖此接口。
+    """
     return success(data=await catalog_service.list_datasources())
 
 
@@ -139,6 +146,18 @@ async def update_table(table_id: int, payload: TableUpdateRequest):
     return success(data=True)
 
 
+@semantic_admin_router.patch("/columns/batch", response_model=BaseResponse[int])
+async def batch_update_columns(payload: ColumnBatchUpdateRequest):
+    """整表列标注统一保存，返回本次写入列数。"""
+    count = await catalog_service.batch_update_columns(
+        [
+            (c.id, c.role, c.default_agg, c.synonyms, c.value_domain)
+            for c in payload.columns
+        ]
+    )
+    return success(data=count)
+
+
 @semantic_admin_router.patch("/columns/{column_id}", response_model=BaseResponse[bool])
 async def update_column(column_id: int, payload: ColumnUpdateRequest):
     await catalog_service.update_column(
@@ -164,16 +183,30 @@ async def list_metrics(
 @semantic_admin_router.post("/metrics", response_model=BaseResponse[bool])
 async def create_metric(payload: MetricCreateRequest):
     await metric_service.create_metric(
-        payload.datasource_id,
-        payload.name,
-        payload.expression.model_dump(),
-        payload.synonyms,
-        payload.definition,
-        payload.default_filters,
-        payload.default_time_field,
-        payload.dimensions,
-        payload.status,
-        payload.schema_name,
+        datasource_id=payload.datasource_id,
+        name=payload.name,
+        biz_name=payload.biz_name,
+        schema_name=payload.schema_name,
+        table_name=payload.table_name,
+        grain=payload.grain,
+        expression=payload.expression.model_dump() if payload.expression is not None else None,
+        formula=payload.formula,
+        synonyms=payload.synonyms,
+        definition=payload.definition,
+        default_filters=payload.default_filters,
+        default_time_field=payload.default_time_field,
+        dimensions=payload.dimensions,
+        family_id=payload.family_id,
+        discriminator=payload.discriminator,
+        confusable_with=payload.confusable_with,
+        examples=payload.examples,
+        source_type=payload.source_type,
+        is_additive=payload.is_additive,
+        unit=payload.unit,
+        output_format=payload.output_format,
+        effective_from=payload.effective_from,
+        owner=payload.owner,
+        status=payload.status,
     )
     return success(data=True)
 
@@ -183,13 +216,27 @@ async def update_metric(metric_id: int, payload: MetricUpdateRequest):
     await metric_service.update_metric(
         metric_id,
         name=payload.name,
+        biz_name=payload.biz_name,
         schema_name=payload.schema_name,
+        table_name=payload.table_name,
+        grain=payload.grain,
         expression=payload.expression.model_dump() if payload.expression is not None else None,
+        formula=payload.formula,
         synonyms=payload.synonyms,
         definition=payload.definition,
         default_filters=payload.default_filters,
         default_time_field=payload.default_time_field,
         dimensions=payload.dimensions,
+        family_id=payload.family_id,
+        discriminator=payload.discriminator,
+        confusable_with=payload.confusable_with,
+        examples=payload.examples,
+        source_type=payload.source_type,
+        is_additive=payload.is_additive,
+        unit=payload.unit,
+        output_format=payload.output_format,
+        effective_from=payload.effective_from,
+        owner=payload.owner,
         status=payload.status,
     )
     return success(data=True)
@@ -215,6 +262,15 @@ async def update_relation(relation_id: int, payload: RelationUpdateRequest):
     return success(data=True)
 
 
+@semantic_admin_router.patch("/relations/batch/verified", response_model=BaseResponse[int])
+async def batch_update_relations(payload: RelationBatchUpdateRequest):
+    """批量核验：relationIds 为空则整库按 verified 值翻转，返回命中行数。"""
+    count = await catalog_service.batch_set_relation_verified(
+        payload.datasource_id, payload.verified, payload.relation_ids
+    )
+    return success(data=count)
+
+
 # ═══════════════════════════════════════════════════════════
 # 采集
 # ═══════════════════════════════════════════════════════════
@@ -227,6 +283,20 @@ async def crawl(payload: CrawlRequest):
 
 
 # ═══════════════════════════════════════════════════════════
+# 就绪判定（L0/L1/L2）
+# ═══════════════════════════════════════════════════════════
+
+
+@semantic_admin_router.get("/readiness", response_model=BaseResponse[DatasourceReadinessVO])
+async def readiness(
+    datasource_id: int = Query(alias="datasourceId"),
+    schema: str = Query(default=""),
+):
+    """按 schema 评估就绪状态；schema 为空时评估该数据源全部模式。"""
+    return success(data=await readiness_service.evaluate_datasource(datasource_id, schema))
+
+
+# ═══════════════════════════════════════════════════════════
 # 权限配置：角色数据范围 + 行权限策略
 # ═══════════════════════════════════════════════════════════
 
@@ -235,9 +305,10 @@ async def crawl(payload: CrawlRequest):
 async def list_biz_roles(
     datasource_id: int = Query(default=0, alias="datasourceId"),
     keyword: str = Query(default=""),
+    schema_name: str = Query(default="", alias="schema"),
 ):
-    """业务角色列表；datasourceId 为 0 表示全部数据源。"""
-    return success(data=await biz_role_service.list_biz_roles(datasource_id, keyword))
+    """业务角色列表；datasourceId 为 0 表示全部数据源，schema 为空表示不限模式。"""
+    return success(data=await biz_role_service.list_biz_roles(datasource_id, keyword, schema_name))
 
 
 @semantic_policy_router.post("/biz-roles", response_model=BaseResponse[bool])
@@ -248,8 +319,15 @@ async def upsert_biz_role(payload: BizRoleUpsertRequest):
         payload.role_name,
         payload.description,
         payload.enabled,
+        payload.schema_name,
     )
     return success(data=True)
+
+
+@semantic_policy_router.get("/biz-roles/{biz_role_id}/members", response_model=BaseResponse[list[str]])
+async def get_biz_role_members(biz_role_id: int):
+    """业务角色当前成员 user_id 列表，供「设置用户」弹窗回填。"""
+    return success(data=await biz_role_service.list_biz_role_members(biz_role_id))
 
 
 @semantic_policy_router.put("/biz-roles/{biz_role_id}/members", response_model=BaseResponse[bool])
@@ -268,9 +346,11 @@ async def delete_biz_role(biz_role_id: int):
 async def list_role_scopes(
     subject_type: str = Query(default="", alias="subjectType"),
     keyword: str = Query(default=""),
+    datasource_id: int = Query(default=0, alias="datasourceId"),
+    schema: str = Query(default=""),
 ):
-    """角色/用户数据范围列表；subjectType 为空表示全部。"""
-    return success(data=await policy_service.list_role_scopes(subject_type, keyword))
+    """角色/用户数据范围列表；按仓库/模式过滤时 user/all 通用范围保留。"""
+    return success(data=await policy_service.list_role_scopes(subject_type, keyword, datasource_id, schema))
 
 
 @semantic_policy_router.post("/role-scopes", response_model=BaseResponse[bool])

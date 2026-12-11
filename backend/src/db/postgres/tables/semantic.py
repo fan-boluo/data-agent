@@ -292,6 +292,12 @@ class BizRole(SemanticBase):
     )
     role_code: Mapped[str] = mapped_column(sa.Text, nullable=False, comment="角色编码，同一数据源内唯一")
     role_name: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    schema_name: Mapped[str] = mapped_column(
+        sa.Text,
+        nullable=False,
+        server_default="",
+        comment="归属模式；空串表示不限（存量兼容），用于权限配置页按模式过滤",
+    )
     description: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="")
     enabled: Mapped[bool] = mapped_column(sa.Boolean, nullable=False, server_default=sa.text("true"))
     created_at: Mapped[datetime] = mapped_column(tstz_column(), nullable=False, server_default=now_default())

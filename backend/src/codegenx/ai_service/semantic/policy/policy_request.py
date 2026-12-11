@@ -18,6 +18,7 @@ class BizRoleUpsertRequest(CamelBaseModel):
     datasource_id: int = Field(alias="datasourceId")
     role_code: str = Field(alias="roleCode")
     role_name: str = Field(alias="roleName")
+    schema_name: str = Field(default="", alias="schemaName")
     description: str = Field(default="")
     enabled: bool = True
 
