@@ -36,7 +36,7 @@
           >
           <template #bodyCell="{ column, record }">
             <template v-if="column.dataIndex === 'expression'">
-              <span class="mono ellipsis">{{ record.expression }}</span>
+              <span class="mono ellipsis">{{ formatMetricExpression(record.expression) }}</span>
             </template>
             <template v-else-if="column.dataIndex === 'dimensions'">
               <a-tag v-for="dim in record.dimensions" :key="dim">{{ dim }}</a-tag>
@@ -272,12 +272,31 @@
             </a-form-item>
           </a-col>
         </a-row>
-        <a-form-item label="表达式" required>
-          <a-textarea
-            v-model:value="metricForm.expression"
-            :rows="2"
-            placeholder="SQL 聚合片段，如 sum(amount)"
-          />
+        <a-form-item label="度量定义" required>
+          <a-row :gutter="8">
+            <a-col :span="10">
+              <a-select
+                v-model:value="metricForm.exprField"
+                show-search
+                placeholder="度量字段（列）"
+                :options="measureColumnOptions"
+              />
+            </a-col>
+            <a-col :span="8">
+              <a-select
+                v-model:value="metricForm.exprAggregator"
+                placeholder="聚合算子"
+                :options="aggregatorOptions"
+              />
+            </a-col>
+            <a-col :span="6">
+              <div class="additive-switch">
+                <a-switch v-model:checked="metricForm.exprAdditive" />
+                <span>可加</span>
+              </div>
+            </a-col>
+          </a-row>
+          <div class="field-hint">结构化度量：字段来自已登记列，算子限定为 SUM/COUNT/COUNT_DISTINCT/AVG/MAX/MIN，不接受自由 SQL。</div>
         </a-form-item>
         <a-row :gutter="16">
           <a-col :span="12">
@@ -366,6 +385,7 @@ import type {
   SemanticColumnOption,
   SemanticDatasource,
   SemanticMetric,
+  SemanticMetricExpression,
   SemanticRelation,
   SemanticSchema,
   SemanticTable,
@@ -413,7 +433,9 @@ const metricForm = reactive({
   id: 0,
   name: '',
   schemaName: '',
-  expression: '',
+  exprField: undefined as string | undefined,
+  exprAggregator: 'SUM',
+  exprAdditive: true,
   synonymsText: '',
   definition: '',
   defaultFilters: '',
@@ -469,6 +491,20 @@ const timeColumnOptions = computed(() => dedupeOptions(
   allColumns.value.filter((col) => col.role === 'time').map((col) => col.name),
 ))
 const allColumnOptions = computed(() => dedupeOptions(allColumns.value.map((col) => col.name)))
+// 度量字段优先列出 role=measure 的列；未标注角色时也允许从全部列中选择
+const measureColumnOptions = computed(() => {
+  const measures = allColumns.value.filter((col) => col.role === 'measure').map((col) => col.name)
+  const rest = allColumns.value.filter((col) => col.role !== 'measure').map((col) => col.name)
+  return dedupeOptions([...measures, ...rest])
+})
+const aggregatorOptions = [
+  { value: 'SUM', label: 'SUM 求和' },
+  { value: 'COUNT', label: 'COUNT 计数' },
+  { value: 'COUNT_DISTINCT', label: 'COUNT_DISTINCT 去重计数' },
+  { value: 'AVG', label: 'AVG 平均' },
+  { value: 'MAX', label: 'MAX 最大' },
+  { value: 'MIN', label: 'MIN 最小' },
+]
 
 const dedupeOptions = (names: string[]) =>
   Array.from(new Set(names)).map((name) => ({ value: name, label: name }))
@@ -713,7 +749,9 @@ const openMetricModal = async (record?: SemanticMetric) => {
   metricForm.id = record?.id || 0
   metricForm.name = record?.name || ''
   metricForm.schemaName = record?.schemaName || metricSchema.value
-  metricForm.expression = record?.expression || ''
+  metricForm.exprField = record?.expression?.field || undefined
+  metricForm.exprAggregator = record?.expression?.aggregator || 'SUM'
+  metricForm.exprAdditive = record?.expression?.additive ?? true
   metricForm.synonymsText = (record?.synonyms || []).join(',')
   metricForm.definition = record?.definition || ''
   metricForm.defaultFilters = record?.defaultFilters || ''
@@ -737,10 +775,13 @@ const handleFormSchemaChange = async () => {
 const splitList = (text: string) =>
   text.split(',').map((item) => item.trim()).filter(Boolean)
 
+const formatMetricExpression = (expr?: SemanticMetricExpression) =>
+  expr ? `${expr.aggregator}(${expr.field})${expr.additive === false ? ' [不可加]' : ''}` : '-'
+
 const saveMetric = async () => {
   if (!datasourceId.value) return
-  if (!metricForm.name.trim() || !metricForm.expression.trim()) {
-    message.warning('指标名和表达式必填')
+  if (!metricForm.name.trim() || !metricForm.exprField) {
+    message.warning('指标名和度量字段必填')
     return
   }
   if (!metricForm.schemaName) {
@@ -752,7 +793,11 @@ const saveMetric = async () => {
     const body = {
       name: metricForm.name.trim(),
       schemaName: metricForm.schemaName,
-      expression: metricForm.expression.trim(),
+      expression: {
+        field: metricForm.exprField,
+        aggregator: metricForm.exprAggregator,
+        additive: metricForm.exprAdditive,
+      },
       synonyms: splitList(metricForm.synonymsText),
       definition: metricForm.definition,
       defaultFilters: metricForm.defaultFilters,
@@ -918,5 +963,18 @@ onMounted(refreshAll)
 
 .tiny {
   font-size: 11px;
+}
+
+.additive-switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+}
+
+.field-hint {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--color-text-3, #86909c);
 }
 </style>

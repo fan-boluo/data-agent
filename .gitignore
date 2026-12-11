@@ -13,6 +13,7 @@ config.json
 /.vite/
 /logs/
 /.trae/
+/.workbuddy
 
 # Agent 规则文件入库，本地设置与工作树不入库
 /.claude/*

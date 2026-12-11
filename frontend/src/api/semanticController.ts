@@ -42,12 +42,19 @@ export interface SemanticColumnOption {
   role: string
 }
 
+/** 结构化度量定义（对应后端 MetricExpressionVO / 语义层设计.md §3） */
+export interface SemanticMetricExpression {
+  field: string
+  aggregator: string
+  additive: boolean
+}
+
 export interface SemanticMetric {
   id: number
   name: string
   /** 归属 schema（对应「选择模式」筛选） */
   schemaName: string
-  expression: string
+  expression: SemanticMetricExpression
   synonyms: string[]
   definition: string
   defaultFilters: string
@@ -91,7 +98,7 @@ export interface SemanticColumnUpdate {
 export interface SemanticMetricBody {
   name: string
   schemaName: string
-  expression: string
+  expression: SemanticMetricExpression
   synonyms: string[]
   definition: string
   defaultFilters: string

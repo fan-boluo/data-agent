@@ -4,7 +4,10 @@
   # 采集单个数据集（datasource 名默认等于库名）
   python scripts/collector/crawl_dataset.py --db tpcds_sf1
 
-  # 采集 db.postgres.business_client.PUBLIC_DATASETS 中配置的全部公共数据集
+  # 指定主题域
+  python scripts/collector/crawl_dataset.py --db business --domain "示例"
+
+  # 采集 db.postgres.dataset_catalog.PUBLIC_DATASETS 中配置的全部公共数据集
   python scripts/collector/crawl_dataset.py --all
 
   # 跳过向量化（仅采集结构化元数据）
@@ -22,8 +25,8 @@ from urllib.parse import quote_plus
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from codegenx.ai_service.semantic.collection.crawl_service import crawl
-from db.postgres import dataset_catalog
 from db.postgres.business_client import get_biz_dsn
+from db.postgres.dataset_catalog import PUBLIC_DATASETS
 from shared.config.config import get_settings
 
 
@@ -64,8 +67,8 @@ async def _crawl_one(
 
 async def _run(args: argparse.Namespace) -> int:
     if args.all:
-        # 数据集目录已按库与 schema 分开配置，逐条采集避免整库扫入无关 schema
-        for item in dataset_catalog.list_datasets():
+        # PUBLIC_DATASETS 已按库与 schema 分开配置，逐条采集避免整库扫入无关 schema
+        for item in PUBLIC_DATASETS:
             await _crawl_one(
                 item.db,
                 item.db,

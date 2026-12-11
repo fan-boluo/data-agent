@@ -13,7 +13,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 
 from codegenx.ai_service.semantic.catalog import catalog_service
 from codegenx.ai_service.semantic.catalog.catalog_request import (
@@ -35,8 +35,21 @@ from codegenx.ai_service.semantic.collection.crawl_vo import CrawlSummaryVO
 from codegenx.ai_service.semantic.metrics import metric_service
 from codegenx.ai_service.semantic.metrics.metric_request import MetricCreateRequest, MetricUpdateRequest
 from codegenx.ai_service.semantic.metrics.metric_vo import MetricVO
-from codegenx.gateway.middleware.auth import require_role
+from codegenx.ai_service.semantic.policy import policy_service
+from codegenx.ai_service.semantic.policy.policy_request import (
+    BizRoleMembersRequest,
+    BizRoleUpsertRequest,
+    RoleScopeUpsertRequest,
+    RowPolicyUpsertRequest,
+)
+from codegenx.ai_service.semantic.policy.policy_vo import BizRoleVO, RoleScopeVO, RowPolicyVO
+from codegenx.gateway.middleware.auth import get_login_user, require_role
+from codegenx.gateway.middleware.jwt_auth import JWTUser
+from codegenx.user_service.role import repository as role_repo
 from codegenx.user_service.role.role_enum import UserRole
+from db.postgres.orm_session import session_scope
+from shared.exceptions.business_exception import BusinessException
+from shared.exceptions.error_code import ErrorCode
 from shared.schema.common import BaseResponse
 from shared.utils.result_utils import success
 
@@ -44,6 +57,27 @@ semantic_admin_router = APIRouter(
     prefix="/admin/semantic",
     tags=["semantic-admin"],
     dependencies=[Depends(require_role(UserRole.ADMIN))],
+)
+
+
+async def require_policy_manager(request: Request) -> JWTUser:
+    """权限配置守卫：admin 或 biz_db_admin（实时查 DB，不信 JWT 快照）。
+
+    业务角色、数据范围、行列策略归业务库管理员维护，与指标卡/表/关系等高权限
+    语义配置解耦；角色持有实时查 platform.user_role，授权变更后立即生效。
+    """
+    login_user = await get_login_user(request)
+    async with session_scope() as db:
+        for code in (UserRole.ADMIN, UserRole.BIZ_DB_ADMIN):
+            if await role_repo.has_active_role_by_code(db, login_user.user_id, code):
+                return login_user
+    raise BusinessException(ErrorCode.NO_AUTH_ERROR, "仅管理员或业务库管理员可维护权限配置")
+
+
+semantic_policy_router = APIRouter(
+    prefix="/admin/semantic",
+    tags=["semantic-policy"],
+    dependencies=[Depends(require_policy_manager)],
 )
 
 
@@ -125,7 +159,7 @@ async def create_metric(payload: MetricCreateRequest):
     await metric_service.create_metric(
         payload.datasource_id,
         payload.name,
-        payload.expression,
+        payload.expression.model_dump(),
         payload.synonyms,
         payload.definition,
         payload.default_filters,
@@ -143,7 +177,7 @@ async def update_metric(metric_id: int, payload: MetricUpdateRequest):
         metric_id,
         name=payload.name,
         schema_name=payload.schema_name,
-        expression=payload.expression,
+        expression=payload.expression.model_dump() if payload.expression is not None else None,
         synonyms=payload.synonyms,
         definition=payload.definition,
         default_filters=payload.default_filters,
@@ -183,3 +217,108 @@ async def update_relation(relation_id: int, payload: RelationUpdateRequest):
 async def crawl(payload: CrawlRequest):
     """按数据集触发采集：目录解析、只读账号与 DSN 校验在 collection 用例内完成。"""
     return success(data=await crawl_service.crawl_datasource(payload.datasource, payload.schema_name))
+
+
+# ═══════════════════════════════════════════════════════════
+# 权限配置：角色数据范围 + 行权限策略
+# ═══════════════════════════════════════════════════════════
+
+
+@semantic_policy_router.get("/biz-roles", response_model=BaseResponse[list[BizRoleVO]])
+async def list_biz_roles(
+    datasource_id: int = Query(default=0, alias="datasourceId"),
+    keyword: str = Query(default=""),
+):
+    """业务角色列表；datasourceId 为 0 表示全部数据源。"""
+    return success(data=await policy_service.list_biz_roles(datasource_id, keyword))
+
+
+@semantic_policy_router.post("/biz-roles", response_model=BaseResponse[bool])
+async def upsert_biz_role(payload: BizRoleUpsertRequest):
+    await policy_service.upsert_biz_role(
+        payload.datasource_id,
+        payload.role_code,
+        payload.role_name,
+        payload.description,
+        payload.enabled,
+    )
+    return success(data=True)
+
+
+@semantic_policy_router.put("/biz-roles/{biz_role_id}/members", response_model=BaseResponse[bool])
+async def set_biz_role_members(biz_role_id: int, payload: BizRoleMembersRequest):
+    await policy_service.set_biz_role_members(biz_role_id, payload.user_ids)
+    return success(data=True)
+
+
+@semantic_policy_router.delete("/biz-roles/{biz_role_id}", response_model=BaseResponse[bool])
+async def delete_biz_role(biz_role_id: int):
+    await policy_service.delete_biz_role(biz_role_id)
+    return success(data=True)
+
+
+@semantic_policy_router.get("/role-scopes", response_model=BaseResponse[list[RoleScopeVO]])
+async def list_role_scopes(
+    subject_type: str = Query(default="", alias="subjectType"),
+    keyword: str = Query(default=""),
+):
+    """角色/用户数据范围列表；subjectType 为空表示全部。"""
+    return success(data=await policy_service.list_role_scopes(subject_type, keyword))
+
+
+@semantic_policy_router.post("/role-scopes", response_model=BaseResponse[bool])
+async def upsert_role_scope(payload: RoleScopeUpsertRequest):
+    await policy_service.upsert_role_scope(
+        payload.subject_type,
+        payload.subject_id,
+        payload.scope_dim,
+        payload.scope_type,
+        payload.scope_values,
+        payload.enabled,
+    )
+    return success(data=True)
+
+
+@semantic_policy_router.delete("/role-scopes", response_model=BaseResponse[bool])
+async def delete_role_scope(
+    subject_type: str = Query(default="role", alias="subjectType"),
+    subject_id: str = Query(default="", alias="subjectId"),
+    scope_dim: str = Query(alias="scopeDim"),
+):
+    await policy_service.delete_role_scope(subject_type, subject_id, scope_dim)
+    return success(data=True)
+
+
+@semantic_policy_router.get("/row-policies", response_model=BaseResponse[list[RowPolicyVO]])
+async def list_row_policies(
+    datasource_id: int = Query(default=0, alias="datasourceId"),
+    schema: str = Query(default=""),
+):
+    """行权限策略列表；datasourceId 为 0 表示全部数据源。"""
+    return success(data=await policy_service.list_row_policies(datasource_id, schema))
+
+
+@semantic_policy_router.post("/row-policies", response_model=BaseResponse[bool])
+async def upsert_row_policy(payload: RowPolicyUpsertRequest):
+    await policy_service.upsert_row_policy(
+        payload.datasource_id,
+        payload.schema_name,
+        payload.table_name,
+        payload.scope_dim,
+        payload.scope_field,
+        payload.scope_type,
+        payload.required,
+        payload.enabled,
+    )
+    return success(data=True)
+
+
+@semantic_policy_router.delete("/row-policies", response_model=BaseResponse[bool])
+async def delete_row_policy(
+    datasource_id: int = Query(alias="datasourceId"),
+    schema_name: str = Query(default="", alias="schemaName"),
+    table_name: str = Query(alias="tableName"),
+    scope_dim: str = Query(alias="scopeDim"),
+):
+    await policy_service.delete_row_policy(datasource_id, schema_name, table_name, scope_dim)
+    return success(data=True)

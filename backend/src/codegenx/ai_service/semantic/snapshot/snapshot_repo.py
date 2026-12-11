@@ -68,7 +68,7 @@ async def load_meta(db: AsyncSession, datasource_id: int, datasource: str) -> Se
         MetricCard(
             id=int(x.id),
             name=x.name,
-            expression=x.expression or "",
+            expression=x.expression or {},
             default_filters=x.default_filters or "",
             default_time_field=x.default_time_field or "",
             dimensions=tuple(x.dimensions or ()),
