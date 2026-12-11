@@ -150,10 +150,7 @@ async def update_table(table_id: int, payload: TableUpdateRequest):
 async def batch_update_columns(payload: ColumnBatchUpdateRequest):
     """整表列标注统一保存，返回本次写入列数。"""
     count = await catalog_service.batch_update_columns(
-        [
-            (c.id, c.role, c.default_agg, c.synonyms, c.value_domain)
-            for c in payload.columns
-        ]
+        [(c.id, c.role, c.default_agg, c.synonyms, c.value_domain) for c in payload.columns]
     )
     return success(data=count)
 

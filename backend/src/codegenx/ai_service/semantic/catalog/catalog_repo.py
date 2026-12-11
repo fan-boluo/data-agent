@@ -223,8 +223,6 @@ async def batch_set_relation_verified(
     if relation_ids:
         conditions.append(m.MetaRelation.id.in_(relation_ids))
     res = await db.execute(
-        sa.update(m.MetaRelation)
-        .where(*conditions)
-        .values(verified=verified, updated_at=sa.func.now())
+        sa.update(m.MetaRelation).where(*conditions).values(verified=verified, updated_at=sa.func.now())
     )
     return int(getattr(res, "rowcount", 0) or 0)

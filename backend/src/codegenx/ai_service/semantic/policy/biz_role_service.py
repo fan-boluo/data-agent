@@ -17,9 +17,7 @@ from shared.exceptions.error_code import ErrorCode
 _BIZ_ROLE_CODE_PATTERN = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
 
 
-async def list_biz_roles(
-    datasource_id: int = 0, keyword: str = "", schema_name: str = ""
-) -> list[BizRoleVO]:
+async def list_biz_roles(datasource_id: int = 0, keyword: str = "", schema_name: str = "") -> list[BizRoleVO]:
     async with session_scope() as db:
         rows = await biz_role_repo.list_biz_roles(db, datasource_id, keyword.strip(), schema_name=schema_name.strip())
         result: list[BizRoleVO] = []

@@ -162,9 +162,7 @@ async def set_relation_verified(relation_id: int, verified: bool) -> None:
             raise BusinessException(ErrorCode.PARAMS_ERROR, f"关系边不存在: {relation_id}")
 
 
-async def batch_set_relation_verified(
-    datasource_id: int, verified: bool, relation_ids: list[int] | None = None
-) -> int:
+async def batch_set_relation_verified(datasource_id: int, verified: bool, relation_ids: list[int] | None = None) -> int:
     """批量核验关系边，返回命中行数（0 表示数据源无关系边）。"""
     async with session_scope() as db:
         return await catalog_repo.batch_set_relation_verified(db, datasource_id, verified, relation_ids)

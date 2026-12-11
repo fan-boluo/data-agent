@@ -33,9 +33,7 @@ async def schema_total_by_datasource(db: AsyncSession, datasource_id: int) -> di
     return {name: int(total) for name, total in rows}
 
 
-async def table_stats_by_schema(
-    db: AsyncSession, datasource_id: int, schema: str = ""
-) -> dict[str, dict[str, int]]:
+async def table_stats_by_schema(db: AsyncSession, datasource_id: int, schema: str = "") -> dict[str, dict[str, int]]:
     """schema → {table_total, table_verified, column_total, column_annotated}。
 
     column_annotated = role != 'unknown' 的列数（列可解析口径）。

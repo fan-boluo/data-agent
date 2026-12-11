@@ -113,9 +113,7 @@ async def update_metric(db: AsyncSession, metric_id: int, data: MetricDTO) -> bo
     if entity is None:
         return False
     updates: dict[str, object] = {
-        key: value
-        for key, value in ((key, getattr(data, key)) for key in _MUTABLE_FIELDS)
-        if value is not None
+        key: value for key, value in ((key, getattr(data, key)) for key in _MUTABLE_FIELDS) if value is not None
     }
     if not updates:
         return True

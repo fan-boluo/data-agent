@@ -35,9 +35,7 @@ async def list_role_scopes(
         if datasource_id:
             role_ids = role_ids.where(m.BizRole.datasource_id == datasource_id)
         if schema:
-            role_ids = role_ids.where(
-                sa.or_(m.BizRole.schema_name == schema, m.BizRole.schema_name == "")
-            )
+            role_ids = role_ids.where(sa.or_(m.BizRole.schema_name == schema, m.BizRole.schema_name == ""))
         stmt = stmt.where(
             sa.or_(
                 m.RoleScope.subject_type != "role",
