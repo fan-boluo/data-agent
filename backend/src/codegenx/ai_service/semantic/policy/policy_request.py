@@ -1,9 +1,14 @@
-"""权限配置入参：角色数据范围与行权限策略（前端驼峰）。"""
+"""权限配置入参：角色数据范围与行列权限策略（前端驼峰）。
+
+枚举字段直接声明为 StrEnum（policy_enum.py），Pydantic 在入参解析阶段即拒绝非法值，
+service 层校验保留作为非 HTTP 调用（脚本/内部函数）的纵深防御。
+"""
 
 from __future__ import annotations
 
 from pydantic import Field
 
+from codegenx.ai_service.semantic.policy.policy_enum import MaskRule, PolicyType, ScopeType, SubjectType
 from shared.schema.common import CamelBaseModel
 
 
@@ -26,10 +31,10 @@ class BizRoleMembersRequest(CamelBaseModel):
 class RoleScopeUpsertRequest(CamelBaseModel):
     """角色/用户数据范围：主体 × 维度 → 值集合（同键覆盖）。"""
 
-    subject_type: str = Field(default="role", alias="subjectType")
+    subject_type: SubjectType = Field(default=SubjectType.ROLE, alias="subjectType")
     subject_id: str = Field(default="", alias="subjectId")
     scope_dim: str = Field(alias="scopeDim")
-    scope_type: str = Field(default="dept", alias="scopeType")
+    scope_type: ScopeType = Field(default=ScopeType.DEPT, alias="scopeType")
     scope_values: list[str] = Field(default_factory=list, alias="scopeValues")
     enabled: bool = True
 
@@ -42,7 +47,7 @@ class RowPolicyUpsertRequest(CamelBaseModel):
     table_name: str = Field(alias="tableName")
     scope_dim: str = Field(alias="scopeDim")
     scope_field: str = Field(alias="scopeField")
-    scope_type: str = Field(default="dept", alias="scopeType")
+    scope_type: ScopeType = Field(default=ScopeType.DEPT, alias="scopeType")
     required: bool = True
     enabled: bool = True
 
@@ -54,8 +59,8 @@ class ColumnPolicyUpsertRequest(CamelBaseModel):
     schema_name: str = Field(default="", alias="schemaName")
     table_name: str = Field(alias="tableName")
     column_name: str = Field(alias="columnName")
-    policy_type: str = Field(default="masked", alias="policyType")
-    mask_rule: str = Field(default="hash", alias="maskRule")
-    subject_type: str = Field(default="all", alias="subjectType")
+    policy_type: PolicyType = Field(default=PolicyType.MASKED, alias="policyType")
+    mask_rule: MaskRule = Field(default=MaskRule.HASH, alias="maskRule")
+    subject_type: SubjectType = Field(default=SubjectType.ALL, alias="subjectType")
     subject_id: str = Field(default="", alias="subjectId")
     enabled: bool = True

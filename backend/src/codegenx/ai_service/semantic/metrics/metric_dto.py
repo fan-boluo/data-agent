@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
-class MetricWriteDTO:
+class MetricDTO:
     """新建时的完整口径单元；部分更新时未传字段为 None（repo 跳过）。"""
 
     name: str | None = None

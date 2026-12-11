@@ -7,7 +7,7 @@ collection（采集）、retrieval（召回与上下文组装）、snapshot（�
 
 from codegenx.ai_service.semantic.catalog import catalog_service
 from codegenx.ai_service.semantic.metrics import metric_service
-from codegenx.ai_service.semantic.policy import policy_service
+from codegenx.ai_service.semantic.policy import biz_role_service, policy_service
 from codegenx.ai_service.semantic.retrieval import retrieval_service
 from codegenx.ai_service.semantic.retrieval.retrieval_service import (
     build_context,
@@ -33,6 +33,7 @@ __all__ = [
     "catalog_service",
     "metric_service",
     "policy_service",
+    "biz_role_service",
     "retrieval_service",
     "snapshot_service",
     # 召回常用扁平用例（retrieval_service）

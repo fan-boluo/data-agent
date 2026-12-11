@@ -4,6 +4,6 @@
 数据权限主体来自 biz_role.id，平台身份与功能权限仍归 platform.role / user_role。
 """
 
-from codegenx.ai_service.semantic.policy import policy_service
+from codegenx.ai_service.semantic.policy import biz_role_service, policy_service
 
-__all__ = ["policy_service"]
+__all__ = ["biz_role_service", "policy_service"]

@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from codegenx.ai_service.semantic.metrics import metric_repo
-from codegenx.ai_service.semantic.metrics.metric_dto import MetricWriteDTO
+from codegenx.ai_service.semantic.metrics.metric_dto import MetricDTO
 from codegenx.ai_service.semantic.metrics.metric_vo import MetricExpressionVO, MetricVO
 from db.postgres.orm_session import session_scope
 from shared.exceptions.business_exception import BusinessException
@@ -104,7 +104,7 @@ async def create_metric(
         await metric_repo.insert_metric(
             db,
             datasource_id,
-            MetricWriteDTO(
+            MetricDTO(
                 name=checked_name,
                 schema_name=schema_name,
                 expression=checked_expression,
@@ -147,7 +147,7 @@ async def update_metric(
         await metric_repo.update_metric(
             db,
             metric_id,
-            MetricWriteDTO(
+            MetricDTO(
                 name=name,
                 schema_name=schema_name,
                 expression=expression,

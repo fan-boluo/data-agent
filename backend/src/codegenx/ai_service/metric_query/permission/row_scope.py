@@ -23,7 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from codegenx.ai_service.metric_query.constants import ErrorCode, QAError
-from codegenx.ai_service.semantic.policy import policy_repo
+from codegenx.ai_service.semantic.policy import biz_role_repo, policy_repo
 from db.postgres.orm_session import session_scope
 
 
@@ -84,8 +84,8 @@ async def resolve_row_scope(
     async with session_scope() as db:
         # 业务角色实时查：semantic.biz_user_role（含启用过滤），不信 JWT 快照；
         # 返回 biz_role.id 字符串，与 role_scope.subject_id 对齐
-        biz_role_ids = await policy_repo.list_biz_role_ids_by_user(db, user_id)
-        role_versions = await policy_repo.biz_role_versions_by_user(db, user_id)
+        biz_role_ids = await biz_role_repo.list_biz_role_ids_by_user(db, user_id)
+        role_versions = await biz_role_repo.biz_role_versions_by_user(db, user_id)
 
         policies = await policy_repo.list_enabled_policies(db, datasource_id, schema, table)
         if not policies:

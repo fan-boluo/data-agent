@@ -35,7 +35,8 @@ from codegenx.ai_service.semantic.collection.crawl_vo import CrawlSummaryVO
 from codegenx.ai_service.semantic.metrics import metric_service
 from codegenx.ai_service.semantic.metrics.metric_request import MetricCreateRequest, MetricUpdateRequest
 from codegenx.ai_service.semantic.metrics.metric_vo import MetricVO
-from codegenx.ai_service.semantic.policy import policy_service
+from codegenx.ai_service.semantic.policy import biz_role_service, policy_service
+from codegenx.ai_service.semantic.policy.policy_enum import SubjectType
 from codegenx.ai_service.semantic.policy.policy_request import (
     BizRoleMembersRequest,
     BizRoleUpsertRequest,
@@ -236,12 +237,12 @@ async def list_biz_roles(
     keyword: str = Query(default=""),
 ):
     """业务角色列表；datasourceId 为 0 表示全部数据源。"""
-    return success(data=await policy_service.list_biz_roles(datasource_id, keyword))
+    return success(data=await biz_role_service.list_biz_roles(datasource_id, keyword))
 
 
 @semantic_policy_router.post("/biz-roles", response_model=BaseResponse[bool])
 async def upsert_biz_role(payload: BizRoleUpsertRequest):
-    await policy_service.upsert_biz_role(
+    await biz_role_service.upsert_biz_role(
         payload.datasource_id,
         payload.role_code,
         payload.role_name,
@@ -253,13 +254,13 @@ async def upsert_biz_role(payload: BizRoleUpsertRequest):
 
 @semantic_policy_router.put("/biz-roles/{biz_role_id}/members", response_model=BaseResponse[bool])
 async def set_biz_role_members(biz_role_id: int, payload: BizRoleMembersRequest):
-    await policy_service.set_biz_role_members(biz_role_id, payload.user_ids)
+    await biz_role_service.set_biz_role_members(biz_role_id, payload.user_ids)
     return success(data=True)
 
 
 @semantic_policy_router.delete("/biz-roles/{biz_role_id}", response_model=BaseResponse[bool])
 async def delete_biz_role(biz_role_id: int):
-    await policy_service.delete_biz_role(biz_role_id)
+    await biz_role_service.delete_biz_role(biz_role_id)
     return success(data=True)
 
 
@@ -287,11 +288,11 @@ async def upsert_role_scope(payload: RoleScopeUpsertRequest):
 
 @semantic_policy_router.delete("/role-scopes", response_model=BaseResponse[bool])
 async def delete_role_scope(
-    subject_type: str = Query(default="role", alias="subjectType"),
+    subject_type: SubjectType = Query(default=SubjectType.ROLE, alias="subjectType"),
     subject_id: str = Query(default="", alias="subjectId"),
     scope_dim: str = Query(alias="scopeDim"),
 ):
-    await policy_service.delete_role_scope(subject_type, subject_id, scope_dim)
+    await policy_service.delete_role_scope(str(subject_type), subject_id, scope_dim)
     return success(data=True)
 
 
@@ -361,10 +362,10 @@ async def delete_column_policy(
     schema_name: str = Query(default="", alias="schemaName"),
     table_name: str = Query(alias="tableName"),
     column_name: str = Query(alias="columnName"),
-    subject_type: str = Query(default="role", alias="subjectType"),
+    subject_type: SubjectType = Query(default=SubjectType.ROLE, alias="subjectType"),
     subject_id: str = Query(default="", alias="subjectId"),
 ):
     await policy_service.delete_column_policy(
-        datasource_id, schema_name, table_name, column_name, subject_type, subject_id
+        datasource_id, schema_name, table_name, column_name, str(subject_type), subject_id
     )
     return success(data=True)

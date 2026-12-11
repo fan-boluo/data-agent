@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from codegenx.ai_service.semantic.metrics.metric_binding import compute_semantic_binding, metric_definition
-from codegenx.ai_service.semantic.metrics.metric_dto import MetricWriteDTO
+from codegenx.ai_service.semantic.metrics.metric_dto import MetricDTO
 from db.postgres.tables import semantic as m
 
 
@@ -45,7 +45,7 @@ async def metric_name_exists(db: AsyncSession, datasource_id: int, name: str, ex
     return bool(await db.scalar(stmt))
 
 
-async def insert_metric(db: AsyncSession, datasource_id: int, data: MetricWriteDTO) -> int:
+async def insert_metric(db: AsyncSession, datasource_id: int, data: MetricDTO) -> int:
     entity = m.MetaMetric(
         datasource_id=datasource_id,
         name=data.name or "",
@@ -64,7 +64,7 @@ async def insert_metric(db: AsyncSession, datasource_id: int, data: MetricWriteD
     return int(entity.id)
 
 
-async def update_metric(db: AsyncSession, metric_id: int, data: MetricWriteDTO) -> bool:
+async def update_metric(db: AsyncSession, metric_id: int, data: MetricDTO) -> bool:
     """按 DTO 中非 None 字段做部分更新；口径变更版本自增并重算 semantic_binding。"""
     entity = await get_metric(db, metric_id)
     if entity is None:
