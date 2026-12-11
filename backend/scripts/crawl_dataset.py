@@ -68,11 +68,12 @@ async def _crawl_one(
 async def _run(args: argparse.Namespace) -> int:
     if args.all:
         # PUBLIC_DATASETS 已按库与 schema 分开配置，逐条采集避免整库扫入无关 schema
+        # 主题域取各数据集目录配置的 domain；--domain 显式传入时覆盖，便于临时改域
         for item in PUBLIC_DATASETS:
             await _crawl_one(
                 item.db,
                 item.db,
-                args.domain,
+                args.domain or item.domain,
                 not args.no_embed,
                 [item.schema],
             )

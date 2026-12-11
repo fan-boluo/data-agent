@@ -107,6 +107,15 @@ def _source_hash(comment: str, columns: list[dict]) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
+def resolve_schema_domain(schema: str, domain: str = "", domain_map: dict[str, str] | None = None) -> str:
+    """主题域按 schema 解析：domain_map[schema] > 全局 domain > 空串。
+
+    供采集期写入 meta_schema.domain；纯函数便于本地验证多 schema 归域。
+    """
+    mapped = (domain_map or {}).get(schema, "")
+    return mapped if mapped else domain
+
+
 async def _read_catalog(dsn: str) -> tuple[list, list, list, list]:
     """读取目标库 catalog（asyncpg 单连接不支持并发，按序执行）。"""
     conn = await asyncpg.connect(dsn, timeout=10)
@@ -127,13 +136,17 @@ async def crawl(
     domain: str = "",
     embed: bool = True,
     schemas: list[str] | None = None,
+    domain_map: dict[str, str] | None = None,
 ) -> dict:
     """采集一个 PG 数据源，返回统计摘要。
 
     schemas 为空表示采集库内全部业务 schema；指定时只采集这些 schema，
     且关系边只替换这些 schema 的来源边，其他 schema 的数据与标注不受影响。
+    domain 为全局主题域（兼容 CLI 单值）；domain_map 按 schema 单独指定，
+    优先级 domain_map[schema] > domain > 空串，供一次采集多 schema 各自归域。
     """
     scope = {s.strip() for s in (schemas or []) if s.strip()}
+    domains = {s.strip(): d for s, d in (domain_map or {}).items() if s.strip()}
     tables, columns, pks, fks = await _read_catalog(dsn)
     if scope:
         # schema 范围采集：先按范围裁剪 catalog
@@ -174,8 +187,10 @@ async def crawl(
             tables_by_schema.setdefault(row["schema_name"], []).append(dict(row))
 
         table_ids: dict[tuple[str, str], int] = {}
+        skipped_tables = 0
         for schema_name, schema_tables in tables_by_schema.items():
-            schema_id = await crawl_repo.upsert_schema(db, ds_id, schema_name, domain)
+            schema_domain = resolve_schema_domain(schema_name, domain, domains)
+            schema_id = await crawl_repo.upsert_schema(db, ds_id, schema_name, schema_domain)
             # 增量同步：读取现有表的 hash，结构未变则跳过 upsert/向量化
             existing = await crawl_repo.list_table_hashes(db, schema_id)
             for table in schema_tables:
@@ -186,8 +201,9 @@ async def crawl(
 
                 old = existing.get(table["table_name"])
                 if old is not None and old[1] == new_hash:
-                    # 表结构未变：复用现有 table_id，跳过列 upsert 与向量化
+                    # 表结构未变：复用现有 table_id，跳过列 upsert 与向量化（含人工标注）
                     table_ids[key] = old[0]
+                    skipped_tables += 1
                     continue
 
                 status = "verified" if comment else "draft"
@@ -260,10 +276,16 @@ async def crawl(
         "datasource": name,
         "schemas": len(tables_by_schema),
         "tables": len(table_ids),
+        "skipped_tables": skipped_tables,
         "columns": len(columns),
         "fk_relations": relation_count,
         "embedded_tables": embedded,
     }
+    if skipped_tables:
+        log.info(
+            "语义层增量采集：{} 张表结构未变已跳过（人工标注/向量/关系按原样保留）",
+            skipped_tables,
+        )
     log.info("语义层采集完成: {}", summary)
     return summary
 
@@ -290,13 +312,17 @@ async def crawl_datasource(datasource: str, schema_name: str) -> CrawlSummaryVO:
             f"数据集 {dataset.full_name} 的口令未配置，请检查 backend/.env 对应环境变量",
         )
 
-    schemas = [dataset.schema] if schema else [d.schema for d in dataset_catalog.list_schemas_of(dataset.db)]
-    summary = await crawl(dataset.db, dsn, embed=True, schemas=schemas)
+    datasets = dataset_catalog.list_schemas_of(dataset.db)
+    schemas = [dataset.schema] if schema else [d.schema for d in datasets]
+    # 多 schema 各自归域：映射来自数据集目录（配置真源），CLI 单 domain 入参不由本路径提供
+    domain_map = {d.schema: d.domain for d in datasets if d.domain}
+    summary = await crawl(dataset.db, dsn, embed=True, schemas=schemas, domain_map=domain_map)
     return CrawlSummaryVO(
         schemas=int(summary["schemas"]),
         tables=int(summary["tables"]),
         columns=int(summary["columns"]),
         fk_relations=int(summary["fk_relations"]),
+        skipped_tables=int(summary.get("skipped_tables", 0)),
     )
 
 

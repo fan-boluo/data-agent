@@ -12,3 +12,4 @@ class CrawlSummaryVO(CamelBaseModel):
     tables: int
     columns: int
     fk_relations: int = Field(alias="fkRelations")
+    skipped_tables: int = Field(default=0, alias="skippedTables")

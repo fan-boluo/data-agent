@@ -24,6 +24,7 @@ class BizDatasetConfig:
     port: int
     user: str  # 数据集专属只读账号，仅能读对应 schema
     password_ref: str  # 口令引用（如 env:DS_PWD_CAR_BIZ），解密在连接层
+    domain: str = ""  # 主题域（写入 semantic.meta_schema.domain，供检索路由）
 
     @property
     def full_name(self) -> str:
@@ -42,6 +43,7 @@ PUBLIC_DATASETS: tuple[BizDatasetConfig, ...] = (
         port=5432,
         user="boluo",
         password_ref="env:DS_PWD_CAR_BIZ",
+        domain="车辆业务",
     ),
     BizDatasetConfig(
         db="business",
@@ -51,6 +53,7 @@ PUBLIC_DATASETS: tuple[BizDatasetConfig, ...] = (
         port=5432,
         user="boluoye",
         password_ref="env:DS_PWD_DVD",
+        domain="租赁",
     ),
     BizDatasetConfig(
         db="tpcds_sf1",
@@ -60,6 +63,7 @@ PUBLIC_DATASETS: tuple[BizDatasetConfig, ...] = (
         port=5432,
         user="boluopi",
         password_ref="env:DS_PWD_TPCDS",
+        domain="数仓",
     ),
 )
 

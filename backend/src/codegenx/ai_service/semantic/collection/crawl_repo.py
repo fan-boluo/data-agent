@@ -32,13 +32,18 @@ async def upsert_datasource(db: AsyncSession, name: str) -> int:
 
 
 async def upsert_schema(db: AsyncSession, datasource_id: int, name: str, domain: str = "") -> int:
+    """幂等登记 schema；domain 由目录配置驱动，配置变更重跑即同步。
+
+    新 domain 非空则覆盖（配置真源更新生效），为空则保留库内原值
+    （未配置 domain 的旧数据集不被清空）。domain 非人工标注，不沿用"只填空"策略。
+    """
     excluded = pg_insert(m.MetaSchema).excluded
     stmt = (
         pg_insert(m.MetaSchema)
         .values(datasource_id=datasource_id, name=name, domain=domain)
         .on_conflict_do_update(
             index_elements=["datasource_id", "name"],
-            set_={"domain": sa.case((m.MetaSchema.domain == "", excluded.domain), else_=m.MetaSchema.domain)},
+            set_={"domain": sa.case((excluded.domain != "", excluded.domain), else_=m.MetaSchema.domain)},
         )
         .returning(m.MetaSchema.id)
     )
