@@ -262,12 +262,12 @@
             placeholder="全部模式"
             :options="schemaOptions"
             allow-clear
-            @change="loadPolicySubTab"
+            @change="() => loadPolicySubTab()"
           />
           <a-tag color="blue">业务角色 → 数据范围 → 行/列权限</a-tag>
           <span class="subtle-text">权限配置由业务库管理员维护，改动实时生效</span>
         </div>
-        <a-tabs v-model:value="policySubTab" size="small" @change="loadPolicySubTab">
+        <a-tabs v-model:value="policySubTab" size="small" @change="onPolicySubTabChange">
           <!-- 业务角色 -->
           <a-tab-pane key="bizRoles" tab="业务角色">
             <div class="toolbar">
@@ -1201,29 +1201,33 @@ const loadActiveTab = async () => {
   }
 }
 
-// 权限配置子页签按需加载
-const loadPolicySubTab = async () => {
+// a-tabs 的 change 先于 v-model 更新，必须直接用事件回传的 key
+const onPolicySubTabChange = (key: string | number) => loadPolicySubTab(String(key))
+
+// 权限配置子页签按需加载；不传 key 时按当前值加载（用于筛选条件变化）
+const loadPolicySubTab = async (key?: string) => {
+  const activeKey = key || policySubTab.value
   policyLoading.value = true
   try {
-    if (policySubTab.value === 'bizRoles') {
+    if (activeKey === 'bizRoles') {
       const res = await listBizRoles({
         datasourceId: datasourceId.value || 0,
         schema: policySchema.value || undefined,
       })
       bizRoles.value = unwrap(res, '获取业务角色失败') || []
-    } else if (policySubTab.value === 'roleScopes') {
+    } else if (activeKey === 'roleScopes') {
       const res = await listRoleScopes({
         datasourceId: datasourceId.value || 0,
         schema: policySchema.value || undefined,
       })
       roleScopes.value = unwrap(res, '获取数据范围失败') || []
-    } else if (policySubTab.value === 'rowPolicies') {
+    } else if (activeKey === 'rowPolicies') {
       const res = await listRowPolicies({
         datasourceId: datasourceId.value || 0,
         schema: policySchema.value || undefined,
       })
       rowPolicies.value = unwrap(res, '获取行策略失败') || []
-    } else if (policySubTab.value === 'columnPolicies') {
+    } else if (activeKey === 'columnPolicies') {
       const res = await listColumnPolicies({
         datasourceId: datasourceId.value || 0,
         schema: policySchema.value || undefined,

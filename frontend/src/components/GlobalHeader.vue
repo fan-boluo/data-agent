@@ -112,12 +112,12 @@ import {
   HomeOutlined,
   AppstoreOutlined,
   UserOutlined,
-  SafetyCertificateOutlined,
   DashboardOutlined,
   LineChartOutlined,
   ExperimentOutlined,
   ApiOutlined,
   BarChartOutlined,
+  SettingOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
 } from '@ant-design/icons-vue'
@@ -169,17 +169,23 @@ const originItems: MenuProps['items'] = [
     ],
   },
   {
-    key: '/admin/userManage',
-    icon: () => h(UserOutlined),
-    label: '用户管理',
-    title: '用户管理',
-  },
-  {
-    // 角色管理：管理员 / 业务库管理员可见
-    key: '/admin/roleManage',
-    icon: () => h(SafetyCertificateOutlined),
-    label: '角色管理',
-    title: '角色管理',
+    // 系统管理：用户管理（仅管理员）+ 角色管理（管理员 / 业务库管理员）
+    key: '/admin/system',
+    icon: () => h(SettingOutlined),
+    label: '系统管理',
+    title: '系统管理',
+    children: [
+      {
+        key: '/admin/userManage',
+        label: '用户管理',
+        title: '用户管理',
+      },
+      {
+        key: '/admin/roleManage',
+        label: '角色管理',
+        title: '角色管理',
+      },
+    ],
   },
   {
     // 平台层：仅管理员可见，平台资源总开关与平台级配置
