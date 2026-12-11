@@ -1,7 +1,6 @@
 <template>
   <div id="userManagePage" class="page-shell page-shell--fixed">
-    <a-card class="panel-card">
-      <a-form layout="inline" :model="searchParams" @finish="doSearch">
+    <a-form layout="inline" class="page-toolbar" :model="searchParams" @finish="doSearch">
       <a-form-item label="账号">
         <a-input v-model:value="searchParams.userAccount" placeholder="输入账号" />
       </a-form-item>
@@ -12,7 +11,6 @@
         <a-button type="primary" html-type="submit">搜索</a-button>
       </a-form-item>
     </a-form>
-    <a-divider />
     <BaseTable
       :columns="columns"
       :data-source="data"
@@ -45,7 +43,6 @@
         </template>
       </template>
     </BaseTable>
-    </a-card>
   </div>
 </template>
 <script lang="ts" setup>
@@ -137,7 +134,18 @@ onMounted(() => {
 
 <style scoped>
 /* 页边距统一由全局 .page-shell 模板类提供（styles/theme.css） */
-.panel-card {
-  margin-bottom: 16px;
+/* 工具栏在卡片外：覆盖 theme.css 给 .page-shell > .ant-form-inline 加的白底卡片 */
+.page-shell > .page-toolbar.ant-form-inline {
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  margin-bottom: 12px;
 }
+
+.page-toolbar :deep(.ant-form-item) {
+  margin-bottom: 0;
+}
+
 </style>
