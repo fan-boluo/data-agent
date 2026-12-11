@@ -1,31 +1,45 @@
 <template>
   <div id="roleManagePage" class="page-shell page-shell--fixed">
     <a-card class="panel-card">
-      <div class="toolbar">
-        <a-button v-if="canAddRole" type="primary" @click="openAddRoleModal">新增角色</a-button>
-      </div>
-      <BaseTable :columns="columns" :data-source="data" :pagination="false" row-key="id">
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.dataIndex === 'roleType'">
-            {{ record.roleType }}
-          </template>
-          <template v-else-if="column.dataIndex === 'createTime'">
-            {{ dayjs(record.createTime).format('YYYY-MM-DD HH:mm:ss') }}
-          </template>
-          <template v-else-if="column.key === 'action'">
-            <a-button v-if="canManageMembers(record)" type="link" size="small" @click="openMemberModal(record)">
-              设置用户
-            </a-button>
-            <span v-else class="muted">—</span>
-          </template>
-        </template>
-      </BaseTable>
+      <a-tabs v-model:activeKey="activeTab">
+        <a-tab-pane key="system" tab="系统角色">
+          <div class="toolbar">
+            <a-button v-if="isAdmin" type="primary" @click="openAddRoleModal('system')">新增角色</a-button>
+          </div>
+          <BaseTable :columns="systemColumns" :data-source="data" :pagination="false" row-key="id">
+            <template #bodyCell="{ column, record }">
+              <template v-if="column.dataIndex === 'createTime'">
+                {{ dayjs(record.createTime).format('YYYY-MM-DD HH:mm:ss') }}
+              </template>
+              <template v-else-if="column.key === 'action'">
+                <a-button v-if="canManageMembers(record)" type="link" size="small" @click="openMemberModal(record, 'system')">
+                  设置用户
+                </a-button>
+                <span v-else class="muted">—</span>
+              </template>
+            </template>
+          </BaseTable>
+        </a-tab-pane>
+
+        <a-tab-pane key="biz" tab="业务角色">
+          <div class="toolbar">
+            <a-button v-if="canAddBizRole" type="primary" @click="openAddRoleModal('biz')">新增角色</a-button>
+          </div>
+          <BaseTable :columns="bizColumns" :data-source="bizRows" :pagination="false" row-key="id">
+            <template #bodyCell="{ column, record }">
+              <template v-if="column.key === 'action'">
+                <a-button type="link" size="small" @click="openMemberModal(record, 'biz')">设置用户</a-button>
+              </template>
+            </template>
+          </BaseTable>
+        </a-tab-pane>
+      </a-tabs>
     </a-card>
 
-    <!-- 新增角色 -->
+    <!-- 新增角色：系统/业务共用，业务角色额外选择所属业务库 -->
     <a-modal
       v-model:open="addRoleVisible"
-      title="新增角色"
+      :title="addRoleKind === 'biz' ? '新增业务角色' : '新增系统角色'"
       :confirm-loading="submitting"
       @ok="doAddRole"
       @cancel="resetRoleForm"
@@ -38,8 +52,15 @@
         <a-form-item label="角色编码" required extra="小写字母、数字、下划线，以字母开头，创建后不可修改">
           <a-input v-model:value="roleForm.roleCode" placeholder="如：order_analyst" :maxlength="64" />
         </a-form-item>
-        <a-form-item label="角色类型" required>
-          <a-select v-model:value="roleForm.roleType" :options="roleTypeOptions" style="width: 100%" />
+        <a-form-item v-if="addRoleKind === 'biz'" label="所属业务库" required>
+          <a-select
+            v-model:value="roleForm.datasourceId"
+            :options="datasourceOptions"
+            placeholder="请选择业务库"
+            show-search
+            option-filter-prop="label"
+            style="width: 100%"
+          />
         </a-form-item>
         <a-form-item label="描述">
           <a-input v-model:value="roleForm.description" placeholder="角色用途说明（可选）" :maxlength="255" />
@@ -120,9 +141,20 @@ import { message } from 'ant-design-vue'
 import { LeftOutlined, RightOutlined } from '@ant-design/icons-vue'
 import dayjs from 'dayjs'
 import { addRole, listRoleMembers, listRoles, setRoleMembers } from '@/api/roleController.ts'
+import {
+  getBizRoleMembers,
+  listBizRoles,
+  listSemanticDatasources,
+  setBizRoleMembers,
+  upsertBizRole,
+} from '@/api/semanticController.ts'
+import type { BizRoleVO } from '@/api/semanticController.ts'
 import { listUserVoByPage } from '@/api/userController.ts'
 import BaseTable from '@/components/BaseTable.vue'
 import { useLoginUserStore } from '@/stores/loginUser.ts'
+
+type RoleKind = 'system' | 'biz'
+type ActiveRole = { kind: RoleKind; id?: number; roleCode?: string; roleName: string }
 
 const MANAGEABLE_ROLE_CODES = ['admin', 'biz_db_admin']
 const loginUserStore = useLoginUserStore()
@@ -132,14 +164,23 @@ const isAdmin = computed(
     loginUserStore.loginUser.userRole === 'admin' || !!loginUserStore.loginUser.roleCodes?.includes('admin'),
 )
 const isBizDbAdmin = computed(() => !!loginUserStore.loginUser.roleCodes?.includes('biz_db_admin'))
-const canAddRole = computed(() => isAdmin.value || isBizDbAdmin.value)
+const canAddBizRole = computed(() => isAdmin.value || isBizDbAdmin.value)
 
-const columns = [
+const activeTab = ref<string>('system')
+const systemColumns = [
   { title: '角色编码', dataIndex: 'roleCode' },
   { title: '角色名称', dataIndex: 'roleName' },
-  { title: '角色类型', dataIndex: 'roleType' },
   { title: '描述', dataIndex: 'description' },
   { title: '创建时间', dataIndex: 'createTime' },
+  { title: '操作', key: 'action' },
+]
+const bizColumns = [
+  { title: '角色编码', dataIndex: 'roleCode' },
+  { title: '角色名称', dataIndex: 'roleName' },
+  { title: '所属业务库', dataIndex: 'datasourceName' },
+  { title: '描述', dataIndex: 'description' },
+  { title: '成员数', dataIndex: 'memberCount' },
+  { title: '更新时间', dataIndex: 'updatedAt' },
   { title: '操作', key: 'action' },
 ]
 
@@ -148,28 +189,36 @@ const userColumns = [
   { title: '用户名', dataIndex: 'userName' },
 ]
 
-// admin 只能建系统角色，业务库管理员只能建业务角色；两者兼有则两种都可选
-const roleTypeOptions = computed(() => {
-  const options: { label: string; value: string }[] = []
-  if (isAdmin.value) options.push({ label: '系统', value: '系统' })
-  if (isBizDbAdmin.value) options.push({ label: '业务', value: '业务' })
-  return options
-})
-const defaultRoleType = () => (isAdmin.value ? '系统' : '业务')
-
 const data = ref<API.RoleVO[]>([])
+const bizRoles = ref<BizRoleVO[]>([])
+const datasourceOptions = ref<{ label: string; value: number }[]>([])
 const leftUsers = ref<API.UserVO[]>([])
 const rightUsers = ref<API.RoleMemberVO[]>([])
 const leftSelected = ref<string[]>([])
 const rightSelected = ref<string[]>([])
-const activeRole = ref<API.RoleVO | null>(null)
-const roleForm = reactive<API.RoleAddRequest>({ roleCode: '', roleName: '', roleType: '业务', description: '' })
+const activeRole = ref<ActiveRole | null>(null)
+const roleForm = reactive({
+  roleCode: '',
+  roleName: '',
+  datasourceId: undefined as number | undefined,
+  description: '',
+})
 const userSearch = ref('')
 
+const addRoleKind = ref<RoleKind>('system')
 const addRoleVisible = ref(false)
 const memberVisible = ref(false)
 const submitting = ref(false)
 const savingMembers = ref(false)
+
+// 业务角色 VO 带 datasourceId，表格展示时补上业务库名称
+const datasourceNameById = computed(() => new Map(datasourceOptions.value.map((item) => [item.value, item.label])))
+const bizRows = computed(() =>
+  bizRoles.value.map((item) => ({
+    ...item,
+    datasourceName: datasourceNameById.value.get(item.datasourceId) ?? String(item.datasourceId),
+  })),
+)
 
 const canManageMembers = (record: API.RoleVO) => !!record.roleCode && MANAGEABLE_ROLE_CODES.includes(record.roleCode)
 
@@ -179,6 +228,27 @@ const fetchRoles = async () => {
     data.value = res.data.data
   } else {
     message.error('获取角色列表失败：' + res.data.message)
+  }
+}
+
+const fetchDatasourceOptions = async () => {
+  const res = await listSemanticDatasources()
+  if (res.data.code === 0 && res.data.data) {
+    datasourceOptions.value = (res.data.data as { id: number; name: string }[]).map((item) => ({
+      label: item.name,
+      value: item.id,
+    }))
+  } else {
+    message.error('获取业务库列表失败：' + res.data.message)
+  }
+}
+
+const fetchBizRoles = async () => {
+  const res = await listBizRoles()
+  if (res.data.code === 0 && res.data.data) {
+    bizRoles.value = res.data.data as BizRoleVO[]
+  } else {
+    message.error('获取业务角色列表失败：' + res.data.message)
   }
 }
 
@@ -199,19 +269,24 @@ const fetchCandidates = async () => {
   }
 }
 
-const openAddRoleModal = () => {
-  if (!canAddRole.value) {
-    message.error('仅管理员或业务库管理员可新增角色')
+const openAddRoleModal = (kind: RoleKind) => {
+  if (kind === 'system' && !isAdmin.value) {
+    message.error('仅管理员可新增系统角色')
+    return
+  }
+  if (kind === 'biz' && !canAddBizRole.value) {
+    message.error('仅管理员或业务库管理员可新增业务角色')
     return
   }
   resetRoleForm()
+  addRoleKind.value = kind
   addRoleVisible.value = true
 }
 
 const resetRoleForm = () => {
   roleForm.roleCode = ''
   roleForm.roleName = ''
-  roleForm.roleType = defaultRoleType()
+  roleForm.datasourceId = datasourceOptions.value[0]?.value
   roleForm.description = ''
 }
 
@@ -220,27 +295,33 @@ const doAddRole = async () => {
     message.error('请填写角色名称和角色编码')
     return
   }
-  if (roleForm.roleType === '系统' && !isAdmin.value) {
-    message.error('仅管理员可新增系统类型角色')
-    return
-  }
-  if (roleForm.roleType === '业务' && !isBizDbAdmin.value) {
-    message.error('仅业务库管理员可新增业务类型角色')
+  if (addRoleKind.value === 'biz' && !roleForm.datasourceId) {
+    message.error('请选择所属业务库')
     return
   }
   submitting.value = true
   try {
-    const res = await addRole({
+    const common = {
       roleCode: roleForm.roleCode.trim(),
       roleName: roleForm.roleName.trim(),
-      roleType: roleForm.roleType,
       description: roleForm.description?.trim() || undefined,
-    })
+    }
+    const res =
+      addRoleKind.value === 'biz'
+        ? await upsertBizRole({
+            ...common,
+            datasourceId: roleForm.datasourceId as number,
+          })
+        : await addRole({ ...common, roleType: '系统' })
     if (res.data.code === 0) {
       message.success('新增角色成功')
       addRoleVisible.value = false
       resetRoleForm()
-      await fetchRoles()
+      if (addRoleKind.value === 'biz') {
+        await fetchBizRoles()
+      } else {
+        await fetchRoles()
+      }
     } else {
       message.error('新增角色失败：' + res.data.message)
     }
@@ -249,20 +330,47 @@ const doAddRole = async () => {
   }
 }
 
-const openMemberModal = async (record: API.RoleVO) => {
-  if (!record.roleCode) return
-  activeRole.value = record
+const openMemberModal = async (record: API.RoleVO | BizRoleVO, kind: RoleKind) => {
+  activeRole.value = {
+    kind,
+    id: 'id' in record ? record.id ?? undefined : undefined,
+    roleCode: 'roleCode' in record ? record.roleCode ?? undefined : undefined,
+    roleName: record.roleName ?? '',
+  }
   userSearch.value = ''
   leftSelected.value = []
   rightSelected.value = []
-  const res = await listRoleMembers({ roleCode: record.roleCode })
-  if (res.data.code === 0 && res.data.data) {
-    rightUsers.value = res.data.data
-    memberVisible.value = true
-    await fetchCandidates()
-  } else {
-    message.error('获取角色成员失败：' + res.data.message)
+
+  if (kind === 'system') {
+    if (!activeRole.value.roleCode) return
+    const res = await listRoleMembers({ roleCode: activeRole.value.roleCode })
+    if (res.data.code === 0 && res.data.data) {
+      rightUsers.value = res.data.data
+      memberVisible.value = true
+      await fetchCandidates()
+    } else {
+      message.error('获取角色成员失败：' + res.data.message)
+    }
+    return
   }
+
+  if (!activeRole.value.id) return
+  const res = await getBizRoleMembers(activeRole.value.id)
+  if (res.data.code !== 0 || !res.data.data) {
+    message.error('获取角色成员失败：' + res.data.message)
+    return
+  }
+  const memberIds = (res.data.data as string[]).map(String)
+  // 业务角色成员接口只返回 user_id，需从用户目录补齐展示字段
+  const userRes = await listUserVoByPage({ pageNum: 1, pageSize: 500 })
+  const users = userRes.data.code === 0 ? (userRes.data.data?.records ?? []) : []
+  const userMap = new Map(users.map((item) => [String(item.id), item]))
+  rightUsers.value = memberIds.map((id) => {
+    const user = userMap.get(id)
+    return { userId: id, userAccount: user?.userAccount ?? id, userName: user?.userName ?? '—' }
+  })
+  memberVisible.value = true
+  await fetchCandidates()
 }
 
 const closeMemberModal = () => {
@@ -310,17 +418,23 @@ const moveLeft = () => {
 }
 
 const doSaveMembers = async () => {
-  if (!activeRole.value?.roleCode) return
+  const role = activeRole.value
+  if (!role) return
+  const userIds = rightUsers.value.map((item) => item.userId ?? '').filter(Boolean)
   savingMembers.value = true
   try {
-    const res = await setRoleMembers({
-      roleCode: activeRole.value.roleCode,
-      userIds: rightUsers.value.map((item) => item.userId ?? '').filter(Boolean),
-    })
+    const res =
+      role.kind === 'system'
+        ? await setRoleMembers({ roleCode: role.roleCode as string, userIds })
+        : await setBizRoleMembers(role.id as number, { userIds })
     if (res.data.code === 0) {
       message.success('设置成功')
       closeMemberModal()
-      await fetchRoles()
+      if (role.kind === 'biz') {
+        await fetchBizRoles()
+      } else {
+        await fetchRoles()
+      }
     } else {
       message.error('设置失败：' + res.data.message)
     }
@@ -329,7 +443,11 @@ const doSaveMembers = async () => {
   }
 }
 
-onMounted(fetchRoles)
+onMounted(() => {
+  void fetchRoles()
+  void fetchDatasourceOptions()
+  void fetchBizRoles()
+})
 </script>
 
 <style scoped>

@@ -38,6 +38,14 @@ async def list_biz_roles(datasource_id: int = 0, keyword: str = "") -> list[BizR
     return result
 
 
+async def list_biz_role_members(biz_role_id: int) -> list[str]:
+    """业务角色当前成员（user_id 列表），供管理端「设置用户」回填。"""
+    if biz_role_id <= 0:
+        raise BusinessException(ErrorCode.PARAMS_ERROR, "业务角色 id 非法")
+    async with session_scope() as db:
+        return await biz_role_repo.list_biz_role_members(db, biz_role_id)
+
+
 async def upsert_biz_role(
     datasource_id: int,
     role_code: str,

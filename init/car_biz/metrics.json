@@ -1,0 +1,94 @@
+{
+  "metrics": [
+    {
+      "name": "rentable_vehicle_cnt",
+      "biz_name": "当前可租车辆数",
+      "synonyms": [
+        "可租车辆数",
+        "可租库存",
+        "租赁池车辆数"
+      ],
+      "definition": "按门店统计当前有效库存中，物理状态为可用且已上架到租赁池的车辆去重数。",
+      "expression": {
+        "field": "car_id",
+        "aggregator": "COUNT_DISTINCT",
+        "additive": true
+      },
+      "formula": null,
+      "datasource_id": 1,
+      "schema_name": "car_biz",
+      "table_name": "vehicle_stock",
+      "grain": "每条有效车辆库存记录一行；一辆车同一时刻仅一条有效库存",
+      "default_time_field": "stock_in_time",
+      "dimensions": [
+        "branch_id"
+      ],
+      "default_filters": "is_valid = true AND stock_status = '可用' AND is_rent_listed = true",
+      "family_id": "inventory_family",
+      "discriminator": "口径=当前租赁池可租库存（stock_status='可用'且is_rent_listed=true），非车辆资产资格is_rentable，非在租车辆数",
+      "confusable_with": [
+        "sellable_vehicle_cnt",
+        "rented_vehicle_cnt"
+      ],
+      "examples": [
+        "各门店当前可租车辆数",
+        "现在有多少辆可租的车",
+        "租赁池可用库存按门店分布"
+      ],
+      "source_type": "t1",
+      "is_additive": true,
+      "unit": "辆",
+      "output_format": "",
+      "version": 1,
+      "effective_from": null,
+      "semantic_binding": "",
+      "owner": "",
+      "status": "draft"
+    },
+    {
+      "name": "sellable_vehicle_cnt",
+      "biz_name": "当前可售车辆数",
+      "synonyms": [
+        "可售车辆数",
+        "可售库存",
+        "销售池车辆数"
+      ],
+      "definition": "按门店统计当前有效库存中，物理状态为可用或已租且已上架到销售池的车辆去重数；在租车辆也可被预订销售。",
+      "expression": {
+        "field": "car_id",
+        "aggregator": "COUNT_DISTINCT",
+        "additive": true
+      },
+      "formula": null,
+      "datasource_id": 1,
+      "schema_name": "car_biz",
+      "table_name": "vehicle_stock",
+      "grain": "每条有效车辆库存记录一行；一辆车同一时刻仅一条有效库存",
+      "default_time_field": "stock_in_time",
+      "dimensions": [
+        "branch_id"
+      ],
+      "default_filters": "is_valid = true AND stock_status IN ('可用','已租') AND is_sale_listed = true",
+      "family_id": "inventory_family",
+      "discriminator": "口径=当前销售池可售库存（stock_status IN ('可用','已租')且is_sale_listed=true），非车辆资产资格is_sellable，非已售车辆数",
+      "confusable_with": [
+        "rentable_vehicle_cnt",
+        "sold_vehicle_cnt"
+      ],
+      "examples": [
+        "各门店当前可售车辆数",
+        "现在有多少辆可卖的车",
+        "销售池可用库存按门店分布"
+      ],
+      "source_type": "t1",
+      "is_additive": true,
+      "unit": "辆",
+      "output_format": "",
+      "version": 1,
+      "effective_from": null,
+      "semantic_binding": "",
+      "owner": "",
+      "status": "draft"
+    }
+  ]
+}
