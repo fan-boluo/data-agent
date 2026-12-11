@@ -1,20 +1,26 @@
 """指标卡用例：管理端读取、创建与口径更新。
 
-业务规则在本层（名称/表达式非空、状态合法、同数据源内重名判重），PG 事务边界在本层；
+业务规则在本层（名称/度量定义非空、状态合法、同数据源内重名判重），PG 事务边界在本层；
 前端写操作不消费返回值，create/update 返回 None。
+expression 为结构化度量 {field, aggregator, additive}，非 SQL 文本（语义层设计.md §3）。
 """
 
 from __future__ import annotations
 
+from typing import Any
+
 from codegenx.ai_service.semantic.metrics import metric_repo
 from codegenx.ai_service.semantic.metrics.metric_dto import MetricWriteDTO
-from codegenx.ai_service.semantic.metrics.metric_vo import MetricVO
+from codegenx.ai_service.semantic.metrics.metric_vo import MetricExpressionVO, MetricVO
 from db.postgres.orm_session import session_scope
 from shared.exceptions.business_exception import BusinessException
 from shared.exceptions.error_code import ErrorCode
 
 # 指标卡片状态机：draft 采集初值 → verified 人工核验 → deprecated 弃用
 _STATUSES: set[str] = {"draft", "verified", "deprecated"}
+
+# 与门禁/入参对齐；service 层再兜底一次，防止绕过 Pydantic 的调用
+_AGGREGATORS: set[str] = {"SUM", "COUNT", "COUNT_DISTINCT", "AVG", "MAX", "MIN"}
 
 
 def _check_status(status: str) -> str:
@@ -29,34 +35,56 @@ def _strip_required(value: str | None) -> str | None:
         return None
     stripped = value.strip()
     if not stripped:
-        raise BusinessException(ErrorCode.PARAMS_ERROR, "指标名和表达式不能为空")
+        raise BusinessException(ErrorCode.PARAMS_ERROR, "指标名不能为空")
     return stripped
+
+
+def _check_expression(expr: dict[str, Any] | None) -> dict[str, Any] | None:
+    """校验结构化度量：dict 非空、field 非空、aggregator 在白名单。None 表示部分更新跳过。"""
+    if expr is None:
+        return None
+    field = str(expr.get("field") or "").strip()
+    aggregator = str(expr.get("aggregator") or "").strip().upper()
+    if not field:
+        raise BusinessException(ErrorCode.PARAMS_ERROR, "度量字段 field 不能为空")
+    if aggregator not in _AGGREGATORS:
+        raise BusinessException(ErrorCode.PARAMS_ERROR, f"不支持的聚合算子: {aggregator}")
+    additive = expr.get("additive", True)
+    return {"field": field, "aggregator": aggregator, "additive": bool(additive)}
 
 
 async def list_metrics(datasource_id: int, schema: str = "") -> list[MetricVO]:
     async with session_scope() as db:
         rows = await metric_repo.list_metrics(db, datasource_id, schema)
-    return [
-        MetricVO(
-            id=r.id,
-            name=r.name,
-            schema_name=r.schema_name,
-            expression=r.expression,
-            synonyms=r.synonyms,
-            definition=r.definition,
-            default_filters=r.default_filters,
-            default_time_field=r.default_time_field,
-            dimensions=r.dimensions,
-            status=r.status,
+    result: list[MetricVO] = []
+    for r in rows:
+        raw = r.expression or {}
+        expr = MetricExpressionVO(
+            field=str(raw.get("field", "")),
+            aggregator=str(raw.get("aggregator", "SUM")),
+            additive=bool(raw.get("additive", True)),
         )
-        for r in rows
-    ]
+        result.append(
+            MetricVO(
+                id=r.id,
+                name=r.name,
+                schema_name=r.schema_name,
+                expression=expr,
+                synonyms=r.synonyms,
+                definition=r.definition,
+                default_filters=r.default_filters,
+                default_time_field=r.default_time_field,
+                dimensions=r.dimensions,
+                status=r.status,
+            )
+        )
+    return result
 
 
 async def create_metric(
     datasource_id: int,
     name: str,
-    expression: str,
+    expression: dict[str, Any],
     synonyms: list[str],
     definition: str,
     default_filters: str,
@@ -65,11 +93,11 @@ async def create_metric(
     status: str,
     schema_name: str = "",
 ) -> None:
-    # 新建入参为 str（非 None），校验去空白后断言窄化回 str
     checked_name = _strip_required(name)
-    checked_expression = _strip_required(expression)
+    checked_expression = _check_expression(expression)
     _check_status(status)
-    assert checked_name is not None and checked_expression is not None
+    if checked_name is None or checked_expression is None:
+        raise BusinessException(ErrorCode.PARAMS_ERROR, "指标名和度量定义不能为空")
     async with session_scope() as db:
         if await metric_repo.metric_name_exists(db, datasource_id, checked_name):
             raise BusinessException(ErrorCode.PARAMS_ERROR, f"指标「{checked_name}」已存在")
@@ -94,7 +122,7 @@ async def update_metric(
     metric_id: int,
     name: str | None = None,
     schema_name: str | None = None,
-    expression: str | None = None,
+    expression: dict[str, Any] | None = None,
     synonyms: list[str] | None = None,
     definition: str | None = None,
     default_filters: str | None = None,
@@ -103,7 +131,7 @@ async def update_metric(
     status: str | None = None,
 ) -> None:
     name = _strip_required(name)
-    expression = _strip_required(expression)
+    expression = _check_expression(expression)
     if status is not None:
         _check_status(status)
     async with session_scope() as db:

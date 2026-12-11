@@ -113,7 +113,8 @@ async def upsert_column(
     cardinality: int,
     sample_values: list[str] | None,
     embedding: list[float] | None = None,
-) -> None:
+) -> int:
+    """upsert 列并返回 column_id；冲突时仅覆盖结构列，人工标注保留。"""
     excluded = pg_insert(m.MetaColumn).excluded
     stmt = (
         pg_insert(m.MetaColumn)
@@ -143,6 +144,26 @@ async def upsert_column(
                 "updated_at": sa.func.now(),
             },
         )
+    )
+    return int((await db.scalars(stmt.returning(m.MetaColumn.id))).one())
+
+
+async def ensure_pii_candidate(db: AsyncSession, column_id: int) -> None:
+    """为敏感列生成 masked/hash 候选策略（默认 disabled，待管理员确认）。
+
+    幂等：同列同主体已存在策略则不覆盖，避免重跑采集回退管理员决定。
+    """
+    stmt = (
+        pg_insert(m.MetaColumnPolicy)
+        .values(
+            column_id=column_id,
+            policy_type="masked",
+            mask_rule="hash",
+            subject_type="all",
+            subject_id="",
+            enabled=False,
+        )
+        .on_conflict_do_nothing(index_elements=["column_id", "subject_type", "subject_id"])
     )
     await db.execute(stmt)
 

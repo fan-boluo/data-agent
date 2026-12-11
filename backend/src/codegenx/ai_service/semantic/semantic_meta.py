@@ -1,5 +1,6 @@
 """语义层内部 DTO：编译期消费的元数据卡片快照。
 
+指标/列/关系边
 形状与字段名严格对齐 gates/compiler 的消费方（match_metrics/match_columns 返回列表，
 RelationEdge 带 left_key/right_key），不得随意改字段，否则契约编译行为会变。
 """
@@ -14,13 +15,15 @@ from typing import Any
 class MetricCard:
     id: int
     name: str
-    expression: str
+    # 结构化度量 {field, aggregator, additive}（语义层设计.md §3），非 SQL 文本
+    expression: dict[str, Any] | None
     default_filters: str = ""
     default_time_field: str = ""
     dimensions: tuple[str, ...] = ()
     synonyms: tuple[str, ...] = ()
     status: str = "draft"
     definition: str = ""
+    semantic_binding: str = ""
 
 
 @dataclass(frozen=True)

@@ -11,7 +11,8 @@ class MetricWriteDTO:
 
     name: str | None = None
     schema_name: str | None = None
-    expression: str | None = None
+    # 结构化度量 {field, aggregator, additive}
+    expression: dict[str, object] | None = None
     synonyms: list[str] | None = None
     definition: str | None = None
     default_filters: str | None = None

@@ -1,4 +1,4 @@
-"""权限配置数据访问：role_scope / meta_row_policy 的列表与 upsert/删除（全 ORM）。
+"""权限配置数据访问：业务角色 / role_scope / 行列权限策略的列表与写入（全 ORM）。
 
 不抛业务错误码、不做权限判断；同键命中则更新、否则插入。唯一键判重交由 service。
 """
@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import sqlalchemy as sa
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from db.postgres.tables import semantic as m
@@ -290,3 +291,86 @@ async def list_scope_values(
         ),
     )
     return list((await db.scalars(stmt)).all())
+
+
+# ── 列权限策略（0015：column_id 唯一坐标）──────────────────────
+async def list_column_policies(db: AsyncSession, datasource_id: int = 0, schema: str = "") -> list[sa.Row]:
+    """列策略列表：join 出 datasource/schema/table/column 名称供管理端展示。"""
+    stmt = (
+        select(
+            m.MetaColumnPolicy,
+            m.MetaSchema.datasource_id,
+            m.MetaSchema.name.label("schema_name"),
+            m.MetaTable.name.label("table_name"),
+            m.MetaColumn.name.label("column_name"),
+        )
+        .join(m.MetaColumn, m.MetaColumn.id == m.MetaColumnPolicy.column_id)
+        .join(m.MetaTable, m.MetaTable.id == m.MetaColumn.table_id)
+        .join(m.MetaSchema, m.MetaSchema.id == m.MetaTable.schema_id)
+    )
+    if datasource_id:
+        stmt = stmt.where(m.MetaSchema.datasource_id == datasource_id)
+    if schema:
+        stmt = stmt.where(m.MetaSchema.name == schema)
+    rows = (await db.execute(stmt.order_by(m.MetaSchema.name, m.MetaTable.name, m.MetaColumn.name))).all()
+    return list(rows)
+
+
+async def get_column_by_path(
+    db: AsyncSession, datasource_id: int, schema: str, table: str, column: str
+) -> m.MetaColumn | None:
+    stmt = (
+        select(m.MetaColumn)
+        .join(m.MetaTable, m.MetaTable.id == m.MetaColumn.table_id)
+        .join(m.MetaSchema, m.MetaSchema.id == m.MetaTable.schema_id)
+        .where(
+            m.MetaSchema.datasource_id == datasource_id,
+            m.MetaSchema.name == schema,
+            m.MetaTable.name == table,
+            m.MetaColumn.name == column,
+        )
+    )
+    return (await db.scalars(stmt)).first()
+
+
+async def upsert_column_policy(
+    db: AsyncSession,
+    column_id: int,
+    policy_type: str,
+    mask_rule: str,
+    subject_type: str,
+    subject_id: str,
+    enabled: bool,
+) -> None:
+    stmt = (
+        pg_insert(m.MetaColumnPolicy)
+        .values(
+            column_id=column_id,
+            policy_type=policy_type,
+            mask_rule=mask_rule,
+            subject_type=subject_type,
+            subject_id=subject_id,
+            enabled=enabled,
+        )
+        .on_conflict_do_update(
+            index_elements=["column_id", "subject_type", "subject_id"],
+            set_={
+                "policy_type": policy_type,
+                "mask_rule": mask_rule,
+                "enabled": enabled,
+                "updated_at": sa.func.now(),
+            },
+        )
+    )
+    await db.execute(stmt)
+
+
+async def delete_column_policy(db: AsyncSession, column_id: int, subject_type: str, subject_id: str) -> bool:
+    res = await db.execute(
+        sa.delete(m.MetaColumnPolicy).where(
+            m.MetaColumnPolicy.column_id == column_id,
+            m.MetaColumnPolicy.subject_type == subject_type,
+            m.MetaColumnPolicy.subject_id == subject_id,
+        )
+    )
+    return int(getattr(res, "rowcount", 0) or 0) > 0

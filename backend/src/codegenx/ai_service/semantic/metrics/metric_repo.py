@@ -9,6 +9,7 @@ import sqlalchemy as sa
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from codegenx.ai_service.semantic.metrics.metric_binding import compute_semantic_binding, metric_definition
 from codegenx.ai_service.semantic.metrics.metric_dto import MetricWriteDTO
 from db.postgres.tables import semantic as m
 
@@ -49,7 +50,7 @@ async def insert_metric(db: AsyncSession, datasource_id: int, data: MetricWriteD
         datasource_id=datasource_id,
         name=data.name or "",
         schema_name=data.schema_name or "",
-        expression=data.expression or "",
+        expression=data.expression or {},
         synonyms=data.synonyms or [],
         definition=data.definition or "",
         default_filters=data.default_filters or "",
@@ -57,14 +58,18 @@ async def insert_metric(db: AsyncSession, datasource_id: int, data: MetricWriteD
         dimensions=data.dimensions or [],
         status=data.status or "draft",
     )
+    entity.semantic_binding = compute_semantic_binding(metric_definition(entity))
     db.add(entity)
     await db.flush()
     return int(entity.id)
 
 
 async def update_metric(db: AsyncSession, metric_id: int, data: MetricWriteDTO) -> bool:
-    """按 DTO 中非 None 字段做部分更新；口径变更版本自增。"""
-    values: dict[str, object] = {
+    """按 DTO 中非 None 字段做部分更新；口径变更版本自增并重算 semantic_binding。"""
+    entity = await get_metric(db, metric_id)
+    if entity is None:
+        return False
+    updates: dict[str, object] = {
         key: value
         for key, value in {
             "name": data.name,
@@ -79,10 +84,12 @@ async def update_metric(db: AsyncSession, metric_id: int, data: MetricWriteDTO) 
         }.items()
         if value is not None
     }
-    if not values:
+    if not updates:
         return True
-    values["version"] = m.MetaMetric.version + 1
-    values["updated_at"] = sa.func.now()
-    res = await db.execute(sa.update(m.MetaMetric).where(m.MetaMetric.id == metric_id).values(**values))
-    # asyncpg 驱动运行时返回 CursorResult（有 rowcount）；类型桩未标注，用 getattr 规避（同 trace/maintenance 先例）
-    return int(getattr(res, "rowcount", 0) or 0) > 0
+    for key, value in updates.items():
+        setattr(entity, key, value)
+    entity.semantic_binding = compute_semantic_binding(metric_definition(entity))
+    entity.version = int(entity.version or 1) + 1
+    entity.updated_at = sa.func.now()  # type: ignore[assignment]
+    await db.flush()
+    return True

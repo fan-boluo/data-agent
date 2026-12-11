@@ -107,7 +107,7 @@ async def resolve_row_scope(
                     )
                 )
                 continue
-
+            # 根据policy表根据scope_dim列找row_scope表中的具体权限策略
             matches = await policy_repo.list_scope_values(db, biz_role_ids, user_id, policy.scope_dim)
             if not matches:
                 if policy.required:

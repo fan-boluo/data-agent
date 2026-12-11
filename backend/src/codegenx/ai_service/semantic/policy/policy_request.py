@@ -45,3 +45,17 @@ class RowPolicyUpsertRequest(CamelBaseModel):
     scope_type: str = Field(default="dept", alias="scopeType")
     required: bool = True
     enabled: bool = True
+
+
+class ColumnPolicyUpsertRequest(CamelBaseModel):
+    """列权限策略：按路径定位列 + 主体 + hidden/masked。"""
+
+    datasource_id: int = Field(alias="datasourceId")
+    schema_name: str = Field(default="", alias="schemaName")
+    table_name: str = Field(alias="tableName")
+    column_name: str = Field(alias="columnName")
+    policy_type: str = Field(default="masked", alias="policyType")
+    mask_rule: str = Field(default="hash", alias="maskRule")
+    subject_type: str = Field(default="all", alias="subjectType")
+    subject_id: str = Field(default="", alias="subjectId")
+    enabled: bool = True

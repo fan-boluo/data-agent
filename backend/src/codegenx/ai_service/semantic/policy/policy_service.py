@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 
 from codegenx.ai_service.semantic.policy import policy_repo
-from codegenx.ai_service.semantic.policy.policy_vo import BizRoleVO, RoleScopeVO, RowPolicyVO
+from codegenx.ai_service.semantic.policy.policy_vo import BizRoleVO, ColumnPolicyVO, RoleScopeVO, RowPolicyVO
 from db.postgres.orm_session import session_scope
 from shared.exceptions.business_exception import BusinessException
 from shared.exceptions.error_code import ErrorCode
@@ -205,3 +205,77 @@ async def delete_row_policy(datasource_id: int, schema_name: str, table_name: st
     dim = _check_dim(scope_dim)
     async with session_scope() as db:
         await policy_repo.delete_row_policy(db, datasource_id, schema_name.strip(), table, dim)
+
+
+# ── 列权限策略 ────────────────────────────────────────────────
+_POLICY_TYPES = {"hidden", "masked"}
+_MASK_RULES = {"", "hash", "truncate", "null"}
+
+
+async def list_column_policies(datasource_id: int = 0, schema: str = "") -> list[ColumnPolicyVO]:
+    async with session_scope() as db:
+        rows = await policy_repo.list_column_policies(db, datasource_id, schema.strip())
+    return [
+        ColumnPolicyVO(
+            id=r.MetaColumnPolicy.id,
+            datasource_id=int(r.datasource_id),
+            schema_name=r.schema_name or "",
+            table_name=r.table_name or "",
+            column_name=r.column_name or "",
+            policy_type=r.MetaColumnPolicy.policy_type,
+            mask_rule=r.MetaColumnPolicy.mask_rule,
+            subject_type=r.MetaColumnPolicy.subject_type,
+            subject_id=r.MetaColumnPolicy.subject_id,
+            enabled=bool(r.MetaColumnPolicy.enabled),
+            updated_at=r.MetaColumnPolicy.updated_at,
+        )
+        for r in rows
+    ]
+
+
+async def upsert_column_policy(
+    datasource_id: int,
+    schema_name: str,
+    table_name: str,
+    column_name: str,
+    policy_type: str,
+    mask_rule: str,
+    subject_type: str,
+    subject_id: str,
+    enabled: bool,
+) -> None:
+    if datasource_id <= 0:
+        raise BusinessException(ErrorCode.PARAMS_ERROR, "数据源 id 非法")
+    ptype = policy_type.strip()
+    rule = mask_rule.strip()
+    s_type, s_id = _check_subject(subject_type, subject_id)
+    table = _check_dim(table_name, "表名")
+    col = _check_dim(column_name, "列名")
+    if ptype not in _POLICY_TYPES:
+        raise BusinessException(ErrorCode.PARAMS_ERROR, f"列策略类型非法: {ptype}")
+    if rule not in _MASK_RULES:
+        raise BusinessException(ErrorCode.PARAMS_ERROR, f"脱敏规则非法: {rule}")
+    if ptype == "hidden":
+        rule = ""
+    elif not rule:
+        raise BusinessException(ErrorCode.PARAMS_ERROR, "masked 策略必须指定脱敏规则")
+    async with session_scope() as db:
+        column = await policy_repo.get_column_by_path(db, datasource_id, schema_name.strip(), table, col)
+        if column is None:
+            raise BusinessException(ErrorCode.NOT_FOUND_ERROR, f"列不存在: {schema_name}.{table}.{col}")
+        await policy_repo.upsert_column_policy(db, int(column.id), ptype, rule, s_type, s_id, bool(enabled))
+
+
+async def delete_column_policy(
+    datasource_id: int, schema_name: str, table_name: str, column_name: str, subject_type: str, subject_id: str
+) -> None:
+    if datasource_id <= 0:
+        raise BusinessException(ErrorCode.PARAMS_ERROR, "数据源 id 非法")
+    s_type, s_id = _check_subject(subject_type, subject_id)
+    async with session_scope() as db:
+        column = await policy_repo.get_column_by_path(
+            db, datasource_id, schema_name.strip(), _check_dim(table_name, "表名"), _check_dim(column_name, "列名")
+        )
+        if column is None:
+            raise BusinessException(ErrorCode.NOT_FOUND_ERROR, "列不存在")
+        await policy_repo.delete_column_policy(db, int(column.id), s_type, s_id)

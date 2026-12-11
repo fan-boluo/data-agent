@@ -154,7 +154,7 @@ CREATE TABLE IF NOT EXISTS semantic.meta_metric (
   name           TEXT        NOT NULL,
   synonyms       TEXT[]      NOT NULL DEFAULT '{}',
   definition     TEXT        NOT NULL DEFAULT '',
-  expression     TEXT        NOT NULL DEFAULT '',
+  expression     JSONB       NOT NULL DEFAULT '{}'::jsonb,
   default_filters TEXT       NOT NULL DEFAULT '',
   grain          TEXT        NOT NULL DEFAULT '',
   dimensions     TEXT[]      NOT NULL DEFAULT '{}',
@@ -167,8 +167,9 @@ CREATE TABLE IF NOT EXISTS semantic.meta_metric (
   updated_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (datasource_id, name)
 );
-COMMENT ON TABLE semantic.meta_metric IS '指标卡：口径定义 + SQL 表达式 + 可下钻维度（指标即代码）';
-COMMENT ON COLUMN semantic.meta_metric.expression IS 'SQL 片段，如 sum(CASE WHEN status=1 THEN amount ELSE 0 END)';
+COMMENT ON TABLE semantic.meta_metric IS '指标卡：口径定义 + 结构化度量 + 可下钻维度（指标即代码）';
+COMMENT ON COLUMN semantic.meta_metric.expression IS
+  '结构化度量定义 {field, aggregator, additive}，非 SQL 文本（aggregator ∈ SUM/COUNT/COUNT_DISTINCT/AVG/MAX/MIN）';
 
 CREATE INDEX IF NOT EXISTS idx_meta_metric_name_trgm
   ON semantic.meta_metric USING gin (name gin_trgm_ops);
@@ -212,7 +213,15 @@ ALTER TABLE IF EXISTS semantic.meta_column
   ADD COLUMN IF NOT EXISTS default_agg TEXT,
   ADD COLUMN IF NOT EXISTS value_domain JSONB;
 COMMENT ON COLUMN semantic.meta_column.role IS
-  '列角色：dimension=分组维度 / measure=度量 / time=时间 / key=主键外键 / unknown=未标注';
+  '列语义角色（非权限角色）：dimension=分组维度 / measure=度量 / time=时间 / key=主键外键 / unknown=未标注';
+DO $do$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'meta_column_role_check') THEN
+    ALTER TABLE semantic.meta_column ADD CONSTRAINT meta_column_role_check
+      CHECK (role IN ('dimension', 'measure', 'time', 'key', 'unknown'));
+  END IF;
+END
+$do$;
 COMMENT ON COLUMN semantic.meta_column.default_agg IS
   '度量列默认聚合（如 sum/avg/count），仅在指标表达式缺省时参考';
 COMMENT ON COLUMN semantic.meta_column.value_domain IS
@@ -279,6 +288,27 @@ CREATE INDEX IF NOT EXISTS idx_query_snapshot_turn
 -- ------------------------------------------------------------
 -- 约定：时间字段沿用 default_time_field、维度沿用 dimensions、
 --       固定过滤沿用 default_filters、别名沿用 synonyms，不另起同义列
+-- expression 由自由 SQL 文本升级为结构化度量对象（语义层设计.md §3）：
+--   {field, aggregator(SUM/COUNT/COUNT_DISTINCT/AVG/MAX/MIN), additive}
+-- 空库直接转换；若历史库存过 SQL 文本，无法自动翻译为结构化对象，统一落 '{}' 由运营重录。
+-- DO 块先判类型，保证脚本可重复执行。
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'semantic' AND table_name = 'meta_metric'
+       AND column_name = 'expression' AND data_type = 'text'
+  )   THEN
+    ALTER TABLE semantic.meta_metric ALTER COLUMN expression DROP DEFAULT;
+    ALTER TABLE semantic.meta_metric
+      ALTER COLUMN expression TYPE JSONB
+        USING CASE WHEN expression ~ '^\s*\{' THEN expression::jsonb ELSE '{}'::jsonb END;
+    ALTER TABLE semantic.meta_metric ALTER COLUMN expression SET DEFAULT '{}'::jsonb;
+  END IF;
+END $$;
+COMMENT ON COLUMN semantic.meta_metric.expression IS
+  '结构化度量定义 {field, aggregator, additive}，非 SQL 文本（aggregator ∈ SUM/COUNT/COUNT_DISTINCT/AVG/MAX/MIN）';
+
 ALTER TABLE IF EXISTS semantic.meta_metric
   ADD COLUMN IF NOT EXISTS biz_name TEXT NOT NULL DEFAULT '',
   ADD COLUMN IF NOT EXISTS table_name TEXT NOT NULL DEFAULT '',
@@ -309,41 +339,87 @@ COMMENT ON COLUMN semantic.meta_metric.effective_from IS '口径生效日（空=
 COMMENT ON COLUMN semantic.meta_metric.semantic_binding IS '指标定义稳定版本哈希，进契约/指纹/快照';
 
 -- ------------------------------------------------------------
--- 12. 行列权限策略（docs/语义层设计.md §4；迁移 0008 同步）
+-- 12. 行列权限策略（docs/语义层设计.md §4；迁移 0008 + 0012 + 0014 同步）
 -- 登记在语义层，执行在指标查询编译期（fail-closed）
+-- 0012：权限值按「主体×维度」抽成 role_scope 一份、多表共用；
+--       meta_row_policy 退化为「表×维度」声明（物理字段 + 是否必须注入）
+-- 0014：业务角色独立成 biz_role / biz_user_role，与 platform 系统角色分治；
+--       role_scope.subject_type='role' 时 subject_id 存 biz_role.id
 -- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS semantic.biz_role (
+  id            BIGSERIAL PRIMARY KEY,
+  datasource_id BIGINT      NOT NULL REFERENCES semantic.meta_datasource(id) ON DELETE CASCADE,
+  role_code     TEXT        NOT NULL,
+  role_name     TEXT        NOT NULL,
+  description   TEXT        NOT NULL DEFAULT '',
+  enabled       BOOLEAN     NOT NULL DEFAULT TRUE,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (datasource_id, role_code)
+);
+COMMENT ON TABLE semantic.biz_role IS '业务角色：按数据源隔离，行/列权限的主体来源';
+COMMENT ON COLUMN semantic.biz_role.role_code IS '角色编码，同一数据源内唯一';
+
+CREATE TABLE IF NOT EXISTS semantic.biz_user_role (
+  id            BIGSERIAL PRIMARY KEY,
+  biz_role_id   BIGINT      NOT NULL REFERENCES semantic.biz_role(id) ON DELETE CASCADE,
+  user_id       VARCHAR(32) NOT NULL,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (biz_role_id, user_id)
+);
+COMMENT ON TABLE semantic.biz_user_role IS '用户↔业务角色绑定（user_id 为 platform.user.id 逻辑引用）';
+CREATE INDEX IF NOT EXISTS idx_biz_user_role_user
+  ON semantic.biz_user_role (user_id);
+
+CREATE TABLE IF NOT EXISTS semantic.role_scope (
+  id            BIGSERIAL PRIMARY KEY,
+  subject_type  TEXT        NOT NULL DEFAULT 'role'
+                CHECK (subject_type IN ('role', 'user', 'all')),
+  subject_id    TEXT        NOT NULL DEFAULT '',
+  scope_dim     TEXT        NOT NULL,
+  scope_type    TEXT        NOT NULL DEFAULT 'dept'
+                CHECK (scope_type IN ('dept', 'self', 'custom')),
+  scope_values  JSONB       NOT NULL DEFAULT '[]'::jsonb,
+  enabled       BOOLEAN     NOT NULL DEFAULT TRUE,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (subject_type, subject_id, scope_dim)
+);
+COMMENT ON TABLE semantic.role_scope IS '角色/用户数据范围：主体×维度→值集合，多表共用';
+COMMENT ON COLUMN semantic.role_scope.subject_id IS '主体标识：role=biz_role.id；user=platform.user.id；all 时为空';
+COMMENT ON COLUMN semantic.role_scope.scope_dim IS '权限维度逻辑名（如 branch_id），meta_row_policy 按此引用；同维度值只存一份';
+COMMENT ON COLUMN semantic.role_scope.scope_values IS '白名单值数组（dept）；self 时为空，运行期取 user_id';
+CREATE INDEX IF NOT EXISTS idx_role_scope_subject
+  ON semantic.role_scope (subject_type, subject_id);
+
 CREATE TABLE IF NOT EXISTS semantic.meta_row_policy (
   id            BIGSERIAL PRIMARY KEY,
   datasource_id BIGINT      NOT NULL REFERENCES semantic.meta_datasource(id) ON DELETE CASCADE,
   schema_name   TEXT        NOT NULL DEFAULT '',
   table_name    TEXT        NOT NULL,
-  scope_type    TEXT        NOT NULL
-                CHECK (scope_type IN ('dept', 'self', 'custom')),
+  scope_dim     TEXT        NOT NULL,
   scope_field   TEXT        NOT NULL,
-  scope_rule    JSONB       NOT NULL DEFAULT '{}'::jsonb,
-  subject_type  TEXT        NOT NULL DEFAULT 'role'
-                CHECK (subject_type IN ('role', 'user', 'all')),
-  subject_id    TEXT        NOT NULL DEFAULT '',
+  scope_type    TEXT        NOT NULL DEFAULT 'dept'
+                CHECK (scope_type IN ('dept', 'self', 'custom')),
+  required      BOOLEAN     NOT NULL DEFAULT TRUE,
   enabled       BOOLEAN     NOT NULL DEFAULT TRUE,
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
-  UNIQUE (datasource_id, schema_name, table_name, subject_type, subject_id, scope_type)
+  UNIQUE (datasource_id, schema_name, table_name, scope_dim)
 );
-COMMENT ON TABLE semantic.meta_row_policy IS '行权限策略：编译期注入谓词，与用户筛选 AND 交集，同字段强制覆盖';
-COMMENT ON COLUMN semantic.meta_row_policy.scope_field IS '权限字段（如 dept_code），主表须物理冗余，注册期强校验';
-COMMENT ON COLUMN semantic.meta_row_policy.scope_rule IS '规则来源：{from:"role_scope",field:"dept_code"} 或 {self:"emp_id"}';
-COMMENT ON COLUMN semantic.meta_row_policy.subject_type IS '授权对象：role=角色 / user=用户 / all=全体';
+COMMENT ON TABLE semantic.meta_row_policy IS '行权限策略：表×维度声明（物理字段+是否必须注入）';
+COMMENT ON COLUMN semantic.meta_row_policy.scope_dim IS '权限维度逻辑名，关联 role_scope.scope_dim';
+COMMENT ON COLUMN semantic.meta_row_policy.scope_field IS '本表物理冗余字段（如 sales_branch_id），注册期强校验';
+COMMENT ON COLUMN semantic.meta_row_policy.required IS 'true=该表必须有行权限节点，无范围命中即 fail-closed';
 CREATE INDEX IF NOT EXISTS idx_meta_row_policy_tbl
   ON semantic.meta_row_policy (datasource_id, schema_name, table_name);
-CREATE INDEX IF NOT EXISTS idx_meta_row_policy_subject
-  ON semantic.meta_row_policy (subject_type, subject_id);
 
+-- 0015：列权限策略改用 column_id 外键（与 meta_column 同一套坐标），
+--       datasource_id/schema/table/column 名称由 join 得到，不再物理冗余
 CREATE TABLE IF NOT EXISTS semantic.meta_column_policy (
   id            BIGSERIAL PRIMARY KEY,
-  datasource_id BIGINT      NOT NULL REFERENCES semantic.meta_datasource(id) ON DELETE CASCADE,
-  schema_name   TEXT        NOT NULL DEFAULT '',
-  table_name    TEXT        NOT NULL,
-  column_name   TEXT        NOT NULL,
+  column_id     BIGINT      NOT NULL REFERENCES semantic.meta_column(id) ON DELETE CASCADE,
   policy_type   TEXT        NOT NULL
                 CHECK (policy_type IN ('hidden', 'masked')),
   mask_rule     TEXT        NOT NULL DEFAULT ''
@@ -354,10 +430,12 @@ CREATE TABLE IF NOT EXISTS semantic.meta_column_policy (
   enabled       BOOLEAN     NOT NULL DEFAULT TRUE,
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
-  UNIQUE (datasource_id, schema_name, table_name, column_name, subject_type, subject_id)
+  UNIQUE (column_id, subject_type, subject_id)
 );
 COMMENT ON TABLE semantic.meta_column_policy IS '列权限策略：hidden 不进 Scan 与模型上下文；masked 按规则脱敏后返回';
+COMMENT ON COLUMN semantic.meta_column_policy.column_id IS '目标列 meta_column.id（唯一坐标，消除字符串四元组）';
+COMMENT ON COLUMN semantic.meta_column_policy.subject_id IS '主体标识：role=biz_role.id；user=platform.user.id；all 时为空';
 COMMENT ON COLUMN semantic.meta_column_policy.mask_rule IS '脱敏规则：hash / truncate / null';
-CREATE INDEX IF NOT EXISTS idx_meta_column_policy_tbl
-  ON semantic.meta_column_policy (datasource_id, schema_name, table_name);
+CREATE INDEX IF NOT EXISTS idx_meta_column_policy_col
+  ON semantic.meta_column_policy (column_id);
 

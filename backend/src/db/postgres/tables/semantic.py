@@ -140,6 +140,7 @@ class MetaColumn(SemanticBase):
     __tablename__ = "meta_column"
     __table_args__ = (
         sa.UniqueConstraint("table_id", "name", name="meta_column_table_id_name_key"),
+        sa.CheckConstraint("role IN ('dimension', 'measure', 'time', 'key', 'unknown')", name="meta_column_role_check"),
         {"comment": "列卡：业务含义/同义词/枚举值/是否敏感字段/列角色"},
     )
 
@@ -218,7 +219,10 @@ class MetaMetric(SemanticBase):
     biz_name: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="", comment="展示业务名")
     synonyms: Mapped[list[str]] = mapped_column(ARRAY(sa.Text), nullable=False, server_default=sa.text("'{}'"))
     definition: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="", comment="业务口径描述")
-    expression: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="", comment="结构化度量定义")
+    # 结构化度量 {field, aggregator, additive}，非 SQL 文本（语义层设计.md §3）
+    expression: Mapped[Any] = mapped_column(
+        JSONB, nullable=False, server_default=jsonb_default("{}"), comment="结构化度量定义"
+    )
     default_filters: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="", comment="固定过滤")
     grain: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="", comment="行粒度")
     dimensions: Mapped[list[str]] = mapped_column(
@@ -272,23 +276,93 @@ class MetaVerifiedQuery(SemanticBase):
 
 
 # ------------------------------------------------------------
-# 行/列权限策略（编译期强制，登记在语义层）
+# 业务角色（0014）：与 platform 系统角色分治
+# 数据权限主体来自 BizRole，平台身份与功能权限仍归 platform.role / user_role
 # ------------------------------------------------------------
+class BizRole(SemanticBase):
+    __tablename__ = "biz_role"
+    __table_args__ = (
+        sa.UniqueConstraint("datasource_id", "role_code", name="biz_role_ds_code_key"),
+        {"comment": "业务角色：按数据源隔离，行/列权限的主体来源"},
+    )
+
+    id: Mapped[int] = mapped_column(sa.BigInteger, primary_key=True)
+    datasource_id: Mapped[int] = mapped_column(
+        sa.BigInteger, sa.ForeignKey("semantic.meta_datasource.id", ondelete="CASCADE"), nullable=False
+    )
+    role_code: Mapped[str] = mapped_column(sa.Text, nullable=False, comment="角色编码，同一数据源内唯一")
+    role_name: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    description: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="")
+    enabled: Mapped[bool] = mapped_column(sa.Boolean, nullable=False, server_default=sa.text("true"))
+    created_at: Mapped[datetime] = mapped_column(tstz_column(), nullable=False, server_default=now_default())
+    updated_at: Mapped[datetime] = mapped_column(tstz_column(), nullable=False, server_default=now_default())
+
+
+class BizUserRole(SemanticBase):
+    __tablename__ = "biz_user_role"
+    __table_args__ = (
+        sa.UniqueConstraint("biz_role_id", "user_id", name="biz_user_role_role_user_key"),
+        {"comment": "用户↔业务角色绑定（user_id 为 platform.user.id 逻辑引用）"},
+    )
+
+    id: Mapped[int] = mapped_column(sa.BigInteger, primary_key=True)
+    biz_role_id: Mapped[int] = mapped_column(
+        sa.BigInteger, sa.ForeignKey("semantic.biz_role.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[str] = mapped_column(sa.String(32), nullable=False, comment="platform.user.id")
+    created_at: Mapped[datetime] = mapped_column(tstz_column(), nullable=False, server_default=now_default())
+    updated_at: Mapped[datetime] = mapped_column(tstz_column(), nullable=False, server_default=now_default())
+
+
+# ------------------------------------------------------------
+# 行/列权限策略（编译期强制，登记在语义层）
+# 0012：主体绑定抽到 RoleScope，MetaRowPolicy 退化为表×维度声明
+# 0014：role 主体的 subject_id 改存 BizRole.id（文本）
+# ------------------------------------------------------------
+class RoleScope(SemanticBase):
+    __tablename__ = "role_scope"
+    __table_args__ = (
+        sa.CheckConstraint("subject_type IN ('role', 'user', 'all')", name="role_scope_subject_type_check"),
+        sa.CheckConstraint("scope_type IN ('dept', 'self', 'custom')", name="role_scope_scope_type_check"),
+        sa.UniqueConstraint(
+            "subject_type",
+            "subject_id",
+            "scope_dim",
+            name="role_scope_subject_dim_key",
+        ),
+        {"comment": "角色/用户数据范围：主体×维度→值集合，多表共用"},
+    )
+
+    id: Mapped[int] = mapped_column(sa.BigInteger, primary_key=True)
+    subject_type: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="role", comment="role/user/all")
+    subject_id: Mapped[str] = mapped_column(
+        sa.Text,
+        nullable=False,
+        server_default="",
+        comment="主体标识：role=biz_role.id；user=platform.user.id；all 时为空",
+    )
+    scope_dim: Mapped[str] = mapped_column(sa.Text, nullable=False, comment="权限维度逻辑名（如 branch_id）")
+    scope_type: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="dept", comment="dept/self/custom")
+    scope_values: Mapped[Any] = mapped_column(
+        JSONB, nullable=False, server_default=jsonb_default("[]"), comment="白名单值数组；self 时为空"
+    )
+    enabled: Mapped[bool] = mapped_column(sa.Boolean, nullable=False, server_default=sa.text("true"))
+    created_at: Mapped[datetime] = mapped_column(tstz_column(), nullable=False, server_default=now_default())
+    updated_at: Mapped[datetime] = mapped_column(tstz_column(), nullable=False, server_default=now_default())
+
+
 class MetaRowPolicy(SemanticBase):
     __tablename__ = "meta_row_policy"
     __table_args__ = (
         sa.CheckConstraint("scope_type IN ('dept', 'self', 'custom')", name="meta_row_policy_scope_type_check"),
-        sa.CheckConstraint("subject_type IN ('role', 'user', 'all')", name="meta_row_policy_subject_type_check"),
         sa.UniqueConstraint(
             "datasource_id",
             "schema_name",
             "table_name",
-            "subject_type",
-            "subject_id",
-            "scope_type",
-            name="meta_row_policy_ds_schema_table_subject_scope_key",
+            "scope_dim",
+            name="meta_row_policy_ds_schema_table_dim_key",
         ),
-        {"comment": "行权限策略：编译期注入谓词，与用户筛选 AND 交集"},
+        {"comment": "行权限策略：表×维度声明（物理字段+是否必须注入）"},
     )
 
     id: Mapped[int] = mapped_column(sa.BigInteger, primary_key=True)
@@ -297,13 +371,12 @@ class MetaRowPolicy(SemanticBase):
     )
     schema_name: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="")
     table_name: Mapped[str] = mapped_column(sa.Text, nullable=False)
-    scope_type: Mapped[str] = mapped_column(sa.Text, nullable=False, comment="dept/self/custom")
-    scope_field: Mapped[str] = mapped_column(sa.Text, nullable=False, comment="权限字段（主表须物理冗余）")
-    scope_rule: Mapped[Any] = mapped_column(
-        JSONB, nullable=False, server_default=jsonb_default("{}"), comment="规则来源"
+    scope_dim: Mapped[str] = mapped_column(sa.Text, nullable=False, comment="权限维度逻辑名，关联 role_scope.scope_dim")
+    scope_field: Mapped[str] = mapped_column(sa.Text, nullable=False, comment="本表物理冗余字段（如 sales_branch_id）")
+    scope_type: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="dept", comment="dept/self/custom")
+    required: Mapped[bool] = mapped_column(
+        sa.Boolean, nullable=False, server_default=sa.text("true"), comment="true=必须注入行权限节点（fail-closed）"
     )
-    subject_type: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="role", comment="role/user/all")
-    subject_id: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="")
     enabled: Mapped[bool] = mapped_column(sa.Boolean, nullable=False, server_default=sa.text("true"))
     created_at: Mapped[datetime] = mapped_column(tstz_column(), nullable=False, server_default=now_default())
     updated_at: Mapped[datetime] = mapped_column(tstz_column(), nullable=False, server_default=now_default())
@@ -316,28 +389,30 @@ class MetaColumnPolicy(SemanticBase):
         sa.CheckConstraint("mask_rule IN ('', 'hash', 'truncate', 'null')", name="meta_column_policy_mask_rule_check"),
         sa.CheckConstraint("subject_type IN ('role', 'user', 'all')", name="meta_column_policy_subject_type_check"),
         sa.UniqueConstraint(
-            "datasource_id",
-            "schema_name",
-            "table_name",
-            "column_name",
+            "column_id",
             "subject_type",
             "subject_id",
-            name="meta_column_policy_ds_schema_table_col_subject_key",
+            name="meta_column_policy_col_subject_key",
         ),
         {"comment": "列权限策略：hidden 不出现；masked 按规则脱敏"},
     )
 
     id: Mapped[int] = mapped_column(sa.BigInteger, primary_key=True)
-    datasource_id: Mapped[int] = mapped_column(
-        sa.BigInteger, sa.ForeignKey("semantic.meta_datasource.id", ondelete="CASCADE"), nullable=False
+    column_id: Mapped[int] = mapped_column(
+        sa.BigInteger,
+        sa.ForeignKey("semantic.meta_column.id", ondelete="CASCADE"),
+        nullable=False,
+        comment="目标列 meta_column.id（唯一坐标）",
     )
-    schema_name: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="")
-    table_name: Mapped[str] = mapped_column(sa.Text, nullable=False)
-    column_name: Mapped[str] = mapped_column(sa.Text, nullable=False)
     policy_type: Mapped[str] = mapped_column(sa.Text, nullable=False, comment="hidden/masked")
     mask_rule: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="", comment="hash/truncate/null")
     subject_type: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="role", comment="role/user/all")
-    subject_id: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="")
+    subject_id: Mapped[str] = mapped_column(
+        sa.Text,
+        nullable=False,
+        server_default="",
+        comment="主体标识：role=biz_role.id；user=platform.user.id；all 时为空",
+    )
     enabled: Mapped[bool] = mapped_column(sa.Boolean, nullable=False, server_default=sa.text("true"))
     created_at: Mapped[datetime] = mapped_column(tstz_column(), nullable=False, server_default=now_default())
     updated_at: Mapped[datetime] = mapped_column(tstz_column(), nullable=False, server_default=now_default())

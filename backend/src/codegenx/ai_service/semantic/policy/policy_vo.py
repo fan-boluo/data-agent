@@ -48,3 +48,19 @@ class RowPolicyVO(CamelBaseModel):
     required: bool
     enabled: bool
     updated_at: datetime = Field(alias="updatedAt")
+
+
+class ColumnPolicyVO(CamelBaseModel):
+    """列权限策略列表行（路径均由 join 得到）。"""
+
+    id: int
+    datasource_id: int = Field(alias="datasourceId")
+    schema_name: str = Field(alias="schemaName")
+    table_name: str = Field(alias="tableName")
+    column_name: str = Field(alias="columnName")
+    policy_type: str = Field(alias="policyType")
+    mask_rule: str = Field(alias="maskRule")
+    subject_type: str = Field(alias="subjectType")
+    subject_id: str = Field(alias="subjectId")
+    enabled: bool
+    updated_at: datetime = Field(alias="updatedAt")

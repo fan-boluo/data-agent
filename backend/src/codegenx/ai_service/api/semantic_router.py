@@ -39,10 +39,16 @@ from codegenx.ai_service.semantic.policy import policy_service
 from codegenx.ai_service.semantic.policy.policy_request import (
     BizRoleMembersRequest,
     BizRoleUpsertRequest,
+    ColumnPolicyUpsertRequest,
     RoleScopeUpsertRequest,
     RowPolicyUpsertRequest,
 )
-from codegenx.ai_service.semantic.policy.policy_vo import BizRoleVO, RoleScopeVO, RowPolicyVO
+from codegenx.ai_service.semantic.policy.policy_vo import (
+    BizRoleVO,
+    ColumnPolicyVO,
+    RoleScopeVO,
+    RowPolicyVO,
+)
 from codegenx.gateway.middleware.auth import get_login_user, require_role
 from codegenx.gateway.middleware.jwt_auth import JWTUser
 from codegenx.user_service.role import repository as role_repo
@@ -321,4 +327,44 @@ async def delete_row_policy(
     scope_dim: str = Query(alias="scopeDim"),
 ):
     await policy_service.delete_row_policy(datasource_id, schema_name, table_name, scope_dim)
+    return success(data=True)
+
+
+@semantic_policy_router.get("/column-policies", response_model=BaseResponse[list[ColumnPolicyVO]])
+async def list_column_policies(
+    datasource_id: int = Query(default=0, alias="datasourceId"),
+    schema: str = Query(default=""),
+):
+    """列权限策略列表；datasourceId 为 0 表示全部数据源。"""
+    return success(data=await policy_service.list_column_policies(datasource_id, schema))
+
+
+@semantic_policy_router.post("/column-policies", response_model=BaseResponse[bool])
+async def upsert_column_policy(payload: ColumnPolicyUpsertRequest):
+    await policy_service.upsert_column_policy(
+        payload.datasource_id,
+        payload.schema_name,
+        payload.table_name,
+        payload.column_name,
+        payload.policy_type,
+        payload.mask_rule,
+        payload.subject_type,
+        payload.subject_id,
+        payload.enabled,
+    )
+    return success(data=True)
+
+
+@semantic_policy_router.delete("/column-policies", response_model=BaseResponse[bool])
+async def delete_column_policy(
+    datasource_id: int = Query(alias="datasourceId"),
+    schema_name: str = Query(default="", alias="schemaName"),
+    table_name: str = Query(alias="tableName"),
+    column_name: str = Query(alias="columnName"),
+    subject_type: str = Query(default="role", alias="subjectType"),
+    subject_id: str = Query(default="", alias="subjectId"),
+):
+    await policy_service.delete_column_policy(
+        datasource_id, schema_name, table_name, column_name, subject_type, subject_id
+    )
     return success(data=True)

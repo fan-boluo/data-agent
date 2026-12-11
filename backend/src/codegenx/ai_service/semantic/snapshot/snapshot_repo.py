@@ -75,6 +75,7 @@ async def load_meta(db: AsyncSession, datasource_id: int, datasource: str) -> Se
             synonyms=tuple(x.synonyms or ()),
             status=x.status or "draft",
             definition=x.definition or "",
+            semantic_binding=x.semantic_binding or "",
         )
         for x in metrics
     ]

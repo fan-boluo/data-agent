@@ -25,6 +25,7 @@ import asyncpg
 
 from codegenx.ai_service.semantic.collection import crawl_repo
 from codegenx.ai_service.semantic.collection.crawl_vo import CrawlSummaryVO
+from codegenx.ai_service.semantic.collection.pii import detect_pii
 from db.postgres import dataset_catalog
 from db.postgres.business_client import get_biz_dsn
 from db.postgres.orm_session import session_scope
@@ -204,20 +205,25 @@ async def crawl(
                 table_ids[key] = table_id
 
                 for col in cols:
-                    await crawl_repo.upsert_column(
+                    col_name = col["column_name"]
+                    col_comment = (col["comment"] or "").strip()
+                    pii = detect_pii(col_name, col_comment)
+                    column_id = await crawl_repo.upsert_column(
                         db,
                         table_id,
-                        name=col["column_name"],
+                        name=col_name,
                         ordinal=int(col["ordinal"]),
                         data_type=col["data_type"],
                         nullable=bool(col["nullable"]),
-                        comment=(col["comment"] or "").strip(),
+                        comment=col_comment,
                         business_desc="",
                         synonyms=[],
-                        is_pii=False,
+                        is_pii=pii,
                         cardinality=0,
                         sample_values=None,
                     )
+                    if pii:
+                        await crawl_repo.ensure_pii_candidate(db, column_id)
                 await crawl_repo.prune_columns(db, table_id, [c["column_name"] for c in cols])
 
                 if embed:

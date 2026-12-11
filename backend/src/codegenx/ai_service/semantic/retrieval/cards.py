@@ -77,7 +77,22 @@ def fmt_metric_card(row: dict, score: float | None = None) -> str:
     if row.get("definition"):
         lines.append(f"  口径: {row['definition']}")
     if row.get("expression"):
-        lines.append(f"  表达式: {row['expression']}")
+        expr = row["expression"]
+        # 结构化度量 {field, aggregator, additive} 展示为可读形式（裸 SQL 读到的是 dict 或 JSON 文本）
+        if isinstance(expr, str):
+            try:
+                import json
+
+                expr = json.loads(expr)
+            except (ValueError, TypeError):
+                pass
+        if isinstance(expr, dict):
+            text = f"{expr.get('aggregator', '')}({expr.get('field', '')})"
+            if expr.get("additive") is False:
+                text += " [不可加]"
+        else:
+            text = str(expr)
+        lines.append(f"  度量: {text}")
     if row.get("default_filters"):
         lines.append(f"  默认过滤: {row['default_filters']}")
     if row.get("grain"):
