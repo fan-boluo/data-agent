@@ -2,20 +2,30 @@
 
 数据访问分两类：
   - 简单查询（list_datasources / resolve_datasource）走 ORM（session_scope + 模型）；
-  - 本模块其余保留裸 SQL（向量运算 / 相似度加权 / 递归 CTE / jsonb 聚合，ORM 表达不清晰）：
+  - 本模块其余保留裸 SQL（向量运算 / 相似度加权 / 递归 CTE，ORM 表达不清晰）：
     · 向量以文本参数传入再显式 ::vector 转换，避免 asyncpg 缺少 vector 类型编解码器；
     · 召回排除 deprecated，draft 可召回但打标并降权（verified +0.05）；
     · JOIN 路径在单个 datasource 内遍历，关系边按无向处理；
-  - 只做数据访问，不做 prompt 拼装（见 retrieval_service.py）。
+  - join 精简：meta_datasource 只用于 ds_id 解析，检索 SQL 一律以 s.datasource_id
+    过滤、datasource 名由 resolve_datasource 在 Python 侧随行注入；JOIN 路径递归
+    CTE 只回边 ID 序列，表/schema 名由 ORM 批量解析——递归分支零 join；
+  - 出口一律 DTO（dto.py），渲染内聚在 DTO 方法，本模块不拼 prompt 文本。
 """
 
 from __future__ import annotations
 
-import json
 from collections.abc import Iterable
 
 from sqlalchemy import select
 
+from codegenx.ai_service.semantic.retrieval.dto import (
+    ColumnHit,
+    JoinPath,
+    JoinStep,
+    MetricHit,
+    TableHit,
+    VerifiedQueryHit,
+)
 from db.postgres.orm_session import session_scope
 from db.postgres.postgres_client import fetch
 from db.postgres.tables import semantic as m
@@ -91,11 +101,11 @@ WITH q AS (
          $4::text AS domain,
          $5::float8 AS vec_w
 )
-SELECT r.id, r.datasource, r.schema_name, r.name, r.comment, r.business_desc,
+SELECT r.id, r.schema_name, r.name, r.business_desc, r.comment,
        r.grain, r.primary_key, r.row_estimate, r.tags, r.status, r.score
 FROM (
-  SELECT t.id, d.name AS datasource, s.name AS schema_name, t.name, t.comment,
-         t.business_desc, t.grain, t.primary_key, t.row_estimate, t.tags, t.status,
+  SELECT t.id, s.name AS schema_name, t.name, t.business_desc, t.comment,
+         t.grain, t.primary_key, t.row_estimate, t.tags, t.status,
          CASE WHEN q.qv IS NULL
               THEN similarity(coalesce(t.name,'') || ' ' || coalesce(t.business_desc,''), q.qt)
               ELSE q.vec_w * (1 - (t.embedding <=> q.qv))
@@ -104,10 +114,9 @@ FROM (
          + CASE WHEN t.status = 'verified' THEN 0.05 ELSE 0 END AS score
   FROM {SCHEMA}.meta_table t
   JOIN {SCHEMA}.meta_schema s ON s.id = t.schema_id
-  JOIN {SCHEMA}.meta_datasource d ON d.id = s.datasource_id
   CROSS JOIN q
   WHERE t.status <> 'deprecated'
-    AND d.id = q.ds_id
+    AND s.datasource_id = q.ds_id
     AND (q.domain IS NULL OR s.domain = q.domain)
     AND (q.qv IS NULL OR t.embedding IS NOT NULL)
 ) r
@@ -126,8 +135,8 @@ async def search_tables(
     top_k: int = 8,
     min_score: float = 0.25,
     vector_weight: float = 0.7,
-) -> list[dict]:
-    ds_id, _ = await resolve_datasource(datasource)
+) -> list[TableHit]:
+    ds_id, ds_name = await resolve_datasource(datasource)
     rows = await fetch(
         _TABLE_SEARCH_SQL,
         query,
@@ -138,7 +147,7 @@ async def search_tables(
         float(min_score),
         int(top_k),
     )
-    return [dict(r) for r in rows]
+    return [TableHit.from_row(dict(r), datasource=ds_name) for r in rows]
 
 
 _METRIC_SEARCH_SQL = f"""
@@ -148,11 +157,13 @@ WITH q AS (
          $3::bigint AS ds_id,
          $4::float8 AS vec_w
 )
-SELECT r.id, r.name, r.synonyms, r.definition, r.expression, r.default_filters,
-       r.grain, r.dimensions, r.status, r.score
+SELECT r.id, r.name, r.biz_name, r.synonyms, r.definition, r.expression, r.default_filters,
+       r.grain, r.dimensions, r.status, r.family_id, r.discriminator, r.confusable_with,
+       r.examples, r.table_name, r.score
 FROM (
-  SELECT m.id, m.name, m.synonyms, m.definition, m.expression, m.default_filters,
-         m.grain, m.dimensions, m.status,
+  SELECT m.id, m.name, m.biz_name, m.synonyms, m.definition, m.expression, m.default_filters,
+         m.grain, m.dimensions, m.status, m.family_id, m.discriminator, m.confusable_with,
+         m.examples, m.table_name,
          CASE WHEN q.qv IS NULL
               THEN similarity(m.name || ' ' || array_to_string(m.synonyms,' ') || ' ' || coalesce(m.definition,''), q.qt)
               ELSE q.vec_w * (1 - (m.embedding <=> q.qv))
@@ -179,7 +190,7 @@ async def search_metrics(
     top_k: int = 5,
     min_score: float = 0.25,
     vector_weight: float = 0.7,
-) -> list[dict]:
+) -> list[MetricHit]:
     ds_id, _ = await resolve_datasource(datasource)
     rows = await fetch(
         _METRIC_SEARCH_SQL,
@@ -190,7 +201,64 @@ async def search_metrics(
         float(min_score),
         int(top_k),
     )
-    return [dict(r) for r in rows]
+    return [MetricHit.from_row(dict(r)) for r in rows]
+
+
+async def search_metrics_alias_exact(
+    query: str,
+    *,
+    datasource: str | None = None,
+    top_k: int = 3,
+) -> list[MetricHit]:
+    """别名精确通道：业务名 / 指标名 / synonyms 与 query 全等（大小写不敏感），命中即置顶。
+
+    只取 verified 指标（未审核卡片的别名不作为强信号），空 query 直接返回空。
+    数据访问放检索 repo，业务判断（是否置顶/冲突）留给 decision 纯函数。
+    """
+    q = (query or "").strip()
+    if not q:
+        return []
+    ds_id, _ = await resolve_datasource(datasource)
+    key = q.lower()
+    async with session_scope() as db:
+        rows = (
+            await db.execute(
+                select(m.MetaMetric)
+                .where(m.MetaMetric.datasource_id == ds_id, m.MetaMetric.status == "verified")
+                .order_by(m.MetaMetric.id)
+            )
+        ).scalars().all()
+    # synonyms 是 ARRAY 列，精确匹配放 Python 侧做（大小写不敏感），避免 ORM any/lower 方言歧义
+    hits = [
+        x
+        for x in rows
+        if x.name.lower() == key
+        or (x.biz_name or "").lower() == key
+        or any(str(s).lower() == key for s in (x.synonyms or []))
+    ][: int(top_k)]
+    return [
+        MetricHit.from_row(
+            {
+                "id": int(x.id),
+                "name": x.name,
+                "biz_name": x.biz_name or "",
+                "synonyms": x.synonyms or [],
+                "definition": x.definition or "",
+                "expression": x.expression or {},
+                "default_filters": x.default_filters or "",
+                "grain": x.grain or "",
+                "dimensions": x.dimensions or [],
+                "family_id": x.family_id or "",
+                "discriminator": x.discriminator or "",
+                "confusable_with": x.confusable_with or [],
+                "examples": x.examples or [],
+                "table_name": x.table_name or "",
+                "status": x.status or "draft",
+                "score": 1.0,  # 精确命中给满分，置顶加分在 decision 层完成
+            }
+        )
+        for x in hits
+    ]
 
 
 _VERIFIED_QUERY_SEARCH_SQL = f"""
@@ -226,7 +294,7 @@ async def search_verified_queries(
     top_k: int = 3,
     min_score: float = 0.25,
     vector_weight: float = 0.7,
-) -> list[dict]:
+) -> list[VerifiedQueryHit]:
     ds_id, _ = await resolve_datasource(datasource)
     rows = await fetch(
         _VERIFIED_QUERY_SEARCH_SQL,
@@ -237,27 +305,28 @@ async def search_verified_queries(
         float(min_score),
         int(top_k),
     )
-    return [dict(r) for r in rows]
+    return [VerifiedQueryHit.from_row(dict(r)) for r in rows]
 
 
 # ═══════════════════════════════════════════════════════════
 # 表详情 / 关系路径
 # ═══════════════════════════════════════════════════════════
 
+# 表名直查：只 join meta_schema（schema 名过滤 + datasource 过滤都经它），
+# datasource 名由 resolve_datasource 返回值注入，不再 join meta_datasource。
 _TABLE_LOOKUP_SQL = f"""
-SELECT t.id, d.name AS datasource, s.name AS schema_name, t.name, t.comment,
-       t.business_desc, t.grain, t.primary_key, t.row_estimate, t.tags, t.status
+SELECT t.id, s.name AS schema_name, t.name, t.comment, t.business_desc,
+       t.grain, t.primary_key, t.row_estimate, t.tags, t.status
 FROM {SCHEMA}.meta_table t
 JOIN {SCHEMA}.meta_schema s ON s.id = t.schema_id
-JOIN {SCHEMA}.meta_datasource d ON d.id = s.datasource_id
-WHERE d.id = $1 AND t.name = $2
+WHERE s.datasource_id = $1 AND t.name = $2
   AND ($3::text IS NULL OR s.name = $3)
   AND t.status <> 'deprecated'
 ORDER BY (t.status = 'verified') DESC, t.id
 """
 
 _COLUMNS_SQL = f"""
-SELECT name, ordinal, data_type, nullable, comment, business_desc, synonyms,
+SELECT name, data_type, nullable, comment, business_desc, synonyms,
        is_pii, cardinality, sample_values
 FROM {SCHEMA}.meta_column
 WHERE table_id = $1
@@ -269,69 +338,55 @@ async def get_table_cards(
     datasource: str | None,
     table: str,
     schema: str | None = None,
-) -> list[dict]:
-    ds_id, _ = await resolve_datasource(datasource)
+) -> list[TableHit]:
+    ds_id, ds_name = await resolve_datasource(datasource)
     rows = await fetch(_TABLE_LOOKUP_SQL, ds_id, table, schema or None)
-    return [dict(r) for r in rows]
+    return [TableHit.from_row(dict(r), datasource=ds_name) for r in rows]
 
 
-async def get_columns(table_id: int) -> list[dict]:
+async def get_columns(table_id: int) -> list[ColumnHit]:
     rows = await fetch(_COLUMNS_SQL, table_id)
-    return [dict(r) for r in rows]
+    return [ColumnHit.from_row(dict(r)) for r in rows]
 
 
+# JOIN 路径：递归 CTE 只回边 ID 序列（递归分支零 join，表名不进递归），
+# 起点按表名/schema 过滤展开，终点子查询收口；边详情由 ORM 批量解析。
 _JOIN_PATH_SQL = f"""
 WITH RECURSIVE walk AS (
   SELECT r.from_table_id AS src,
          r.to_table_id   AS dst,
          ARRAY[r.from_table_id, r.to_table_id] AS path,
-         1 AS hops,
-         jsonb_build_array(jsonb_build_object(
-           'from_table', ft.name, 'from_schema', fs.name,
-           'to_table', tt.name, 'to_schema', ts.name,
-           'from_columns', r.from_columns, 'to_columns', r.to_columns,
-           'rel_type', r.rel_type, 'confidence', r.confidence, 'verified', r.verified
-         )) AS steps
+         ARRAY[r.id] AS edges,
+         1 AS hops
   FROM {SCHEMA}.meta_relation r
-  JOIN {SCHEMA}.meta_table ft ON ft.id = r.from_table_id
-  JOIN {SCHEMA}.meta_schema fs ON fs.id = ft.schema_id
-  JOIN {SCHEMA}.meta_table tt ON tt.id = r.to_table_id
-  JOIN {SCHEMA}.meta_schema ts ON ts.id = tt.schema_id
   WHERE r.datasource_id = $1
-    AND ft.name = $2
-    AND ($3::text IS NULL OR fs.name = $3)
+    AND r.from_table_id IN (
+      SELECT t.id FROM {SCHEMA}.meta_table t
+      JOIN {SCHEMA}.meta_schema s ON s.id = t.schema_id
+      WHERE s.datasource_id = $1 AND t.name = $2
+        AND ($3::text IS NULL OR s.name = $3)
+        AND t.status <> 'deprecated')
   UNION ALL
   SELECT w.src,
          CASE WHEN r.from_table_id = w.dst THEN r.to_table_id ELSE r.from_table_id END AS dst,
          w.path || CASE WHEN r.from_table_id = w.dst THEN r.to_table_id ELSE r.from_table_id END,
-         w.hops + 1,
-         w.steps || jsonb_build_array(jsonb_build_object(
-           'from_table', ft.name, 'from_schema', fs.name,
-           'to_table', tt.name, 'to_schema', ts.name,
-           'from_columns', r.from_columns, 'to_columns', r.to_columns,
-           'rel_type', r.rel_type, 'confidence', r.confidence, 'verified', r.verified
-         ))
+         w.edges || r.id,
+         w.hops + 1
   FROM walk w
   JOIN {SCHEMA}.meta_relation r
     ON r.datasource_id = $1
    AND (r.from_table_id = w.dst OR r.to_table_id = w.dst)
-  JOIN {SCHEMA}.meta_table ft ON ft.id = r.from_table_id
-  JOIN {SCHEMA}.meta_schema fs ON fs.id = ft.schema_id
-  JOIN {SCHEMA}.meta_table tt ON tt.id = r.to_table_id
-  JOIN {SCHEMA}.meta_schema ts ON ts.id = tt.schema_id
-  WHERE w.hops < $6::int
+  WHERE w.hops < $4::int
     AND NOT (CASE WHEN r.from_table_id = w.dst THEN r.to_table_id ELSE r.from_table_id END) = ANY(w.path)
 )
-SELECT w.steps, w.hops
+SELECT w.edges, w.hops
 FROM walk w
 WHERE w.dst IN (
-  SELECT t.id
-  FROM {SCHEMA}.meta_table t
+  SELECT t.id FROM {SCHEMA}.meta_table t
   JOIN {SCHEMA}.meta_schema s ON s.id = t.schema_id
-  WHERE t.name = $4
-    AND s.datasource_id = $1
-    AND ($5::text IS NULL OR s.name = $5)
-)
+  WHERE s.datasource_id = $1 AND t.name = $5
+    AND ($6::text IS NULL OR s.name = $6)
+    AND t.status <> 'deprecated')
 ORDER BY w.hops ASC
 LIMIT 3
 """
@@ -352,7 +407,7 @@ async def find_join_path(
     to_table: str,
     *,
     max_hops: int = 3,
-) -> list[dict]:
+) -> list[JoinPath]:
     ds_id, _ = await resolve_datasource(datasource)
     from_schema, from_name = _split_qualified(from_table)
     to_schema, to_name = _split_qualified(to_table)
@@ -361,15 +416,48 @@ async def find_join_path(
         ds_id,
         from_name,
         from_schema,
+        int(max_hops),
         to_name,
         to_schema,
-        int(max_hops),
     )
-    # asyncpg 默认把 jsonb 解码为 str，这里统一转成结构化 steps
-    result = []
-    for row in rows:
-        item = dict(row)
-        if isinstance(item.get("steps"), str):
-            item["steps"] = json.loads(item["steps"])
-        result.append(item)
-    return result
+    if not rows:
+        return []
+
+    # 边详情与表/schema 名一次批量解析（递归结果只有边 ID 序列）
+    edge_ids = sorted({int(e) for row in rows for e in (row["edges"] or [])})
+    async with session_scope() as db:
+        rels = (
+            await db.execute(select(m.MetaRelation).where(m.MetaRelation.id.in_(edge_ids)))
+        ).scalars().all()
+        relmap = {int(r.id): r for r in rels}
+        table_ids = {int(r.from_table_id) for r in rels} | {int(r.to_table_id) for r in rels}
+        trows = (
+            await db.execute(
+                select(
+                    m.MetaTable.id,
+                    m.MetaTable.name.label("tname"),
+                    m.MetaSchema.name.label("sname"),
+                )
+                .join(m.MetaSchema, m.MetaSchema.id == m.MetaTable.schema_id)
+                .where(m.MetaTable.id.in_(table_ids))
+            )
+        ).all()
+    tmap = {int(r.id): (str(r.sname), str(r.tname)) for r in trows}
+
+    def _step(rel_id: int) -> JoinStep:
+        rel = relmap[rel_id]
+        fs, ft = tmap.get(int(rel.from_table_id), ("", ""))
+        ts, tt = tmap.get(int(rel.to_table_id), ("", ""))
+        return JoinStep(
+            from_schema=fs,
+            from_table=ft,
+            from_columns=tuple(rel.from_columns or ()),
+            to_schema=ts,
+            to_table=tt,
+            to_columns=tuple(rel.to_columns or ()),
+            rel_type=str(rel.rel_type),
+            confidence=float(rel.confidence),
+            verified=bool(rel.verified),
+        )
+
+    return [JoinPath(hops=int(row["hops"]), steps=tuple(_step(int(e)) for e in (row["edges"] or []))) for row in rows]

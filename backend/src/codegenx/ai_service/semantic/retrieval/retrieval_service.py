@@ -1,9 +1,10 @@
 """在线检索用例：名称型富读 + embedding 混合召回 + 语义上下文组装。
 
 职责边界：
-  - 只做“解析与召回、格式化”，不生成 SQL、不直接调用 LLM 生成答案；
+  - 只做“解析与召回”，不生成 SQL、不直接调用 LLM 生成答案；
   - embedding 失败/超时自动降级为关键词通道（不让向量服务拖垮分析主链路）；
-  - 数据访问走本子包 retrieval_repo（简单查询走 ORM；向量检索 / 递归 CTE 保留裸 SQL）。
+  - 数据访问走本子包 retrieval_repo（简单查询走 ORM；向量检索 / 递归 CTE 保留裸 SQL）；
+  - 出口一律 DTO（卡片文本由 DTO 的 to_card / to_text 方法产出）。
 """
 
 from __future__ import annotations
@@ -13,10 +14,12 @@ from collections.abc import Callable, Coroutine
 from typing import Any
 
 from codegenx.ai_service.semantic.retrieval import retrieval_repo
-from codegenx.ai_service.semantic.retrieval.cards import (
-    fmt_metric_card,
-    fmt_table_card,
-    fmt_verified_query,
+from codegenx.ai_service.semantic.retrieval.dto import (
+    ColumnHit,
+    JoinPath,
+    MetricHit,
+    TableHit,
+    VerifiedQueryHit,
 )
 from codegenx.ai_service.utils.config import config
 from shared import log
@@ -37,15 +40,15 @@ async def list_datasources() -> list[dict]:
     return await retrieval_repo.list_datasources()
 
 
-async def get_table_cards(datasource: str | None, table: str, schema: str | None = None) -> list[dict]:
+async def get_table_cards(datasource: str | None, table: str, schema: str | None = None) -> list[TableHit]:
     return await retrieval_repo.get_table_cards(datasource, table, schema)
 
 
-async def get_columns(table_id: int) -> list[dict]:
+async def get_columns(table_id: int) -> list[ColumnHit]:
     return await retrieval_repo.get_columns(table_id)
 
 
-async def find_join_path(datasource: str | None, from_table: str, to_table: str, max_hops: int = 3) -> list[dict]:
+async def find_join_path(datasource: str | None, from_table: str, to_table: str, max_hops: int = 3) -> list[JoinPath]:
     return await retrieval_repo.find_join_path(datasource, from_table, to_table, max_hops=max_hops)
 
 
@@ -70,11 +73,11 @@ async def _embed_query(text: str) -> list[float] | None:
 
 
 async def _with_keyword_fallback(
-    call: Callable[..., Coroutine[Any, Any, list[dict]]],
+    call: Callable[..., Coroutine[Any, Any, list]],
     *args: Any,
     embedding: list[float] | None,
     **kwargs: Any,
-) -> list[dict]:
+) -> list:
     """先走混合检索；向量维度/扩展异常时退化为纯关键词检索一次。"""
     try:
         return await call(*args, embedding=embedding, **kwargs)
@@ -94,7 +97,7 @@ async def search_tables(
     domain: str | None = None,
     top_k: int | None = None,
     embedding: list[float] | None = None,
-) -> list[dict]:
+) -> list[TableHit]:
     s = config.semantic
     emb = embedding if embedding is not None else await _embed_query(query)
     return await _with_keyword_fallback(
@@ -115,7 +118,7 @@ async def search_metrics(
     datasource: str | None = None,
     top_k: int | None = None,
     embedding: list[float] | None = None,
-) -> list[dict]:
+) -> list[MetricHit]:
     s = config.semantic
     emb = embedding if embedding is not None else await _embed_query(query)
     return await _with_keyword_fallback(
@@ -135,7 +138,7 @@ async def search_verified_queries(
     datasource: str | None = None,
     top_k: int | None = None,
     embedding: list[float] | None = None,
-) -> list[dict]:
+) -> list[VerifiedQueryHit]:
     s = config.semantic
     emb = embedding if embedding is not None else await _embed_query(question)
     return await _with_keyword_fallback(
@@ -174,11 +177,11 @@ async def build_context(question: str, datasource: str | None = None) -> str:
 
     parts: list[str] = []
     if tables:
-        parts.append("相关表:\n" + "\n".join(fmt_table_card(t, t.get("score")) for t in tables))
+        parts.append("相关表:\n" + "\n".join(t.to_card() for t in tables))
     if metrics:
-        parts.append("相关指标:\n" + "\n".join(fmt_metric_card(m, m.get("score")) for m in metrics))
+        parts.append("相关指标:\n" + "\n".join(m.to_card() for m in metrics))
     if examples:
-        parts.append("已验证示例:\n" + "\n".join(fmt_verified_query(e, e.get("score")) for e in examples))
+        parts.append("已验证示例:\n" + "\n".join(e.to_text() for e in examples))
 
     if not parts:
         return "（语义层未召回相关元数据；可调用 search_tables 换关键词重试）"
