@@ -253,6 +253,7 @@ async def _llm_classify(
     user_text: str,
     history: list[dict[str, str]],
     datasets: list[str],
+    has_baseline: bool = False,
 ) -> tuple[str, float]:
     """Stage2：单次 LLM 结构化分类（带会话上下文）。
 
@@ -265,6 +266,8 @@ async def _llm_classify(
     if history:
         hist_text = "\n".join(f"[{t['role']}] {t['content']}" for t in history)
         ctx_lines.append(f"最近对话：\n{hist_text}")
+    if has_baseline:
+        ctx_lines.append("会话中存在已编译的基线查询（本轮可能是对上一问的追问）。")
 
     user_block = "\n\n".join([*ctx_lines, f"用户消息：{user_text}"])
     messages = [
@@ -337,12 +340,16 @@ async def route_request(session_state: Any, user_text: str) -> RouteDecision:
                 )
                 return _log_and_return(decision, started)
 
+        # ── Stage 1c：基线契约存在性探测（分类器上下文信号 + decision 归因） ──
+        baseline = await _latest_compiled_contract(session_state.session_id)
+
         # ── Stage 2：LLM 单次上下文分类（metric|plan|chat） ──
         history = _recent_history(session_state)
         llm_route, confidence = await _llm_classify(
             text,
             history,
-            datasets
+            datasets,
+            has_baseline=bool(baseline is not None and baseline.id),
         )
 
         # ── Stage 3：纯代码裁决（本轮冻结） ──

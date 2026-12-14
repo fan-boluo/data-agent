@@ -100,7 +100,8 @@ class LeaderAgent(BaseReActAgent):
         """
         from codegenx.resource_service import get_unavailable_agent_names
 
-        skip_roles = {"leader", "supervisor", "intent_recognition"}
+        # qa（问数模式）只能由路由层选型进入，禁止出现在派发清单（防路由旁路）
+        skip_roles = {"leader", "supervisor", "intent_recognition", "qa"}
         unavailable = await get_unavailable_agent_names()
         lines = []
         for spec in get_app().agents.all_specs():

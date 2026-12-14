@@ -2,7 +2,7 @@
 
 两类入口、一个闸门类：
 - 审批：BEFORE_TOOL_CALL hook（tool_guards.hitl_approval_guard）在工具执行前挂起，
-        前端 POST /chat/approval 回传 approve/reject/改参后执行；
+        前端 POST /chat/ask 回传 approve/reject/改参后执行；
 - 交互：ask_user 等工具在请求内阻塞挂起，前端 POST /chat/ask 回传点选或自由填写。
 
 链路：调用方组 payload → 注册 PendingAsk(future) → SSE 推事件 → 前端回传
@@ -368,7 +368,7 @@ _ask_gate: UserAskGate | None = None
 
 
 def get_approval_gate() -> UserAskGate:
-    """审批闸门：hook 挂起高风险工具调用，前端 POST /chat/approval 回传。"""
+    """审批闸门：hook 挂起高风险工具调用，前端 POST /chat/ask 回传 approve/reject。"""
     global _approval_gate
     if _approval_gate is None:
         _approval_gate = UserAskGate(

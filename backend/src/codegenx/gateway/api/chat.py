@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from codegenx.ai_service.agent.hitl import get_approval_gate
+from codegenx.ai_service.agent.hitl import resolve_any
 from codegenx.ai_service.api.router import generate_code_stream, stop_code_stream
 from codegenx.ai_service.schema.ai_schema import AiServiceStopRequest, UserAIRequest
 from codegenx.app_service import require_participant_by_id, resolve_allowed_schemas
@@ -64,31 +64,39 @@ async def chat_to_gen_code_post(
     return await generate_code_stream(request, login_user=login_user, db=db)
 
 
-@router.post("/approval")
-async def chat_tool_approval(
+@router.post("/ask")
+async def chat_ask(
     payload: dict[str, Any],
     login_user: JWTUser = Depends(require_login),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """HITL 闸门审批：approve / reject / approve_with_edit（改参数后执行）。"""
+    """HITL 回传统一通道（审批/交互卡共用）：approve / reject / 点选 / 自由填写。
+
+    - 审批回复：askId=挂起事件的 approval_id，value='approve'/'reject'，
+      approve_with_edit 时带 editedArguments（改参后执行）；
+    - 交互卡回复：askId=AskRequired 事件的 ask_id，value=点选项 value 或自由填写文本。
+    resolve_any 跨闸门定位挂起项，由挂起侧校验器判定回传合法性（非法值 → 拒绝）。
+    """
     app_id = str(payload.get("appId") or "").strip()
     await require_participant_by_id(db, app_id, login_user)
 
-    approval_id = str(payload.get("approvalId") or "").strip()
-    if not approval_id:
-        raise BusinessException(ErrorCode.PARAMS_ERROR, "approvalId 不能为空")
+    ask_id = str(payload.get("askId") or "").strip()
+    if not ask_id:
+        raise BusinessException(ErrorCode.PARAMS_ERROR, "askId 不能为空")
+    value = str(payload.get("value") or "").strip()
+    if not value:
+        raise BusinessException(ErrorCode.PARAMS_ERROR, "value 不能为空")
     edited = payload.get("editedArguments")
-    approved = bool(payload.get("approved"))
-    resolved = get_approval_gate().resolve(
-        approval_id,
-        approved=approved,
+    resolved = resolve_any(
+        ask_id,
+        value=value,
         reason=str(payload.get("reason") or ""),
         edited_arguments=edited if isinstance(edited, dict) and edited else None,
     )
     if not resolved:
-        # 已超时自动拒绝 / 已被处理 / id 不存在：前端提示刷新即可
-        raise BusinessException(ErrorCode.NOT_FOUND_ERROR, "审批项不存在或已处理")
-    return success({"approvalId": approval_id, "approved": approved})
+        # 已超时 / 已被处理 / id 不存在 / 非法选项：前端提示刷新即可
+        raise BusinessException(ErrorCode.NOT_FOUND_ERROR, "交互项不存在或已处理")
+    return success({"askId": ask_id, "value": value})
 
 
 @router.post("/stop")
