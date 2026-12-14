@@ -91,8 +91,14 @@ class RuntimeSessionState:
     stop_reason: str = ""
     worker_task: asyncio.Task | None = None  # 一个携程任务
 
-    # HITL 审批：当前请求挂起的审批项（approval_id → 元数据；future 在 hitl.ApprovalGate）
-    pending_approvals: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # HITL 用户交互：当前请求挂起的待回复项（ask_id → {kind, payload, created_at}；
+    # future 在 hitl.UserAskGate，审批与交互工具共用）
+    pending_asks: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+    # B8 问数路由（docs/问数设计.md §3.1）：本轮路由决策（qa.router.RouteDecision）。
+    # 每请求由 execute_request 写入，全链消费：入口 agent 选型（AutoPlanManager）、
+    # 工具级守卫硬强制（tool_guards）、trace 按 decision_id 归因。
+    route_decision: Any = None
 
     # 说明：Supervisor 编排共享状态已收敛至任务看板（按 request 落盘），
     # RuntimeSessionState 保持纯运行时调度职责。

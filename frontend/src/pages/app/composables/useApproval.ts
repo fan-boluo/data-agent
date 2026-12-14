@@ -17,7 +17,8 @@ export interface PendingApproval {
 /**
  * HITL 审批弹窗状态（高风险工具执行前挂起，等待人工确认）。
  * 并行工具调用会同时产生多条审批：用队列保存，队首为当前展示项，逐条处理，
- * 避免单值覆盖导致看不见的审批最终超时自动拒绝。提交走 POST /api/chat/approval。
+ * 避免单值覆盖导致看不见的审批最终超时自动拒绝。提交走 POST /api/chat/ask
+ * （HITL 回传统一通道：askId=挂起事件的 approval_id，value='approve'/'reject'）。
  */
 export function useApproval(appId: Ref<string | undefined>) {
   const pendingQueue = ref<PendingApproval[]>([])
@@ -52,13 +53,13 @@ export function useApproval(appId: Ref<string | undefined>) {
     approvalSubmitting.value = true
     try {
       const baseURL = request.defaults.baseURL || API_BASE_URL
-      const res = await fetch(`${baseURL}/api/chat/approval`, {
+      const res = await fetch(`${baseURL}/api/chat/ask`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         body: JSON.stringify({
           appId: String(appId.value),
-          approvalId: item.approvalId,
-          approved,
+          askId: item.approvalId,
+          value: approved ? 'approve' : 'reject',
           reason: approved ? '用户允许执行' : '用户拒绝执行',
         }),
       })
