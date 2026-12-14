@@ -27,6 +27,8 @@ class AgentEventType(StrEnum):
     PLAN_STEP_CHANGED = "PlanStepChanged"
     # HITL 闸门：高风险工具调用挂起，等待人工审批（前端弹窗消费）
     APPROVAL_REQUIRED = "ApprovalRequired"
+    # HITL 用户交互卡：问题/选项挂起，等待用户回复（点选或自由填写，请求内阻塞）
+    ASK_REQUIRED = "AskRequired"
 
 
 class MessageType(StrEnum):

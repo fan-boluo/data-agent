@@ -29,11 +29,13 @@ def _get_agent_classes() -> list[type]:
     from codegenx.ai_service.agent.agents.data_explore_agent import DateExploreAgent
     from codegenx.ai_service.agent.agents.leader_agent import LeaderAgent
     from codegenx.ai_service.agent.agents.plan_agent import PlannerAgent
+    from codegenx.ai_service.agent.agents.qa_leader_agent import QALeaderAgent
     from codegenx.ai_service.agent.agents.report_agent import ReportAgent
 
     _AGENT_CLASSES.extend(
         [
             LeaderAgent,
+            QALeaderAgent,
             PlannerAgent,
             DateExploreAgent,
             CsvExploreAgent,

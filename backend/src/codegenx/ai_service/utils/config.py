@@ -599,6 +599,9 @@ class HitlConfig(Base):
     require_export: bool = True  # 结果落盘/导出需审批
     require_full_scan: bool = False  # 无 WHERE 无 LIMIT 或 LIMIT 超阈值需审批（默认关：小表全扫属正常分析）
     max_scan_rows: int = Field(default=1_000_000)  # LIMIT 行数阈值（超过视为大范围扫描）
+    # ── 通用用户交互（ask_user 工具，请求内阻塞等用户回复；与审批共用 UserAskGate） ──
+    ask_enabled: bool = True  # 关闭则 ask_user 直接返回未答（agent 按默认假设继续）
+    ask_timeout_seconds: float = Field(default=120.0)  # 超时未回复返回未答（agent 按默认假设继续）
 
 
 class CriticConfig(Base):
@@ -629,19 +632,78 @@ class GuardrailConfig(Base):
 
 
 class QaRouteConfig(Base):
-    """问数路由：模型输出契约 intent 的通道开关（契约链路未就绪时可关）。"""
+    """问数路由层（docs/问数设计.md §3.1）：入口 agent 选型 + LLM 分类兜底。
+
+    Stage1 硬规则（0 LLM）→ Stage2 LLM 单次结构化分类兜底 → Stage3 纯代码裁决。
+    路由结果（RouteDecision）落 RuntimeSessionState.route_decision，
+    execute_request 按其选型入口 agent（fast/followup → qa_leader，其余 → leader）。
+    """
 
     enabled: bool = True
+    # Stage2 LLM 兜底分类模型链（逗号分隔）；空则用默认模型
+    model_name: str = Field(
+        default="",
+        validation_alias=AliasChoices("modelName", "model_name"),
+    )
+    # readiness 运行时缓存 TTL 秒（数据集粒度：等级 + 是否登记行权限策略；
+    # 语义层采集/策略变更后按 TTL 自然过期，路由侧不主动失效）
+    readiness_ttl_seconds: int = Field(
+        default=300,
+        validation_alias=AliasChoices("readinessTtlSeconds", "readiness_ttl_seconds"),
+    )
 
 
 class QaVerifyConfig(Base):
-    """结果校验：执行后与快照/期望做指纹比对。"""
+    """结果校验：执行后与快照/期望做指纹比对 + G4 数据就绪 + G12 数值合理性。"""
 
     enabled: bool = True
     relative_tolerance: float = Field(
         default=0.005,
         validation_alias=AliasChoices("relativeTolerance", "relative_tolerance"),
     )  # 数值比对相对误差
+    # G4 数据就绪（编译期新鲜度门禁）总开关：开启后编译时对意图涉及的指标/维度/过滤表
+    # 探测最新可用数据日期（data_readiness.probe_for_tables，多一次业务库探测），
+    # 注入门禁上下文 table_freshness；查询结束日超出最新数据日即报 E_DATA_NOT_READY。
+    # 默认关：避免每次编译多一次业务库探测；灰度数据集打开后生效。
+    freshness_enabled: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("freshnessEnabled", "freshness_enabled"),
+    )
+    # G4 新鲜度容忍天数：查询结束日 - 表最新可用数据日 ≤ 该值视为数据已就绪（当天/隔天批次可容忍），
+    # 超过则拒绝编译并提示最新可用区间。
+    freshness_tolerance_days: int = Field(
+        default=1,
+        validation_alias=AliasChoices("freshnessToleranceDays", "freshness_tolerance_days"),
+    )
+    # G12 数值合理性：比率/计数/小基数/波动阈值
+    small_sample_rows: int = Field(
+        default=20,
+        validation_alias=AliasChoices("smallSampleRows", "small_sample_rows"),
+    )  # 低于该行数标注"小基数仅供参考"
+    volatility_ratio: float = Field(
+        default=0.5,
+        validation_alias=AliasChoices("volatilityRatio", "volatility_ratio"),
+    )  # 同环比两期变化超该比例附基数提示
+
+
+class QaDisambiguateConfig(Base):
+    """B1 消歧配置（docs/问数设计.md §5.2）。
+
+    阈值为初值，Phase C 用题集歧义子集扫描标定后收紧；代价非对称，整体偏「多问」。
+    """
+
+    enabled: bool = True  # 消歧总开关（关时直接返回召回 top1，仍走三档决策的阈值判断）
+    rerank_enabled: bool = True  # LLM listwise rerank 开关，关闭则纯召回序决策
+    rerank_model: str = ""  # rerank 模型链（逗号分隔），空回落默认模型
+    tau_abs: float = Field(
+        default=0.85, validation_alias=AliasChoices("tauAbs", "tau_abs")
+    )  # top1 绝对分门槛，低于则信号不足
+    tau_delta: float = Field(
+        default=0.10, validation_alias=AliasChoices("tauDelta", "tau_delta")
+    )  # s1-s2 差门槛，低于则头两名难分
+    tau_ask: float = Field(
+        default=0.60, validation_alias=AliasChoices("tauAsk", "tau_ask")
+    )  # 触发澄清的 top1 第二门槛（Δ 极小或 s1 低时用）
 
 
 class QaConfig(Base):
@@ -662,8 +724,15 @@ class QaConfig(Base):
         default=3,
         validation_alias=AliasChoices("snapshotKeepTurns", "snapshot_keep_turns"),
     )  # 追问复用的最近契约轮数
+    # B6 按数据集灰度：非空时仅列表内数据集可走契约链路（数据源名或 db.schema 任一命中）；
+    # 空 = 全量放行。首版灰度 car_biz，Phase C go/no-go 达标后清空全量开放。
+    gray_datasets: list[str] = Field(
+        default_factory=list,
+        validation_alias=AliasChoices("grayDatasets", "gray_datasets"),
+    )
     route: QaRouteConfig = Field(default_factory=QaRouteConfig)
     verify: QaVerifyConfig = Field(default_factory=QaVerifyConfig)
+    disambiguate: QaDisambiguateConfig = Field(default_factory=QaDisambiguateConfig)
 
 
 class Config(BaseSettings):

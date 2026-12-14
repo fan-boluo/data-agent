@@ -6,6 +6,7 @@ from codegenx.ai_service.agent.agent_schema import AgentEventType, AgentState
 from codegenx.ai_service.agent.agents.agent import AgentMessage
 from codegenx.ai_service.agent.runtime_schema import RuntimeSessionState, TurnStoppedError, raise_if_stop_signal
 from codegenx.ai_service.hook import HookContext, HookEvent, hook_manager
+from codegenx.ai_service.qa.router import ROUTE_AGENT_MAP, route_request
 from codegenx.ai_service.system_app import get_app
 from codegenx.ai_service.trace import turn_end as trace_turn_end
 from codegenx.ai_service.trace import turn_error as trace_turn_error
@@ -48,9 +49,20 @@ class AutoPlanManager:
             user_text = str(getattr(session_state.request, "message", "") or "")
             if session_state.context is not None:
                 session_state.context.add_user_message(user_text)
+
+            # ── B8 问数路由（v2 三路由）：每轮重判，RouteDecision 落会话状态
+            #    （全链消费：入口 agent 选型 / tool_guards 硬强制 / trace 按 decision_id 归因）。
+            #    语义层未登记的数据集在路由内直接排除 metric → plan（leader 自由 SQL 探索照旧），
+            #    不再短路。 ──
+            decision = await route_request(session_state, user_text)
+            session_state.route_decision = decision
+
+            # 入口 agent 静态选型：metric → qa_leader（问数模式）；
+            # plan/chat/auto → 通用 leader（路由器 fail-open 亦回落此处）
+            agent_name = ROUTE_AGENT_MAP.get(decision.route, "leader")
             msg = AgentMessage(
                 sender="user",
-                recipient="leader",
+                recipient=agent_name,
                 task=user_text,
                 request_id=request_id,
                 session_id=session_state.session_id,
@@ -62,15 +74,17 @@ class AutoPlanManager:
             #    turn_id 口径），恒为 1。
             activate_turn.round_counter += 1
             log.info(
-                "─────────────── [TURN] user ──► leader ─────────────── | request={} | task: {}",
+                "─────────────── [TURN] user ──► {} (route={}) ─────────────── | request={} | task: {}",
+                agent_name,
+                decision.route,
                 request_id,
                 user_text.replace("\n", " ")[:80],
             )
 
-            spec = get_app().agents.get("leader")
+            spec = get_app().agents.get(agent_name)
             if spec is None or spec.cls is None:
-                log.error("lead agent 未注册或无 cls: name=leader")
-                await self._reply_and_finish(session_state, "执行失败：找不到智能体 leader")
+                log.error("入口 agent 未注册或无 cls: name={}", agent_name)
+                await self._reply_and_finish(session_state, f"执行失败：找不到智能体 {agent_name}")
                 return
             # 实例必须每请求新建、禁止缓存复用；context=会话真相源（SessionContext）
             cm = session_state.context

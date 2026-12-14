@@ -1,9 +1,14 @@
-"""Human-in-the-loop Gate：高风险工具调用在执行前挂起，等待人工审批。
+"""Human-in-the-loop 用户交互闸门（通用）：高风险审批与用户交互共用同一机制。
 
-挂点：ToolExecutor.execute 的 BEFORE_TOOL_CALL 钩子之后、工具真正执行之前（闸门，不是事后告警）。
-链路：风险策略判定 → 注册 PendingApproval(future) → SSE 推 ApprovalRequired
-      → 前端 POST /chat/approval → 恢复 future → 放行 / 拒绝（拒绝原因回填 tool result 让 lead 改路）。
-兜底：hitl.timeout_seconds 内无人处理则自动拒绝；用户停止请求时随 stop_signal 终止。
+两类入口、一个闸门类：
+- 审批：BEFORE_TOOL_CALL hook（tool_guards.hitl_approval_guard）在工具执行前挂起，
+        前端 POST /chat/approval 回传 approve/reject/改参后执行；
+- 交互：ask_user 等工具在请求内阻塞挂起，前端 POST /chat/ask 回传点选或自由填写。
+
+链路：调用方组 payload → 注册 PendingAsk(future) → SSE 推事件 → 前端回传
+      → resolve 校验后恢复 future → 调用方拿到 UserReply 继续。
+兜底：timeout 内无人回复返回 answered=False（调用方按语义兜底：
+      审批视为拒绝、交互视为按默认假设继续）；用户停止请求随 stop_signal 终止。
 """
 
 from __future__ import annotations
@@ -14,10 +19,11 @@ import time
 import uuid
 from contextlib import suppress
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 
 from codegenx.ai_service.agent.agent_schema import AgentEventType, AgentState
 from codegenx.ai_service.agent.runtime_schema import RuntimeSessionState, TurnStoppedError
+from codegenx.ai_service.hitl.tool_approval import RiskAssessment
 from codegenx.ai_service.utils.config import config
 from db.postgres.dataset_catalog import db_name, schema_name
 from shared import log
@@ -43,43 +49,7 @@ _SYSTEM_SCHEMAS = {"pg_catalog", "information_schema"}
 _EXPORT_CODE_RE = re.compile(r"(to_csv|to_excel|to_parquet|open\s*\([^)]*['\"]w|savetxt|savefig)", re.IGNORECASE)
 
 
-@dataclass
-class RiskAssessment:
-    """一次工具调用的风险判定结果（展示给审批人）。"""
 
-    level: str  # high / medium
-    reasons: list[str]
-    title: str
-    sql: str = ""
-    arguments: dict[str, Any] = field(default_factory=dict)
-
-    def to_payload(self) -> dict[str, Any]:
-        return {
-            "level": self.level,
-            "reasons": list(self.reasons),
-            "title": self.title,
-            "sql": self.sql,
-            "arguments": self.arguments,
-        }
-
-
-@dataclass
-class ApprovalDecision:
-    approved: bool
-    reason: str = ""
-    edited_arguments: dict[str, Any] | None = None
-
-
-@dataclass
-class PendingApproval:
-    approval_id: str
-    session_id: str
-    request_id: str
-    tool_call_id: str
-    tool_name: str
-    risk: RiskAssessment
-    future: asyncio.Future[ApprovalDecision]
-    created_at: float = field(default_factory=time.time)
 
 
 def _current_schema(session_state: RuntimeSessionState | None) -> str:
@@ -161,65 +131,123 @@ def assess_tool_call(
     return None
 
 
-class ApprovalGate:
-    """进程内审批闸门：挂起 future + SSE 通知 + 外部 resolve。
+# ── 通用交互闸门（审批 / 用户交互 / 未来新交互场景共用一个类） ──────────────
+
+
+@dataclass
+class UserReply:
+    """一次用户交互的回执（通用）。
+
+    answered=False 表示未拿到有效回复（闸门未启用/超时/未答），
+    调用方按各自语义兜底：审批视为拒绝、交互视为按默认假设继续。
+    """
+
+    answered: bool
+    value: str = ""  # approve / reject / 选项 value / 自由填写文本
+    reason: str = ""
+    edited_arguments: dict[str, Any] | None = None  # 审批改参（approve_with_edit）专用
+
+
+@dataclass
+class PendingAsk:
+    ask_id: str
+    kind: str  # approval / ask / 未来其他交互类型
+    session_id: str
+    request_id: str
+    tool_call_id: str
+    payload: dict[str, Any]  # 事件展示数据（原样透传前端）
+    future: asyncio.Future[UserReply]
+    created_at: float = field(default_factory=time.time)
+
+
+# 回传校验器：返回 None 表示通过，返回错误文案表示拒绝回传
+AskValidator = Callable[[PendingAsk, str], str | None]
+
+
+class UserAskGate:
+    """通用请求内阻塞交互闸门：挂起 future + SSE 推事件 + 外部 resolve 回传。
+
+    所有「挂起等用户回复」场景共用本类，差异全部参数化：
+    - kind / event_type / id_field：SSE 事件语义与前端兼容字段名
+      （审批事件沿用 approval_id——前端 useApproval 依赖，勿改；新交互统一 ask_id）；
+    - enabled / timeout / bypass_reply：闸门关闭时的直返值（审批=自动放行，交互=未答兜底）；
+    - validator：回传校验（审批限 approve/reject；交互限候选值或自由填写）。
 
     单进程部署（网关与 ai_service 同 app），future 存活于同一事件循环；
     若后续拆进程，需将 resolve 改成跨进程信号（Redis pub/sub）。
     """
 
-    def __init__(self) -> None:
-        self._pending: dict[str, PendingApproval] = {}
+    def __init__(
+        self,
+        *,
+        kind: str,
+        event_type: AgentEventType,
+        id_field: str,
+        enabled: Callable[[], bool],
+        timeout: Callable[[], float],
+        bypass_reply: Callable[[], UserReply],
+        validator: AskValidator | None = None,
+    ) -> None:
+        self.kind = kind
+        self.event_type = event_type
+        self.id_field = id_field
+        self._enabled = enabled
+        self._timeout = timeout
+        self._bypass_reply = bypass_reply
+        self._validator = validator
+        self._pending: dict[str, PendingAsk] = {}
 
     # ── 挂起 ──────────────────────────────────────────────
     async def request(
         self,
-        *,
         session_state: RuntimeSessionState,
-        tool_call: dict[str, Any],
-        risk: RiskAssessment,
-    ) -> ApprovalDecision:
-        cfg = config.hitl
-        if not cfg.enabled or cfg.auto_approve:
-            return ApprovalDecision(approved=True, reason="hitl 未启用，自动放行")
+        payload: dict[str, Any],
+        *,
+        tool_call_id: str = "",
+        timeout: float | None = None,
+    ) -> UserReply:
+        """挂起等待用户回复；timeout 仅在覆盖配置默认值时传。"""
+        if not self._enabled():
+            return self._bypass_reply()
+        timeout = float(timeout if timeout is not None else self._timeout())
 
-        approval_id = uuid.uuid4().hex[:12]
-        pending = PendingApproval(
-            approval_id=approval_id,
+        ask_id = uuid.uuid4().hex[:12]
+        pending = PendingAsk(
+            ask_id=ask_id,
+            kind=self.kind,
             session_id=session_state.session_id,
             request_id=session_state.request_id,
-            tool_call_id=str(tool_call.get("id") or ""),
-            tool_name=str(tool_call.get("name") or ""),
-            risk=risk,
+            tool_call_id=tool_call_id,
+            payload=dict(payload),
             future=asyncio.get_running_loop().create_future(),
         )
-        self._pending[approval_id] = pending
+        self._pending[ask_id] = pending
         # 会话侧留痕（可查询/排障；future 本体不外泄）
-        session_state.pending_approvals[approval_id] = {
-            "tool_name": pending.tool_name,
-            "risk": risk.to_payload(),
+        session_state.pending_asks[ask_id] = {
+            "kind": self.kind,
+            "payload": dict(payload),
             "created_at": pending.created_at,
         }
         try:
-            await self._publish(session_state, pending, cfg.timeout_seconds)
+            await self._publish(session_state, pending, timeout)
             log.info(
-                "[hitl] 等待审批 approval_id={} tool={} risk={} reasons={}",
-                approval_id,
-                pending.tool_name,
-                risk.level,
-                risk.reasons,
+                "[hitl] 等待用户回复 kind={} id={} timeout={}s payload_keys={}",
+                self.kind,
+                ask_id,
+                timeout,
+                sorted(payload.keys()),
             )
-            return await self._wait(pending, session_state, cfg.timeout_seconds)
+            return await self._wait(pending, session_state, timeout)
         finally:
-            self._pending.pop(approval_id, None)
-            session_state.pending_approvals.pop(approval_id, None)
+            self._pending.pop(ask_id, None)
+            session_state.pending_asks.pop(ask_id, None)
 
     async def _wait(
         self,
-        pending: PendingApproval,
+        pending: PendingAsk,
         session_state: RuntimeSessionState,
         timeout: float,
-    ) -> ApprovalDecision:
+    ) -> UserReply:
         stop_task = asyncio.create_task(session_state.stop_signal.wait())
         try:
             done, _ = await asyncio.wait(
@@ -230,19 +258,16 @@ class ApprovalGate:
             if stop_task in done and stop_task.result():
                 raise TurnStoppedError(session_state.stop_reason or "user-stop")
             if pending.future in done:
-                decision = pending.future.result()
+                reply = pending.future.result()
                 log.info(
-                    "[hitl] 收到审批结果 approval_id={} approved={} reason={}",
-                    pending.approval_id,
-                    decision.approved,
-                    decision.reason,
+                    "[hitl] 收到用户回复 kind={} id={} value={}",
+                    pending.kind,
+                    pending.ask_id,
+                    reply.value,
                 )
-                return decision
-            log.warning("[hitl] 审批超时自动拒绝 approval_id={} timeout={}s", pending.approval_id, timeout)
-            return ApprovalDecision(
-                approved=False,
-                reason=f"审批超时（{timeout:.0f}s）未响应，已自动拒绝",
-            )
+                return reply
+            log.warning("[hitl] 交互超时 kind={} id={} timeout={}s", pending.kind, pending.ask_id, timeout)
+            return UserReply(answered=False, reason=f"超时（{timeout:.0f}s）未获得用户回复")
         finally:
             stop_task.cancel()
             with suppress(asyncio.CancelledError):
@@ -251,7 +276,7 @@ class ApprovalGate:
     async def _publish(
         self,
         session_state: RuntimeSessionState,
-        pending: PendingApproval,
+        pending: PendingAsk,
         timeout: float,
     ) -> None:
         from codegenx.ai_service.system_app import get_app
@@ -259,44 +284,52 @@ class ApprovalGate:
         try:
             await get_app().message_bus.publish_runtime_event(
                 session_state.publish_context,
-                event_type=AgentEventType.APPROVAL_REQUIRED,
+                event_type=self.event_type,
                 state=AgentState.RUNNING,
                 data={
-                    "approval_id": pending.approval_id,
+                    self.id_field: pending.ask_id,
+                    "kind": pending.kind,
                     "request_id": pending.request_id,
                     "session_id": pending.session_id,
                     "tool_call_id": pending.tool_call_id,
-                    "tool_name": pending.tool_name,
                     "timeout_seconds": timeout,
-                    **pending.risk.to_payload(),
+                    **pending.payload,
                 },
             )
         except Exception as exc:  # 推不出去也要让前端能通过 GET 查询（记录日志即可）
-            log.warning("[hitl] ApprovalRequired 事件推送失败 approval_id={}: {}", pending.approval_id, exc)
+            log.warning("[hitl] 事件推送失败 kind={} id={}: {}", pending.kind, pending.ask_id, exc)
 
     # ── 恢复 ──────────────────────────────────────────────
     def resolve(
         self,
-        approval_id: str,
+        ask_id: str,
         *,
-        approved: bool,
+        value: str,
         reason: str = "",
         edited_arguments: dict[str, Any] | None = None,
     ) -> bool:
-        pending = self._pending.get(str(approval_id))
+        pending = self._pending.get(str(ask_id))
         if pending is None or pending.future.done():
             return False
-        pending.future.set_result(ApprovalDecision(approved=approved, reason=reason, edited_arguments=edited_arguments))
+        value = str(value)
+        if self._validator is not None:
+            error = self._validator(pending, value)
+            if error:
+                log.info("[hitl] 回传被拒 kind={} id={} value={} reason={}", pending.kind, ask_id, value, error)
+                return False
+        pending.future.set_result(
+            UserReply(answered=True, value=value, reason=reason, edited_arguments=edited_arguments)
+        )
         return True
 
     def pending_of_request(self, request_id: str) -> list[dict[str, Any]]:
-        """某请求下待审批项（前端断线重连后可补拉）。"""
+        """某请求下待回复项（前端断线重连后可补拉）。"""
         return [
             {
-                "approval_id": p.approval_id,
-                "tool_name": p.tool_name,
+                "ask_id": p.ask_id,
+                "kind": p.kind,
                 "tool_call_id": p.tool_call_id,
-                "risk": p.risk.to_payload(),
+                "payload": dict(p.payload),
                 "created_at": p.created_at,
             }
             for p in self._pending.values()
@@ -304,11 +337,79 @@ class ApprovalGate:
         ]
 
 
-_gate: ApprovalGate | None = None
+# ── 回传校验器 ──────────────────────────────────────────────
 
 
-def get_approval_gate() -> ApprovalGate:
-    global _gate
-    if _gate is None:
-        _gate = ApprovalGate()
-    return _gate
+def _approval_validator(pending: PendingAsk, value: str) -> str | None:
+    return None if value in {"approve", "reject"} else "非法审批结果（仅 approve/reject）"
+
+
+def _ask_validator(pending: PendingAsk, value: str) -> str | None:
+    """交互卡回传校验：候选 value 之一，或开启自由填写时的非空文本。"""
+    stripped = value.strip()
+    if not stripped:
+        return "回传内容为空"
+    option_values = {
+        str(o.get("value") or o.get("label") or "").strip()
+        for o in (pending.payload.get("options") or [])
+    }
+    option_values.discard("")
+    if stripped in option_values:
+        return None
+    if pending.payload.get("allow_input"):
+        return None
+    return "非法选项（不在候选中，且该卡未开启自由填写）"
+
+
+# ── 闸门单例 ──────────────────────────────────────────────
+
+_approval_gate: UserAskGate | None = None
+_ask_gate: UserAskGate | None = None
+
+
+def get_approval_gate() -> UserAskGate:
+    """审批闸门：hook 挂起高风险工具调用，前端 POST /chat/approval 回传。"""
+    global _approval_gate
+    if _approval_gate is None:
+        _approval_gate = UserAskGate(
+            kind="approval",
+            event_type=AgentEventType.APPROVAL_REQUIRED,
+            id_field="approval_id",  # 前端 useApproval 依赖该字段名，勿改
+            enabled=lambda: config.hitl.enabled and not config.hitl.auto_approve,
+            timeout=lambda: config.hitl.timeout_seconds,
+            bypass_reply=lambda: UserReply(
+                answered=True, value="approve", reason="hitl 未启用或 auto_approve，自动放行"
+            ),
+            validator=_approval_validator,
+        )
+    return _approval_gate
+
+
+def get_ask_gate() -> UserAskGate:
+    """通用交互闸门：ask_user 等工具请求内阻塞，前端 POST /chat/ask 回传。"""
+    global _ask_gate
+    if _ask_gate is None:
+        _ask_gate = UserAskGate(
+            kind="ask",
+            event_type=AgentEventType.ASK_REQUIRED,
+            id_field="ask_id",
+            enabled=lambda: config.hitl.ask_enabled,
+            timeout=lambda: config.hitl.ask_timeout_seconds,
+            bypass_reply=lambda: UserReply(answered=False, reason="用户交互未启用"),
+            validator=_ask_validator,
+        )
+    return _ask_gate
+
+
+def resolve_any(
+    ask_id: str,
+    *,
+    value: str,
+    reason: str = "",
+    edited_arguments: dict[str, Any] | None = None,
+) -> bool:
+    """跨闸门回传：统一 /chat/ask 端点不必知道回复挂在哪个闸门。"""
+    for gate in (get_approval_gate(), get_ask_gate()):
+        if gate.resolve(ask_id, value=value, reason=reason, edited_arguments=edited_arguments):
+            return True
+    return False

@@ -36,7 +36,9 @@ INSERT INTO agent.tool (tool_code, tool_name, description, is_platform_enabled, 
 ('find_join_path',         '关联路径查询',     '查询两张表之间已登记的 JOIN 路径与置信度', true, NULL),
 ('search_metrics',         '指标检索',         '检索业务指标卡的口径、表达式与可下钻维度', true, NULL),
 ('find_verified_queries',  '已验证查询召回',   '召回与当前问题相似的历史已验证问答与 SQL', true, NULL),
+('query_metric',           '契约问数查询',     '以结构化 intent 走契约链路查数（门禁/行权限/数值校验在平台）', true, NULL),
 ('load_skill',             '技能加载',         '按名称加载 skill 全文到当前上下文', true, NULL),
+('ask_user',               '用户交互卡',       '向用户发起问题（点选项/自由填写）并阻塞等待回复（请求内同步恢复）', true, NULL),
 ('task_create',            '任务创建',         '在持久化任务看板创建任务并声明依赖', true, NULL),
 ('task_update',            '任务更新',         '更新任务状态、执行人或描述', true, NULL),
 ('task_get',               '任务查询',         '按 ID 获取单条任务记录', true, NULL),
@@ -51,11 +53,19 @@ INSERT INTO agent.skill (skill_code, skill_name, description, is_platform_enable
 ('feature-engineering',  '特征工程',         '生成机器学习前的特征工程代码（缺失值、编码、标准化、特征构造）', true, NULL),
 ('modeling',             '机器学习建模',     '生成分类/回归/聚类/时序预测的建模、训练、评估与调优代码', true, NULL),
 ('plot',                 '数据可视化',       '生成数据可视化代码，支持柱状图、折线图、散点图、热力图等', true, NULL),
-('report',               '分析报告生成',     '数据分析报告（Markdown）的编写要求与结构', true, NULL)
+('report',               '分析报告生成',     '数据分析报告（Markdown）的编写要求与结构', true, NULL),
+('metric-query',         '契约问数',         '按业务指标口径查数：intent 优先走 query_metric，raw SQL 仅逃生兜底', true, NULL)
 ON CONFLICT (skill_code) DO NOTHING;
 
--- skill ↔ tool 关联：由 skill 定义决定，初始化保持为空
--- INSERT INTO agent.skill_tool_rel (skill_code, tool_code) VALUES ...
+-- skill ↔ tool 关联：metric-query 技能包含的语义只读工具 + 取数通道
+-- （load_skill 为技能取用的元工具，其余技能关联保持为空）
+INSERT INTO agent.skill_tool_rel (skill_code, tool_code) VALUES
+('metric-query', 'search_metrics'),
+('metric-query', 'describe_table_card'),
+('metric-query', 'search_tables'),
+('metric-query', 'find_verified_queries'),
+('metric-query', 'query_metric')
+ON CONFLICT (skill_code, tool_code) DO NOTHING;
 
 -- 存量项目默认授权：平台已开放的工具/技能全部给这 5 个项目开一份授权（幂等）
 --INSERT INTO agent.app_tool (app_id, tool_code, is_enabled)
@@ -78,5 +88,6 @@ INSERT INTO agent.agent (agent_code, agent_name, description) VALUES
 ('planner', '规划智能体', '复杂任务制定计划，需要多步执行的任务编排'),
 ('data_explore', '数据探索智能体', '根据数据库资源进行 SQL 数据分析'),
 ('csv_explore', 'CSV 分析智能体', '读取当前项目下的 csv 表格文件，完成数据分析'),
-('reporter', '报告智能体', '规划图表并调用 plot_chart 逐张出图，生成数据分析报告')
+('reporter', '报告智能体', '规划图表并调用 plot_chart 逐张出图，生成数据分析报告'),
+('qa_leader', '问数智能体', '问数快链路入口：路由为指标类问题时进入，意图理解 + 语义层接地 + query_metric 契约查询')
 ON CONFLICT (agent_code) DO NOTHING;

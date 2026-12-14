@@ -1,15 +1,17 @@
-"""
-skill　暂时没有加，这个工具就先不注册了　取消继承　ＢａｓｅＴｏｏｌ
+"""load_skill —— 技能全文加载工具（B8：问数链路 metric-query 技能取用通道）。
+
+技能目录（name + description）由 skill_loader.build_prompt 注入 system prompt，
+全文经本工具按需加载——工具注册表扫描 BaseTool 子类自动收录（tool_handler.py）。
 """
 
 import asyncio
 from typing import Any
 
-from codegenx.ai_service.tools.base import ToolResult
+from codegenx.ai_service.tools.base import BaseTool, ToolResult
 from shared import log
 
 
-class LoadSkillTool:
+class LoadSkillTool(BaseTool):
     @property
     def name(self) -> str:
         return "load_skill"
