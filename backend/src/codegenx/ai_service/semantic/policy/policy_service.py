@@ -64,6 +64,7 @@ async def list_role_scopes(
             id=r.id,
             subject_type=r.subject_type,
             subject_id=r.subject_id,
+            datasource_id=int(r.datasource_id or 0),
             scope_dim=r.scope_dim,
             scope_type=r.scope_type,
             scope_values=[str(v) for v in (r.scope_values or [])],
@@ -81,6 +82,7 @@ async def upsert_role_scope(
     scope_type: str,
     scope_values: list[str],
     enabled: bool,
+    datasource_id: int = 0,
 ) -> None:
     s_type, s_id = _check_subject(subject_type, subject_id)
     dim = _check_dim(scope_dim)
@@ -88,8 +90,12 @@ async def upsert_role_scope(
     values = [str(v).strip() for v in scope_values if str(v).strip()]
     if s_scope == ScopeType.DEPT and not values:
         raise BusinessException(ErrorCode.PARAMS_ERROR, "dept 范围必须提供至少一个值")
+    if int(datasource_id or 0) < 0:
+        raise BusinessException(ErrorCode.PARAMS_ERROR, "数据集 id 非法")
     async with session_scope() as db:
-        await policy_repo.upsert_role_scope(db, s_type, s_id, dim, s_scope, values, bool(enabled))
+        await policy_repo.upsert_role_scope(
+            db, s_type, s_id, dim, s_scope, values, bool(enabled), int(datasource_id or 0)
+        )
 
 
 async def delete_role_scope(subject_type: str, subject_id: str, scope_dim: str) -> None:
@@ -137,6 +143,14 @@ async def upsert_row_policy(
     field = _check_dim(scope_field, "权限字段")
     s_scope = _check_scope_type(scope_type)
     async with session_scope() as db:
+        # 注册期强校验（设计 §4.1）：scope_field 必须是语义层已登记的物理列，
+        # 否则编译期无法下推谓词；T1 闸只做运行期兜底，不能成为唯一防线。
+        column = await policy_repo.get_column_by_path(db, datasource_id, schema_name.strip(), table, field)
+        if column is None:
+            raise BusinessException(
+                ErrorCode.PARAMS_ERROR,
+                f"权限字段未在语义层登记: {schema_name}.{table}.{field}（请先采集并确认该列）",
+            )
         await policy_repo.upsert_row_policy(
             db, datasource_id, schema_name.strip(), table, dim, field, s_scope, bool(required), bool(enabled)
         )

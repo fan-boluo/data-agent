@@ -34,6 +34,7 @@ class RoleScopeUpsertRequest(CamelBaseModel):
 
     subject_type: SubjectType = Field(default=SubjectType.ROLE, alias="subjectType")
     subject_id: str = Field(default="", alias="subjectId")
+    datasource_id: int = Field(default=0, alias="datasourceId")
     scope_dim: str = Field(alias="scopeDim")
     scope_type: ScopeType = Field(default=ScopeType.DEPT, alias="scopeType")
     scope_values: list[str] = Field(default_factory=list, alias="scopeValues")

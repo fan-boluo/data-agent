@@ -29,6 +29,11 @@ async def list_role_scopes(
     if keyword:
         pattern = f"%{keyword}%"
         stmt = stmt.where(sa.or_(m.RoleScope.subject_id.ilike(pattern), m.RoleScope.scope_dim.ilike(pattern)))
+    if datasource_id:
+        # B3 作用域隔离：0=全局范围，非 0 仅归属数据集可见；role 主体另受下方角色归属约束
+        stmt = stmt.where(
+            sa.or_(m.RoleScope.datasource_id == 0, m.RoleScope.datasource_id == datasource_id)
+        )
     if datasource_id or schema:
         # role 主体绑定到业务角色，按角色归属过滤；user/all 主体是跨模式通用配置，始终保留
         role_ids = select(sa.cast(m.BizRole.id, sa.Text))
@@ -65,6 +70,7 @@ async def upsert_role_scope(
     scope_type: str,
     scope_values: list[str],
     enabled: bool,
+    datasource_id: int = 0,
 ) -> m.RoleScope:
     entity = await get_role_scope(db, subject_type, subject_id, scope_dim)
     if entity is None:
@@ -74,6 +80,7 @@ async def upsert_role_scope(
             scope_dim=scope_dim,
         )
         db.add(entity)
+    entity.datasource_id = int(datasource_id or 0)
     entity.scope_type = scope_type
     entity.scope_values = list(scope_values)
     entity.enabled = enabled
@@ -186,15 +193,22 @@ async def list_scope_values(
     biz_role_ids: list[str],
     user_id: str,
     scope_dim: str,
+    datasource_id: int = 0,
 ) -> list[m.RoleScope]:
     """主体命中该维度的所有启用范围：用户当前业务角色 / 用户本人 / 全体。
 
     subject_type='role' 的 subject_id 自 0014 起存 biz_role.id（字符串），
     由调用方实时查 biz_user_role 得到，不再使用 JWT 里的平台角色码。
+    B3（0018）：datasource_id=0 的范围为全局兼容，非 0 仅归属数据集命中，
+    避免 user/all 主体在不同数据集间串味。
     """
     stmt = select(m.RoleScope).where(
         m.RoleScope.scope_dim == scope_dim,
         m.RoleScope.enabled.is_(True),
+        sa.or_(
+            m.RoleScope.datasource_id == 0,
+            m.RoleScope.datasource_id == int(datasource_id or 0),
+        ),
         sa.or_(
             sa.and_(m.RoleScope.subject_type == "role", m.RoleScope.subject_id.in_(biz_role_ids)),
             sa.and_(m.RoleScope.subject_type == "user", m.RoleScope.subject_id == user_id),
@@ -225,6 +239,40 @@ async def list_column_policies(db: AsyncSession, datasource_id: int = 0, schema:
         stmt = stmt.where(m.MetaSchema.name == schema)
     rows = (await db.execute(stmt.order_by(m.MetaSchema.name, m.MetaTable.name, m.MetaColumn.name))).all()
     return list(rows)
+
+
+async def list_effective_column_policies(
+    db: AsyncSession,
+    datasource_id: int,
+    biz_role_ids: list[str],
+    user_id: str,
+) -> list[sa.Row]:
+    """运行期生效的列策略：用户当前业务角色 / 用户本人 / 全体（enabled）。
+
+    与行范围不同，列策略由 meta_column_policy 的 column_id 唯一坐标定位；
+    role 主体仍由 biz_role.id 提供数据集隔离（0014）。返回行含列路径与版本时间。
+    """
+    stmt = (
+        select(
+            m.MetaColumnPolicy,
+            m.MetaSchema.name.label("schema_name"),
+            m.MetaTable.name.label("table_name"),
+            m.MetaColumn.name.label("column_name"),
+        )
+        .join(m.MetaColumn, m.MetaColumn.id == m.MetaColumnPolicy.column_id)
+        .join(m.MetaTable, m.MetaTable.id == m.MetaColumn.table_id)
+        .join(m.MetaSchema, m.MetaSchema.id == m.MetaTable.schema_id)
+        .where(
+            m.MetaSchema.datasource_id == datasource_id,
+            m.MetaColumnPolicy.enabled.is_(True),
+            sa.or_(
+                sa.and_(m.MetaColumnPolicy.subject_type == "role", m.MetaColumnPolicy.subject_id.in_(biz_role_ids)),
+                sa.and_(m.MetaColumnPolicy.subject_type == "user", m.MetaColumnPolicy.subject_id == user_id),
+                m.MetaColumnPolicy.subject_type == "all",
+            ),
+        )
+    )
+    return list((await db.execute(stmt)).all())
 
 
 async def get_column_by_path(

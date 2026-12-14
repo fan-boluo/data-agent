@@ -29,6 +29,7 @@ class RoleScopeVO(CamelBaseModel):
     id: int
     subject_type: str = Field(alias="subjectType")
     subject_id: str = Field(alias="subjectId")
+    datasource_id: int = Field(default=0, alias="datasourceId")
     scope_dim: str = Field(alias="scopeDim")
     scope_type: str = Field(alias="scopeType")
     scope_values: list[str] = Field(alias="scopeValues")
