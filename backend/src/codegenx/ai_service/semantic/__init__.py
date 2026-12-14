@@ -9,6 +9,7 @@ from codegenx.ai_service.semantic.catalog import catalog_service
 from codegenx.ai_service.semantic.metrics import metric_service
 from codegenx.ai_service.semantic.policy import biz_role_service, policy_service
 from codegenx.ai_service.semantic.retrieval import retrieval_service
+from codegenx.ai_service.semantic.retrieval.disambiguate import disambiguate
 from codegenx.ai_service.semantic.retrieval.retrieval_service import (
     build_context,
     find_join_path,
@@ -46,6 +47,8 @@ __all__ = [
     "search_metrics",
     "search_verified_queries",
     "build_context",
+    # B1 消歧（disambiguate 子包）
+    "disambiguate",
     # 编译期快照（snapshot_service）
     "load_meta",
     # 编译期 DTO

@@ -347,6 +347,12 @@ class RoleScope(SemanticBase):
         server_default="",
         comment="主体标识：role=biz_role.id；user=platform.user.id；all 时为空",
     )
+    datasource_id: Mapped[int] = mapped_column(
+        sa.BigInteger,
+        nullable=False,
+        server_default=sa.text("0"),
+        comment="归属数据集；0=全局（存量兼容），非 0 仅该数据集生效",
+    )
     scope_dim: Mapped[str] = mapped_column(sa.Text, nullable=False, comment="权限维度逻辑名（如 branch_id）")
     scope_type: Mapped[str] = mapped_column(sa.Text, nullable=False, server_default="dept", comment="dept/self/custom")
     scope_values: Mapped[Any] = mapped_column(

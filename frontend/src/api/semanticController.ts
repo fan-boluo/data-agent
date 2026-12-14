@@ -304,6 +304,7 @@ export interface RoleScopeVO {
   id: number
   subjectType: string
   subjectId: string
+  datasourceId: number
   scopeDim: string
   scopeType: string
   scopeValues: string[]
@@ -345,6 +346,7 @@ export async function listRoleScopes(params: { subjectType?: string; keyword?: s
 export async function upsertRoleScope(body: {
   subjectType: string
   subjectId?: string
+  datasourceId?: number
   scopeDim: string
   scopeType: string
   scopeValues: string[]

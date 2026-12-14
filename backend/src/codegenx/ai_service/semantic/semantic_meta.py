@@ -8,6 +8,7 @@ RelationEdge 带 left_key/right_key），不得随意改字段，否则契约编
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any
 
 
@@ -24,6 +25,19 @@ class MetricCard:
     status: str = "draft"
     definition: str = ""
     semantic_binding: str = ""
+    # ── B1 消歧素材（A4 遗留：card 展示有但编译期快照缺，消歧需补投影）──
+    biz_name: str = ""  # 展示业务名（别名置顶与问句生成优先用它）
+    family_id: str = ""  # 指标族：同族候选走「默认+并行」，跨族走澄清
+    discriminator: str = ""  # 判别说明：澄清问句据它生成（问业务不问 ID）
+    confusable_with: tuple[str, ...] = ()  # 显式登记的易混指标名
+    examples: tuple[str, ...] = ()  # 典型问法，进 rerank prompt
+    table_name: str = ""  # 度量来源物理表（rerank 展示分子分母来源）
+    # ── B4 编译期素材：派生公式树 / 可加性 / 口径生效日 / 展示口径 ──
+    formula: dict[str, Any] | None = None  # 派生指标公式树 {op, left, right}；与 expression 二选一
+    is_additive: bool = True  # 可加性：非可加指标禁止跨组再聚合（C1 验算消费）
+    effective_from: date | None = None  # 口径生效日：版本路由判定依据
+    output_format: str = ""  # percent 等，C1/G12 比率列声明来源
+    unit: str = ""  # 展示单位
 
 
 @dataclass(frozen=True)

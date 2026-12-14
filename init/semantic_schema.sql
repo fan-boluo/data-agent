@@ -379,6 +379,7 @@ CREATE TABLE IF NOT EXISTS semantic.role_scope (
   subject_type  TEXT        NOT NULL DEFAULT 'role'
                 CHECK (subject_type IN ('role', 'user', 'all')),
   subject_id    TEXT        NOT NULL DEFAULT '',
+  datasource_id BIGINT      NOT NULL DEFAULT 0,
   scope_dim     TEXT        NOT NULL,
   scope_type    TEXT        NOT NULL DEFAULT 'dept'
                 CHECK (scope_type IN ('dept', 'self', 'custom')),
@@ -390,10 +391,13 @@ CREATE TABLE IF NOT EXISTS semantic.role_scope (
 );
 COMMENT ON TABLE semantic.role_scope IS '角色/用户数据范围：主体×维度→值集合，多表共用';
 COMMENT ON COLUMN semantic.role_scope.subject_id IS '主体标识：role=biz_role.id；user=platform.user.id；all 时为空';
+COMMENT ON COLUMN semantic.role_scope.datasource_id IS '归属数据集 meta_datasource.id；0=全局（存量兼容），非 0 仅该数据集生效';
 COMMENT ON COLUMN semantic.role_scope.scope_dim IS '权限维度逻辑名（如 branch_id），meta_row_policy 按此引用；同维度值只存一份';
 COMMENT ON COLUMN semantic.role_scope.scope_values IS '白名单值数组（dept）；self 时为空，运行期取 user_id';
 CREATE INDEX IF NOT EXISTS idx_role_scope_subject
   ON semantic.role_scope (subject_type, subject_id);
+CREATE INDEX IF NOT EXISTS idx_role_scope_datasource
+  ON semantic.role_scope (datasource_id, scope_dim);
 
 CREATE TABLE IF NOT EXISTS semantic.meta_row_policy (
   id            BIGSERIAL PRIMARY KEY,

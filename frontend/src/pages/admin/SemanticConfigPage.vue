@@ -34,11 +34,23 @@
             :loading="metricLoading"
             :columns="metricColumns"
             :data-source="metrics"
-            :scroll="{ x: 1220 }"
+            :scroll="{ x: 1640 }"
             :locale="{ emptyText: metricSchema ? '暂无数据' : '请先选择仓库与模式' }"
           >
           <template #bodyCell="{ column, record }">
-            <template v-if="column.dataIndex === 'expression'">
+            <template v-if="column.dataIndex === 'bizName'">
+              <span v-if="record.bizName">{{ record.bizName }}</span>
+              <span v-else class="subtle-text">-</span>
+            </template>
+            <template v-else-if="column.dataIndex === 'tableName'">
+              <span v-if="record.tableName" class="mono">{{ record.tableName }}</span>
+              <span v-else class="subtle-text">-</span>
+            </template>
+            <template v-else-if="column.dataIndex === 'familyId'">
+              <a-tag v-if="record.familyId">{{ record.familyId }}</a-tag>
+              <span v-else class="subtle-text">-</span>
+            </template>
+            <template v-else-if="column.dataIndex === 'expression'">
               <span class="mono ellipsis">{{ formatMetricExpression(record.expression) }}</span>
             </template>
             <template v-else-if="column.dataIndex === 'dimensions'">
@@ -446,7 +458,7 @@
             </a-form-item>
           </a-col>
           <a-col :span="12">
-            <a-form-item label="来源表">
+            <a-form-item label="表名">
               <a-input v-model:value="metricForm.tableName" placeholder="如：payment" />
             </a-form-item>
           </a-col>
@@ -690,6 +702,10 @@
       <a-form layout="vertical">
         <a-form-item label="主体类型"><a-select v-model:value="roleScopeForm.subjectType" :options="subjectTypeOptions" /></a-form-item>
         <a-form-item label="主体 ID"><a-input v-model:value="roleScopeForm.subjectId" placeholder="角色编码或用户 ID（主体类型为 all 时留空）" /></a-form-item>
+        <a-form-item label="生效数据集">
+          <a-select v-model:value="roleScopeForm.datasourceId" :options="roleScopeDsOptions" />
+          <span class="field-hint">全局范围会命中所有数据集；user/all 主体建议按数据集分别配置</span>
+        </a-form-item>
         <a-form-item label="维度 scopeDim" required><a-input v-model:value="roleScopeForm.scopeDim" placeholder="如 branch_id（须与行策略一致）" /></a-form-item>
         <a-form-item label="范围类型"><a-select v-model:value="roleScopeForm.scopeType" :options="scopeTypeOptions" /></a-form-item>
         <a-form-item label="允许值"><a-textarea v-model:value="roleScopeText" :rows="4" placeholder="每行一个值；scopeType=all 时可留空" /></a-form-item>
@@ -957,6 +973,7 @@ const bizRoleColumns = [
 const roleScopeColumns = [
   { title: '主体类型', dataIndex: 'subjectType', width: 100 },
   { title: '主体 ID', dataIndex: 'subjectId', width: 140 },
+  { title: '生效数据集', dataIndex: 'datasourceId', width: 110 },
   { title: '维度', dataIndex: 'scopeDim', width: 130 },
   { title: '范围类型', dataIndex: 'scopeType', width: 120 },
   { title: '允许值', dataIndex: 'scopeValues' },
@@ -1001,7 +1018,7 @@ const roleScopeText = ref('')
 const rowPolicyModalOpen = ref(false)
 const columnPolicyModalOpen = ref(false)
 const bizRoleForm = reactive({ id: 0, roleCode: '', roleName: '', schemaName: undefined as string | undefined, description: '', enabled: true })
-const roleScopeForm = reactive({ subjectType: 'role', subjectId: '', scopeDim: '', scopeType: 'dept', enabled: true })
+const roleScopeForm = reactive({ subjectType: 'role', subjectId: '', datasourceId: 0, scopeDim: '', scopeType: 'dept', enabled: true })
 const rowPolicyForm = reactive({ tableName: '', schemaName: '', scopeDim: '', scopeField: '', scopeType: 'dept', required: true, enabled: true })
 const columnPolicyForm = reactive({ tableName: '', schemaName: '', columnName: '', policyType: 'masked', maskRule: 'hash', subjectType: 'all', subjectId: '', enabled: true })
 // 列策略表单的下拉选项：表按 schema 过滤，列按选中表加载
@@ -1072,6 +1089,10 @@ const roleOptions = [
 const datasourceOptions = computed(() =>
   datasources.value.map((item) => ({ value: item.id, label: item.name })),
 )
+const roleScopeDsOptions = computed(() => [
+  { value: 0, label: '全局（所有数据集）' },
+  ...datasourceOptions.value,
+])
 
 const schemaOptions = computed(() =>
   schemas.value.map((item) => ({
@@ -1117,6 +1138,9 @@ const statusColor = (status?: string) =>
 
 const metricColumns = ref([
   { title: '指标', dataIndex: 'name', width: 180, resizable: true },
+  { title: '指标名称', dataIndex: 'bizName', width: 140, ellipsis: true, resizable: true },
+  { title: '表名', dataIndex: 'tableName', width: 140, ellipsis: true, resizable: true },
+  { title: '指标族', dataIndex: 'familyId', width: 130, ellipsis: true, resizable: true },
   { title: '表达式', dataIndex: 'expression', width: 300, resizable: true },
   { title: '默认时间字段', dataIndex: 'defaultTimeField', width: 180, resizable: true },
   { title: '可下钻维度', dataIndex: 'dimensions', width: 260, resizable: true },
@@ -1804,6 +1828,7 @@ const saveMembers = async () => {
 const openRoleScopeModal = () => {
   roleScopeForm.subjectType = 'role'
   roleScopeForm.subjectId = ''
+  roleScopeForm.datasourceId = datasourceId.value || 0
   roleScopeForm.scopeDim = ''
   roleScopeForm.scopeType = 'dept'
   roleScopeForm.enabled = true
@@ -1821,6 +1846,7 @@ const saveRoleScope = async () => {
     const res = await upsertRoleScope({
       subjectType: roleScopeForm.subjectType,
       subjectId: roleScopeForm.subjectId.trim(),
+      datasourceId: roleScopeForm.datasourceId || 0,
       scopeDim: roleScopeForm.scopeDim.trim(),
       scopeType: roleScopeForm.scopeType,
       scopeValues: roleScopeText.value.split('\n').map((s) => s.trim()).filter(Boolean),

@@ -359,6 +359,7 @@ async def upsert_role_scope(payload: RoleScopeUpsertRequest):
         payload.scope_type,
         payload.scope_values,
         payload.enabled,
+        payload.datasource_id,
     )
     return success(data=True)
 

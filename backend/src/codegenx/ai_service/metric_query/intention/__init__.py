@@ -1,0 +1,31 @@
+"""意图子包：查询意图模型 + 追问槽位继承/基线复用判定。
+
+intent.py 是模型输出（逻辑名白名单 + 注入扫描）；followup.py 是 B7 追问
+的纯函数操作（merge_intent / check_baseline_reusable / is_partial_intent）。
+"""
+
+from codegenx.ai_service.metric_query.intention.followup import (
+    FollowupMerge,
+    check_baseline_reusable,
+    is_partial_intent,
+    merge_intent,
+)
+from codegenx.ai_service.metric_query.intention.intent import (
+    FilterSpec,
+    HavingSpec,
+    OrderSpec,
+    QueryIntent,
+    TimeSpec,
+)
+
+__all__ = [
+    "QueryIntent",
+    "TimeSpec",
+    "FilterSpec",
+    "OrderSpec",
+    "HavingSpec",
+    "FollowupMerge",
+    "merge_intent",
+    "check_baseline_reusable",
+    "is_partial_intent",
+]
