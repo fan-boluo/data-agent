@@ -9,6 +9,9 @@
   # 正式导入（默认把状态强制为 draft，审核仍由管理端完成）
   .venv/Scripts/python.exe scripts/import_metrics.py --datasource business
 
+  # 同名指标按 name 更新定义（用于模板改版后的口径刷新，如租/售车辆数）
+  .venv/Scripts/python.exe scripts/import_metrics.py --datasource business --upsert
+
   # 离线结构校验（不连库，跳过重名/字段存在性检查）
   .venv/Scripts/python.exe scripts/import_metrics.py --offline --dry-run
 
@@ -71,11 +74,14 @@ _ALLOWED_FIELDS = (
 
 @dataclass
 class Catalog:
-    """库内现状：数据源名 → id、指标名、(schema, table, column) → 表状态。"""
+    """库内现状：数据源名 → id、指标名 → id、(schema, table, column) → 表状态。"""
 
     datasource_ids: dict[str, int] = field(default_factory=dict)
     metric_names: set[str] = field(default_factory=set)
+    metric_ids: dict[str, int] = field(default_factory=dict)
     column_status: dict[tuple[str, str, str], str] = field(default_factory=dict)
+    # 同 schema 下所有已登记列名：维度允许跨表（经 JOIN 引用他表已登记列），本表查不到不算错
+    schema_columns: dict[str, set[str]] = field(default_factory=dict)
 
 
 @dataclass
@@ -95,7 +101,9 @@ async def _load_catalog() -> Catalog:
     async with session_scope() as db:
         for row in (await db.execute(select(m.MetaDatasource.id, m.MetaDatasource.name))).all():
             catalog.datasource_ids[row.name] = int(row.id)
-        catalog.metric_names = set((await db.scalars(select(m.MetaMetric.name))).all())
+        for row in (await db.execute(select(m.MetaMetric.id, m.MetaMetric.name))).all():
+            catalog.metric_names.add(row.name)
+            catalog.metric_ids[row.name] = int(row.id)
         rows = (
             await db.execute(
                 select(m.MetaSchema.name, m.MetaTable.name, m.MetaColumn.name, m.MetaTable.status)
@@ -105,6 +113,7 @@ async def _load_catalog() -> Catalog:
         ).all()
         for schema_name, table_name, column_name, table_status in rows:
             catalog.column_status[(schema_name, table_name, column_name)] = table_status
+            catalog.schema_columns.setdefault(schema_name, set()).add(column_name)
     return catalog
 
 
@@ -137,10 +146,15 @@ def _validate(
     datasource: str,
     offline: bool,
     keep_status: bool,
+    upsert: bool = False,
     name: str,
     report: Report,
 ) -> dict[str, Any] | None:
-    """返回可直接交给 metric_service.create_metric 的 kwargs；有问题返回 None。"""
+    """返回可直接交给 metric_service.create_metric/update_metric 的 kwargs；有问题返回 None。
+
+    upsert=True 时库中同名指标不判错，改为携带 upsert_id（按 name 更新）；
+    upsert=False 维持原行为（重名拒绝，防止覆盖已审核定义）。
+    """
     metric_name = str(item.get("name") or "").strip()
     if not metric_name:
         report.error(name, "name 不能为空")
@@ -181,6 +195,8 @@ def _validate(
                 if not logical:
                     continue
                 if (schema_name, table_name, str(logical)) not in catalog.column_status:
+                    if str(logical) in catalog.schema_columns.get(schema_name, set()):
+                        continue  # 跨表维度：本表无此列但同 schema 他表已登记，经 JOIN 关系引用，合法
                     report.warn(metric_name, f"列未登记: {schema_name}.{table_name}.{logical}")
     else:
         if not isinstance(formula, dict) or str(formula.get("op") or "").strip().upper() not in _FORMULA_OPS:
@@ -206,8 +222,10 @@ def _validate(
         return None
 
     if not offline and metric_name in catalog.metric_names:
-        report.error(metric_name, "库中已存在同名指标")
-        return None
+        if not upsert:
+            report.error(metric_name, "库中已存在同名指标")
+            return None
+        report.warn(metric_name, "库中已存在同名指标，upsert 模式将按 name 更新其定义")
 
     kwargs: dict[str, Any] = {key: item[key] for key in _ALLOWED_FIELDS if key in item}
     if offline:
@@ -220,6 +238,7 @@ def _validate(
     kwargs["formula"] = formula
     kwargs["effective_from"] = effective_from
     kwargs["status"] = status if keep_status else "draft"
+    kwargs["upsert_id"] = catalog.metric_ids.get(metric_name, 0) if upsert else 0
     return kwargs
 
 
@@ -250,6 +269,7 @@ async def _run(args: argparse.Namespace) -> int:
             datasource=args.datasource,
             offline=args.offline,
             keep_status=args.keep_status,
+            upsert=args.upsert,
             name=label,
             report=report,
         )
@@ -272,16 +292,24 @@ async def _run(args: argparse.Namespace) -> int:
         return 0 if not report.errors else 1
 
     created = 0
+    updated = 0
     failed = 0
     for kwargs in prepared:
+        upsert_id = int(kwargs.pop("upsert_id", 0) or 0)
         try:
-            metric_id = await metric_service.create_metric(**kwargs)
-            created += 1
-            print(f"[已导入] {kwargs['name']} (id={metric_id}, status={kwargs['status']})")
+            if upsert_id > 0:
+                kwargs.pop("datasource_id", None)  # update 不改归属数据源
+                await metric_service.update_metric(upsert_id, **kwargs)
+                updated += 1
+                print(f"[已更新] {kwargs['name']} (id={upsert_id}, status={kwargs['status']})")
+            else:
+                metric_id = await metric_service.create_metric(**kwargs)
+                created += 1
+                print(f"[已导入] {kwargs['name']} (id={metric_id}, status={kwargs['status']})")
         except Exception as exc:  # 单条失败不影响后续指标
             failed += 1
             print(f"[失败] {kwargs['name']}: {exc}")
-    print(f"导入完成: 成功 {created}，失败 {failed}，校验未通过 {len(report.errors)}")
+    print(f"导入完成: 新增 {created}，更新 {updated}，失败 {failed}，校验未通过 {len(report.errors)}")
     return 0 if failed == 0 and not report.errors else 1
 
 
@@ -292,6 +320,9 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true", help="只校验不写库")
     parser.add_argument("--offline", action="store_true", help="不连库，只做结构校验")
     parser.add_argument("--keep-status", action="store_true", help="保留模板 status；默认强制写 draft")
+    parser.add_argument(
+        "--upsert", action="store_true", help="库中同名指标按 name 更新定义（默认遇重名拒绝）"
+    )
     return asyncio.run(_run(parser.parse_args()))
 
 

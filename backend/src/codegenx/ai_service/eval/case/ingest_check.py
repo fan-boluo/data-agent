@@ -7,6 +7,8 @@ JSON Schema 结构校验在 case/constants.py + case/service.py；本模块负�
   - SQL 特征强绑定校验（设计 §2.3.4，check_binding）：LIMIT/DISTINCT/除法/COUNT/JSONB
     等特征与 compare 配置的强制关系
   - 题目文本 ↔ compare 配置一致性（轻量关键词告警）
+  - 问数标注（A5）：gold_slots 可解析为 QueryIntent、answer_expected ↔ should_clarify
+    ↔ gold_metric_ids ↔ clarify_candidate_ids 交叉一致
 
 输入为题集 JSON 的 case 对象与回填的 expected_result（可为 None），
 输出 [{level: error|warning, msg}]——error 阻断入库，warning 退回出题人确认。
@@ -16,6 +18,9 @@ from __future__ import annotations
 
 import json
 import re
+
+from codegenx.ai_service.metric_query.constants import QAError
+from codegenx.ai_service.metric_query.intention.intent import QueryIntent
 
 _TABLE_RE = re.compile(r'(?is)\b(?:from|join)\s+([\w".`]+(?:\s*,\s*[\w".`]+)*)')
 _LIMIT_RE = re.compile(r"(?is)\blimit\s+\d+")
@@ -138,12 +143,82 @@ def check_binding(case: dict, expected: dict | None) -> list[dict]:
     # ignore_duplicates=false 为默认值，显式写出不算语义声明，不做反向检查。
     if order_sensitive is True and not _SORT_HINT_RE.search(question):
         issues.append({"level": "warning", "msg": "order_sensitive 显式设为 true，但题目文本无排序语义，请确认一致"})
-    if ratio_cols and not any(k in question for k in ("比率", "占比", "同比", "环比", "比例")):
+    if ratio_cols and not any(k in question for k in ("比率", "占比", "同比", "环比", "比例", "率")):
         issues.append({"level": "warning", "msg": "ratio_columns 已配置，但题目文本无比率语义，请确认一致"})
     if dec_mode == "round" and not (
         _MONEY_HINT_RE.search(question) or any(k in question for k in ("小数", "保留", "四舍五入"))
     ):
         issues.append({"level": "warning", "msg": "decimal.mode=round，但题目文本无小数位/金额语义，请确认一致"})
+    return issues
+
+
+def check_metric_query(case: dict) -> list[dict]:
+    """问数标注（A5）语义校验：Schema 管结构，本函数管 QueryIntent 可解析性与交叉一致。
+
+    仅对 track=metric_query 的题生效；老题（无 track / track=sql）直接放行。
+    返回 [{level, msg}]，error 阻断入库，warning 退回出题人确认。
+    """
+    issues: list[dict] = []
+    if case.get("track") != "metric_query":
+        return issues
+    mq = case.get("metric_query") or {}
+    case_id = str(case.get("id") or "")
+
+    # gold_slots 必须能解析成合法 QueryIntent（白名单字段 + 注入扫描复用契约层）
+    gold_slots = mq.get("gold_slots")
+    if not isinstance(gold_slots, dict):
+        issues.append({"level": "error", "msg": "metric_query.gold_slots 必须是对象"})
+    else:
+        try:
+            QueryIntent.parse(gold_slots)
+        except QAError as exc:
+            issues.append(
+                {
+                    "level": "error",
+                    "msg": f"题 {case_id} metric_query.gold_slots 不可解析为 QueryIntent: {exc.message}",
+                }
+            )
+
+    gold_metric_ids = mq.get("gold_metric_ids") or []
+    candidates = mq.get("clarify_candidate_ids") or []
+    should_clarify = mq.get("should_clarify")
+    answer_expected = mq.get("answer_expected")
+
+    # should_clarify=true ⇒ 必须有真实候选（Schema 只管存在，不管非空）
+    if should_clarify is True and not candidates:
+        issues.append({"level": "error", "msg": f"题 {case_id} should_clarify=true 但 clarify_candidate_ids 为空"})
+    # 歧义题不应写死唯一 gold 指标；澄清候选即 gold
+    if should_clarify is True and gold_metric_ids:
+        issues.append(
+            {"level": "warning", "msg": f"题 {case_id} 歧义题填了 gold_metric_ids，C3 不计入口径正确率，请确认是否多余"}
+        )
+
+    # reject：告知未收录而非反问，不应有 gold 指标，也不应配置澄清候选
+    if answer_expected == "reject":
+        if gold_metric_ids:
+            issues.append({"level": "error", "msg": f"题 {case_id} answer_expected=reject 但 gold_metric_ids 非空"})
+        if candidates:
+            issues.append(
+                {"level": "warning", "msg": f"题 {case_id} answer_expected=reject 不应配澄清候选（拒答≠澄清）"}
+            )
+    # direct：直答题必须给出至少一个 gold 指标，且不应配澄清候选
+    if answer_expected == "direct":
+        if not gold_metric_ids:
+            issues.append({"level": "error", "msg": f"题 {case_id} answer_expected=direct 但 gold_metric_ids 为空"})
+        if candidates:
+            issues.append({"level": "warning", "msg": f"题 {case_id} answer_expected=direct 不应配澄清候选"})
+
+    # gold_slots 逻辑名数量应与 gold 指标数一致（都是业务显示名，顺序一致即可）；
+    # 派生指标题按 V2 规范 metrics 为空、名字填在 derived，故两者合并计数
+    if isinstance(gold_slots, dict) and gold_metric_ids:
+        slot_metrics = (gold_slots.get("metrics") or []) + (gold_slots.get("derived") or [])
+        if len(slot_metrics) != len(gold_metric_ids):
+            issues.append(
+                {
+                    "level": "warning",
+                    "msg": f"题 {case_id} gold_slots.metrics+derived 数量 {len(slot_metrics)} 与 gold_metric_ids {len(gold_metric_ids)} 不一致",
+                }
+            )
     return issues
 
 
@@ -209,6 +284,8 @@ def parse_tables(sql: str) -> set[str]:
 def runtime_checks(case: dict, expected: dict | None, default_window: int) -> list[dict]:
     """运行时语义校验，返回 [{level: error|warning, msg}]。"""
     issues: list[dict] = []
+    # 问数标注校验对所有 answer_type 生效（行为题=text 也要校验），放在 text 早退之前
+    issues.extend(check_metric_query(case))
     answer_type = case.get("answer_type")
     if answer_type == "text":
         return issues  # 文本题无 expected_result，运行时校验由 Schema 覆盖

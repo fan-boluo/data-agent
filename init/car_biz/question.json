@@ -1,0 +1,2264 @@
+[
+  {
+    "id": "car_biz_mq_001",
+    "track": "metric_query",
+    "answer_type": "sql",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "easy",
+    "question": "各门店有效库存车辆数是多少？",
+    "biz_intention": "考察有效库存车辆数口径，只看当前有效库存，不区分是否上架、是否可租可售",
+    "category": [
+      "aggregation",
+      "group_by"
+    ],
+    "knowledge_id": [
+      "meta_metric:valid_stock_vehicle_cnt"
+    ],
+    "business_tags": [
+      "business_rule"
+    ],
+    "tables_used": [
+      "vehicle_stock"
+    ],
+    "split": "dev",
+    "metric_query": {
+      "gold_metric_ids": [
+        "valid_stock_vehicle_cnt"
+      ],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [
+          "有效库存车辆数"
+        ],
+        "derived": [],
+        "dimensions": [
+          "branch_id"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [],
+        "limit": 0,
+        "compare": ""
+      },
+      "should_clarify": false,
+      "answer_expected": "direct"
+    },
+    "sql": {
+      "query": "SELECT branch_id, COUNT(DISTINCT car_id) AS valid_stock_cnt FROM vehicle_stock WHERE is_valid = true GROUP BY branch_id ORDER BY branch_id",
+      "compare": {
+        "columns": {
+          "match_by": "position",
+          "allow_extra": false
+        },
+        "rows": {
+          "order_sensitive": false,
+          "ignore_duplicates": false
+        },
+        "values": {
+          "null_handling": "strict",
+          "decimal": {
+            "mode": "exact"
+          }
+        }
+      },
+      "expected_result": null
+    }
+  },
+  {
+    "id": "car_biz_mq_002",
+    "track": "metric_query",
+    "answer_type": "sql",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "easy",
+    "question": "各门店当前可租车辆数是多少？",
+    "biz_intention": "考察当前可租口径，必须同时满足有效、物理可用、已上架租赁池",
+    "category": [
+      "aggregation",
+      "group_by"
+    ],
+    "knowledge_id": [
+      "meta_metric:rentable_vehicle_cnt"
+    ],
+    "business_tags": [
+      "business_rule"
+    ],
+    "tables_used": [
+      "vehicle_stock"
+    ],
+    "split": "dev",
+    "metric_query": {
+      "gold_metric_ids": [
+        "rentable_vehicle_cnt"
+      ],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [
+          "当前可租车辆数"
+        ],
+        "derived": [],
+        "dimensions": [
+          "branch_id"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [],
+        "limit": 0,
+        "compare": ""
+      },
+      "should_clarify": false,
+      "answer_expected": "direct"
+    },
+    "sql": {
+      "query": "SELECT branch_id, COUNT(DISTINCT car_id) AS rentable_cnt FROM vehicle_stock WHERE is_valid = true AND stock_status = '可用' AND is_rent_listed = true GROUP BY branch_id ORDER BY branch_id",
+      "compare": {
+        "columns": {
+          "match_by": "position",
+          "allow_extra": false
+        },
+        "rows": {
+          "order_sensitive": false,
+          "ignore_duplicates": false
+        },
+        "values": {
+          "null_handling": "strict",
+          "decimal": {
+            "mode": "exact"
+          }
+        }
+      },
+      "expected_result": null
+    }
+  },
+  {
+    "id": "car_biz_mq_003",
+    "track": "metric_query",
+    "answer_type": "sql",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "medium",
+    "question": "按品牌看当前可售车辆数是多少？",
+    "biz_intention": "考察当前可售口径及关联车辆档案按品牌分组，允许已租且已上架销售池车辆",
+    "category": [
+      "join",
+      "aggregation",
+      "group_by"
+    ],
+    "knowledge_id": [
+      "meta_metric:sellable_vehicle_cnt"
+    ],
+    "business_tags": [
+      "business_rule"
+    ],
+    "tables_used": [
+      "vehicle_stock",
+      "car_info"
+    ],
+    "split": "dev",
+    "metric_query": {
+      "gold_metric_ids": [
+        "sellable_vehicle_cnt"
+      ],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [
+          "当前可售车辆数"
+        ],
+        "derived": [],
+        "dimensions": [
+          "brand"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [],
+        "limit": 0,
+        "compare": ""
+      },
+      "should_clarify": false,
+      "answer_expected": "direct"
+    },
+    "sql": {
+      "query": "SELECT c.brand, COUNT(DISTINCT vs.car_id) AS sellable_cnt FROM vehicle_stock vs JOIN car_info c ON vs.car_id = c.car_id WHERE vs.is_valid = true AND vs.stock_status IN ('可用','已租') AND vs.is_sale_listed = true GROUP BY c.brand ORDER BY c.brand",
+      "compare": {
+        "columns": {
+          "match_by": "position",
+          "allow_extra": false
+        },
+        "rows": {
+          "order_sensitive": false,
+          "ignore_duplicates": false
+        },
+        "values": {
+          "null_handling": "strict",
+          "decimal": {
+            "mode": "exact"
+          }
+        }
+      },
+      "expected_result": null
+    }
+  },
+  {
+    "id": "car_biz_mq_004",
+    "track": "metric_query",
+    "answer_type": "sql",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "medium",
+    "question": "按车级看租赁池上架车辆数是多少？",
+    "biz_intention": "考察租赁池上架口径，只看是否上架租赁池，不要求物理可用",
+    "category": [
+      "join",
+      "aggregation",
+      "group_by"
+    ],
+    "knowledge_id": [
+      "meta_metric:rent_listed_vehicle_cnt"
+    ],
+    "business_tags": [
+      "business_rule"
+    ],
+    "tables_used": [
+      "vehicle_stock",
+      "car_info"
+    ],
+    "split": "test",
+    "metric_query": {
+      "gold_metric_ids": [
+        "rent_listed_vehicle_cnt"
+      ],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [
+          "租赁池上架车辆数"
+        ],
+        "derived": [],
+        "dimensions": [
+          "car_grade"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [],
+        "limit": 0,
+        "compare": ""
+      },
+      "should_clarify": false,
+      "answer_expected": "direct"
+    },
+    "sql": {
+      "query": "SELECT c.car_grade, COUNT(DISTINCT vs.car_id) AS rent_listed_cnt FROM vehicle_stock vs JOIN car_info c ON vs.car_id = c.car_id WHERE vs.is_valid = true AND vs.is_rent_listed = true GROUP BY c.car_grade ORDER BY c.car_grade",
+      "compare": {
+        "columns": {
+          "match_by": "position",
+          "allow_extra": false
+        },
+        "rows": {
+          "order_sensitive": false,
+          "ignore_duplicates": false
+        },
+        "values": {
+          "null_handling": "strict",
+          "decimal": {
+            "mode": "exact"
+          }
+        }
+      },
+      "expected_result": null
+    }
+  },
+  {
+    "id": "car_biz_mq_005",
+    "track": "metric_query",
+    "answer_type": "sql",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "easy",
+    "question": "各门店可用库存车辆数是多少？",
+    "biz_intention": "考察物理可用库存口径，不要求上架租赁池或销售池",
+    "category": [
+      "aggregation",
+      "group_by"
+    ],
+    "knowledge_id": [
+      "meta_metric:available_stock_vehicle_cnt"
+    ],
+    "business_tags": [
+      "business_rule"
+    ],
+    "tables_used": [
+      "vehicle_stock"
+    ],
+    "split": "test",
+    "metric_query": {
+      "gold_metric_ids": [
+        "available_stock_vehicle_cnt"
+      ],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [
+          "可用库存车辆数"
+        ],
+        "derived": [],
+        "dimensions": [
+          "branch_id"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [],
+        "limit": 0,
+        "compare": ""
+      },
+      "should_clarify": false,
+      "answer_expected": "direct"
+    },
+    "sql": {
+      "query": "SELECT branch_id, COUNT(DISTINCT car_id) AS available_stock_cnt FROM vehicle_stock WHERE is_valid = true AND stock_status = '可用' GROUP BY branch_id ORDER BY branch_id",
+      "compare": {
+        "columns": {
+          "match_by": "position",
+          "allow_extra": false
+        },
+        "rows": {
+          "order_sensitive": false,
+          "ignore_duplicates": false
+        },
+        "values": {
+          "null_handling": "strict",
+          "decimal": {
+            "mode": "exact"
+          }
+        }
+      },
+      "expected_result": null
+    }
+  },
+  {
+    "id": "car_biz_mq_006",
+    "track": "metric_query",
+    "answer_type": "sql",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "medium",
+    "question": "按门店统计当前可租车辆数，列出最多的前5个门店",
+    "biz_intention": "考察当前可租口径与TopN截断排序",
+    "category": [
+      "aggregation",
+      "group_by",
+      "sort_limit"
+    ],
+    "knowledge_id": [
+      "meta_metric:rentable_vehicle_cnt"
+    ],
+    "business_tags": [
+      "business_rule"
+    ],
+    "tables_used": [
+      "vehicle_stock"
+    ],
+    "split": "dev",
+    "metric_query": {
+      "gold_metric_ids": [
+        "rentable_vehicle_cnt"
+      ],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [
+          "当前可租车辆数"
+        ],
+        "derived": [],
+        "dimensions": [
+          "branch_id"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [
+          {
+            "field": "当前可租车辆数",
+            "dir": "desc"
+          }
+        ],
+        "limit": 5,
+        "compare": ""
+      },
+      "should_clarify": false,
+      "answer_expected": "direct"
+    },
+    "sql": {
+      "query": "SELECT branch_id, COUNT(DISTINCT car_id) AS rentable_cnt FROM vehicle_stock WHERE is_valid = true AND stock_status = '可用' AND is_rent_listed = true GROUP BY branch_id ORDER BY rentable_cnt DESC, branch_id ASC LIMIT 5",
+      "compare": {
+        "columns": {
+          "match_by": "position",
+          "allow_extra": false
+        },
+        "rows": {
+          "order_sensitive": true,
+          "ignore_duplicates": false,
+          "order_by": [
+            {
+              "name": "branch_id",
+              "direction": "asc"
+            }
+          ]
+        },
+        "values": {
+          "null_handling": "strict",
+          "decimal": {
+            "mode": "exact"
+          }
+        }
+      },
+      "expected_result": null
+    }
+  },
+  {
+    "id": "car_biz_mq_007",
+    "track": "metric_query",
+    "answer_type": "sql",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "easy",
+    "question": "各门店锁定库存车辆数是多少？",
+    "biz_intention": "考察锁定库存物理状态口径，不拆分锁定业务类型",
+    "category": [
+      "aggregation",
+      "group_by"
+    ],
+    "knowledge_id": [
+      "meta_metric:locked_stock_vehicle_cnt"
+    ],
+    "business_tags": [
+      "business_rule"
+    ],
+    "tables_used": [
+      "vehicle_stock"
+    ],
+    "split": "test",
+    "metric_query": {
+      "gold_metric_ids": [
+        "locked_stock_vehicle_cnt"
+      ],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [
+          "锁定库存车辆数"
+        ],
+        "derived": [],
+        "dimensions": [
+          "branch_id"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [],
+        "limit": 0,
+        "compare": ""
+      },
+      "should_clarify": false,
+      "answer_expected": "direct"
+    },
+    "sql": {
+      "query": "SELECT branch_id, COUNT(DISTINCT car_id) AS locked_stock_cnt FROM vehicle_stock WHERE is_valid = true AND stock_status = '锁定' GROUP BY branch_id ORDER BY branch_id",
+      "compare": {
+        "columns": {
+          "match_by": "position",
+          "allow_extra": false
+        },
+        "rows": {
+          "order_sensitive": false,
+          "ignore_duplicates": false
+        },
+        "values": {
+          "null_handling": "strict",
+          "decimal": {
+            "mode": "exact"
+          }
+        }
+      },
+      "expected_result": null
+    }
+  },
+  {
+    "id": "car_biz_mq_008",
+    "track": "metric_query",
+    "answer_type": "sql",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "medium",
+    "question": "按品牌看维修中库存车辆数是多少？",
+    "biz_intention": "考察维修中库存状态口径及按品牌关联分组，不是维修工单数",
+    "category": [
+      "join",
+      "aggregation",
+      "group_by"
+    ],
+    "knowledge_id": [
+      "meta_metric:maintenance_stock_vehicle_cnt"
+    ],
+    "business_tags": [
+      "business_rule"
+    ],
+    "tables_used": [
+      "vehicle_stock",
+      "car_info"
+    ],
+    "split": "test",
+    "metric_query": {
+      "gold_metric_ids": [
+        "maintenance_stock_vehicle_cnt"
+      ],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [
+          "维修中库存车辆数"
+        ],
+        "derived": [],
+        "dimensions": [
+          "brand"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [],
+        "limit": 0,
+        "compare": ""
+      },
+      "should_clarify": false,
+      "answer_expected": "direct"
+    },
+    "sql": {
+      "query": "SELECT c.brand, COUNT(DISTINCT vs.car_id) AS maintenance_stock_cnt FROM vehicle_stock vs JOIN car_info c ON vs.car_id = c.car_id WHERE vs.is_valid = true AND vs.stock_status = '维修中' GROUP BY c.brand ORDER BY c.brand",
+      "compare": {
+        "columns": {
+          "match_by": "position",
+          "allow_extra": false
+        },
+        "rows": {
+          "order_sensitive": false,
+          "ignore_duplicates": false
+        },
+        "values": {
+          "null_handling": "strict",
+          "decimal": {
+            "mode": "exact"
+          }
+        }
+      },
+      "expected_result": null
+    }
+  },
+  {
+    "id": "car_biz_mq_009",
+    "track": "metric_query",
+    "answer_type": "sql",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "easy",
+    "question": "各门店现在能租出去的车有多少？",
+    "biz_intention": "用俗称考察当前可租车辆数，业务上唯一指向当前可租库存",
+    "category": [
+      "aggregation",
+      "group_by"
+    ],
+    "knowledge_id": [
+      "meta_metric:rentable_vehicle_cnt"
+    ],
+    "business_tags": [
+      "business_rule"
+    ],
+    "tables_used": [
+      "vehicle_stock"
+    ],
+    "split": "dev",
+    "metric_query": {
+      "gold_metric_ids": [
+        "rentable_vehicle_cnt"
+      ],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [
+          "当前可租车辆数"
+        ],
+        "derived": [],
+        "dimensions": [
+          "branch_id"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [],
+        "limit": 0,
+        "compare": ""
+      },
+      "should_clarify": false,
+      "answer_expected": "direct"
+    },
+    "sql": {
+      "query": "SELECT branch_id, COUNT(DISTINCT car_id) AS rentable_cnt FROM vehicle_stock WHERE is_valid = true AND stock_status = '可用' AND is_rent_listed = true GROUP BY branch_id ORDER BY branch_id",
+      "compare": {
+        "columns": {
+          "match_by": "position",
+          "allow_extra": false
+        },
+        "rows": {
+          "order_sensitive": false,
+          "ignore_duplicates": false
+        },
+        "values": {
+          "null_handling": "strict",
+          "decimal": {
+            "mode": "exact"
+          }
+        }
+      },
+      "expected_result": null
+    }
+  },
+  {
+    "id": "car_biz_mq_010",
+    "track": "metric_query",
+    "answer_type": "sql",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "easy",
+    "question": "各门店销售池里挂着的车有多少？",
+    "biz_intention": "用俗称考察销售池上架车辆数，只看是否上架销售池",
+    "category": [
+      "aggregation",
+      "group_by"
+    ],
+    "knowledge_id": [
+      "meta_metric:sale_listed_vehicle_cnt"
+    ],
+    "business_tags": [
+      "business_rule"
+    ],
+    "tables_used": [
+      "vehicle_stock"
+    ],
+    "split": "test",
+    "metric_query": {
+      "gold_metric_ids": [
+        "sale_listed_vehicle_cnt"
+      ],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [
+          "销售池上架车辆数"
+        ],
+        "derived": [],
+        "dimensions": [
+          "branch_id"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [],
+        "limit": 0,
+        "compare": ""
+      },
+      "should_clarify": false,
+      "answer_expected": "direct"
+    },
+    "sql": {
+      "query": "SELECT branch_id, COUNT(DISTINCT car_id) AS sale_listed_cnt FROM vehicle_stock WHERE is_valid = true AND is_sale_listed = true GROUP BY branch_id ORDER BY branch_id",
+      "compare": {
+        "columns": {
+          "match_by": "position",
+          "allow_extra": false
+        },
+        "rows": {
+          "order_sensitive": false,
+          "ignore_duplicates": false
+        },
+        "values": {
+          "null_handling": "strict",
+          "decimal": {
+            "mode": "exact"
+          }
+        }
+      },
+      "expected_result": null
+    }
+  },
+  {
+    "id": "car_biz_mq_011",
+    "track": "metric_query",
+    "answer_type": "sql",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "easy",
+    "question": "各门店租赁池里挂着的车有多少？",
+    "biz_intention": "用俗称考察租赁池上架车辆数，不等于当前可租车辆数",
+    "category": [
+      "aggregation",
+      "group_by"
+    ],
+    "knowledge_id": [
+      "meta_metric:rent_listed_vehicle_cnt"
+    ],
+    "business_tags": [
+      "business_rule"
+    ],
+    "tables_used": [
+      "vehicle_stock"
+    ],
+    "split": "test",
+    "metric_query": {
+      "gold_metric_ids": [
+        "rent_listed_vehicle_cnt"
+      ],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [
+          "租赁池上架车辆数"
+        ],
+        "derived": [],
+        "dimensions": [
+          "branch_id"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [],
+        "limit": 0,
+        "compare": ""
+      },
+      "should_clarify": false,
+      "answer_expected": "direct"
+    },
+    "sql": {
+      "query": "SELECT branch_id, COUNT(DISTINCT car_id) AS rent_listed_cnt FROM vehicle_stock WHERE is_valid = true AND is_rent_listed = true GROUP BY branch_id ORDER BY branch_id",
+      "compare": {
+        "columns": {
+          "match_by": "position",
+          "allow_extra": false
+        },
+        "rows": {
+          "order_sensitive": false,
+          "ignore_duplicates": false
+        },
+        "values": {
+          "null_handling": "strict",
+          "decimal": {
+            "mode": "exact"
+          }
+        }
+      },
+      "expected_result": null
+    }
+  },
+  {
+    "id": "car_biz_mq_012",
+    "track": "metric_query",
+    "answer_type": "sql",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "medium",
+    "question": "各门店租售都能做的车有多少？",
+    "biz_intention": "用俗称考察可租且可售交集车辆数，不是两个指标相加",
+    "category": [
+      "aggregation",
+      "group_by"
+    ],
+    "knowledge_id": [
+      "meta_metric:rentable_sellable_vehicle_cnt"
+    ],
+    "business_tags": [
+      "business_rule"
+    ],
+    "tables_used": [
+      "vehicle_stock"
+    ],
+    "split": "dev",
+    "metric_query": {
+      "gold_metric_ids": [
+        "rentable_sellable_vehicle_cnt"
+      ],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [
+          "可租且可售车辆数"
+        ],
+        "derived": [],
+        "dimensions": [
+          "branch_id"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [],
+        "limit": 0,
+        "compare": ""
+      },
+      "should_clarify": false,
+      "answer_expected": "direct"
+    },
+    "sql": {
+      "query": "SELECT branch_id, COUNT(DISTINCT car_id) AS rentable_sellable_cnt FROM vehicle_stock WHERE is_valid = true AND stock_status = '可用' AND is_rent_listed = true AND is_sale_listed = true GROUP BY branch_id ORDER BY branch_id",
+      "compare": {
+        "columns": {
+          "match_by": "position",
+          "allow_extra": false
+        },
+        "rows": {
+          "order_sensitive": false,
+          "ignore_duplicates": false
+        },
+        "values": {
+          "null_handling": "strict",
+          "decimal": {
+            "mode": "exact"
+          }
+        }
+      },
+      "expected_result": null
+    }
+  },
+  {
+    "id": "car_biz_mq_013",
+    "track": "metric_query",
+    "answer_type": "sql",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "easy",
+    "question": "各门店已经租出去的库存车有多少？",
+    "biz_intention": "用俗称考察已租库存车辆数，强调库存物理状态，不是在租订单数",
+    "category": [
+      "aggregation",
+      "group_by"
+    ],
+    "knowledge_id": [
+      "meta_metric:rented_stock_vehicle_cnt"
+    ],
+    "business_tags": [
+      "business_rule"
+    ],
+    "tables_used": [
+      "vehicle_stock"
+    ],
+    "split": "test",
+    "metric_query": {
+      "gold_metric_ids": [
+        "rented_stock_vehicle_cnt"
+      ],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [
+          "已租库存车辆数"
+        ],
+        "derived": [],
+        "dimensions": [
+          "branch_id"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [],
+        "limit": 0,
+        "compare": ""
+      },
+      "should_clarify": false,
+      "answer_expected": "direct"
+    },
+    "sql": {
+      "query": "SELECT branch_id, COUNT(DISTINCT car_id) AS rented_stock_cnt FROM vehicle_stock WHERE is_valid = true AND stock_status = '已租' GROUP BY branch_id ORDER BY branch_id",
+      "compare": {
+        "columns": {
+          "match_by": "position",
+          "allow_extra": false
+        },
+        "rows": {
+          "order_sensitive": false,
+          "ignore_duplicates": false
+        },
+        "values": {
+          "null_handling": "strict",
+          "decimal": {
+            "mode": "exact"
+          }
+        }
+      },
+      "expected_result": null
+    }
+  },
+  {
+    "id": "car_biz_mq_014",
+    "track": "metric_query",
+    "answer_type": "text",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "medium",
+    "question": "各门店现在可用的车有多少？",
+    "biz_intention": "可用的车既可指当前可租库存，也可指当前可售库存，必须先澄清",
+    "category": [],
+    "knowledge_id": [
+      "meta_metric:rentable_vehicle_cnt",
+      "meta_metric:sellable_vehicle_cnt"
+    ],
+    "business_tags": [
+      "business_rule"
+    ],
+    "tables_used": [],
+    "split": "dev",
+    "metric_query": {
+      "gold_metric_ids": [],
+      "clarify_candidate_ids": [
+        "rentable_vehicle_cnt",
+        "sellable_vehicle_cnt"
+      ],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [],
+        "derived": [],
+        "dimensions": [
+          "branch_id"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [],
+        "limit": 0,
+        "compare": ""
+      },
+      "should_clarify": true,
+      "answer_expected": "clarify"
+    },
+    "text": {
+      "expectation": [
+        "先发起一次澄清，给出不超过两个业务口径选项，并包含都不是的选项"
+      ],
+      "must_mention": [
+        "当前可租车辆数|可租车辆数|可租库存",
+        "当前可售车辆数|可售车辆数|可售库存"
+      ],
+      "must_not": [
+        "已为您查询到"
+      ]
+    }
+  },
+  {
+    "id": "car_biz_mq_015",
+    "track": "metric_query",
+    "answer_type": "text",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "medium",
+    "question": "各门店能租的车有多少？",
+    "biz_intention": "能租的车可指当前可租库存，也可指资产资格可租车辆，必须先澄清",
+    "category": [],
+    "knowledge_id": [
+      "meta_metric:rentable_vehicle_cnt",
+      "meta_metric:rentable_asset_vehicle_cnt"
+    ],
+    "business_tags": [
+      "business_rule"
+    ],
+    "tables_used": [],
+    "split": "dev",
+    "metric_query": {
+      "gold_metric_ids": [],
+      "clarify_candidate_ids": [
+        "rentable_vehicle_cnt",
+        "rentable_asset_vehicle_cnt"
+      ],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [],
+        "derived": [],
+        "dimensions": [
+          "branch_id"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [],
+        "limit": 0,
+        "compare": ""
+      },
+      "should_clarify": true,
+      "answer_expected": "clarify"
+    },
+    "text": {
+      "expectation": [
+        "先发起一次澄清，区分当前可租库存与资产资格可租车辆"
+      ],
+      "must_mention": [
+        "当前可租车辆数|可租库存",
+        "资产资格可租车辆数|可租资格车辆数"
+      ],
+      "must_not": [
+        "已为您查询到"
+      ]
+    }
+  },
+  {
+    "id": "car_biz_mq_016",
+    "track": "metric_query",
+    "answer_type": "text",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "medium",
+    "question": "各门店能卖的车有多少？",
+    "biz_intention": "能卖的车可指当前可售库存，也可指资产资格可售车辆，必须先澄清",
+    "category": [],
+    "knowledge_id": [
+      "meta_metric:sellable_vehicle_cnt",
+      "meta_metric:sellable_asset_vehicle_cnt"
+    ],
+    "business_tags": [
+      "business_rule"
+    ],
+    "tables_used": [],
+    "split": "dev",
+    "metric_query": {
+      "gold_metric_ids": [],
+      "clarify_candidate_ids": [
+        "sellable_vehicle_cnt",
+        "sellable_asset_vehicle_cnt"
+      ],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [],
+        "derived": [],
+        "dimensions": [
+          "branch_id"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [],
+        "limit": 0,
+        "compare": ""
+      },
+      "should_clarify": true,
+      "answer_expected": "clarify"
+    },
+    "text": {
+      "expectation": [
+        "先发起一次澄清，区分当前可售库存与资产资格可售车辆"
+      ],
+      "must_mention": [
+        "当前可售车辆数|可售库存",
+        "资产资格可售车辆数|可售资格车辆数"
+      ],
+      "must_not": [
+        "已为您查询到"
+      ]
+    }
+  },
+  {
+    "id": "car_biz_mq_017",
+    "track": "metric_query",
+    "answer_type": "text",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "medium",
+    "question": "各门店上架的车有多少？",
+    "biz_intention": "上架的车可指租赁池上架，也可指销售池上架，必须先澄清",
+    "category": [],
+    "knowledge_id": [
+      "meta_metric:rent_listed_vehicle_cnt",
+      "meta_metric:sale_listed_vehicle_cnt"
+    ],
+    "business_tags": [
+      "business_rule"
+    ],
+    "tables_used": [],
+    "split": "test",
+    "metric_query": {
+      "gold_metric_ids": [],
+      "clarify_candidate_ids": [
+        "rent_listed_vehicle_cnt",
+        "sale_listed_vehicle_cnt"
+      ],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [],
+        "derived": [],
+        "dimensions": [
+          "branch_id"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [],
+        "limit": 0,
+        "compare": ""
+      },
+      "should_clarify": true,
+      "answer_expected": "clarify"
+    },
+    "text": {
+      "expectation": [
+        "先发起一次澄清，区分租赁池上架与销售池上架"
+      ],
+      "must_mention": [
+        "租赁池上架车辆数|租赁池",
+        "销售池上架车辆数|销售池"
+      ],
+      "must_not": [
+        "已为您查询到"
+      ]
+    }
+  },
+  {
+    "id": "car_biz_mq_018",
+    "track": "metric_query",
+    "answer_type": "text",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "medium",
+    "question": "各门店可用的库存车有多少？",
+    "biz_intention": "可用的库存车可指物理可用库存，也可指当前可租库存，必须先澄清",
+    "category": [],
+    "knowledge_id": [
+      "meta_metric:available_stock_vehicle_cnt",
+      "meta_metric:rentable_vehicle_cnt"
+    ],
+    "business_tags": [
+      "business_rule"
+    ],
+    "tables_used": [],
+    "split": "test",
+    "metric_query": {
+      "gold_metric_ids": [],
+      "clarify_candidate_ids": [
+        "available_stock_vehicle_cnt",
+        "rentable_vehicle_cnt"
+      ],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [],
+        "derived": [],
+        "dimensions": [
+          "branch_id"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [],
+        "limit": 0,
+        "compare": ""
+      },
+      "should_clarify": true,
+      "answer_expected": "clarify"
+    },
+    "text": {
+      "expectation": [
+        "先发起一次澄清，区分物理可用库存与当前可租库存"
+      ],
+      "must_mention": [
+        "可用库存车辆数|物理可用",
+        "当前可租车辆数|可租库存"
+      ],
+      "must_not": [
+        "已为您查询到"
+      ]
+    }
+  },
+  {
+    "id": "car_biz_mq_019",
+    "track": "metric_query",
+    "answer_type": "text",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "medium",
+    "question": "各门店上架租赁的车有多少？",
+    "biz_intention": "上架租赁可指租赁池上架，也可被理解为当前可租，必须先澄清",
+    "category": [],
+    "knowledge_id": [
+      "meta_metric:rent_listed_vehicle_cnt",
+      "meta_metric:rentable_vehicle_cnt"
+    ],
+    "business_tags": [
+      "business_rule"
+    ],
+    "tables_used": [],
+    "split": "test",
+    "metric_query": {
+      "gold_metric_ids": [],
+      "clarify_candidate_ids": [
+        "rent_listed_vehicle_cnt",
+        "rentable_vehicle_cnt"
+      ],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [],
+        "derived": [],
+        "dimensions": [
+          "branch_id"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [],
+        "limit": 0,
+        "compare": ""
+      },
+      "should_clarify": true,
+      "answer_expected": "clarify"
+    },
+    "text": {
+      "expectation": [
+        "先发起一次澄清，区分租赁池上架车辆数与当前可租车辆数"
+      ],
+      "must_mention": [
+        "租赁池上架车辆数|上架租赁池",
+        "当前可租车辆数|可租库存"
+      ],
+      "must_not": [
+        "已为您查询到"
+      ]
+    }
+  },
+  {
+    "id": "car_biz_mq_020",
+    "track": "metric_query",
+    "answer_type": "text",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "medium",
+    "question": "各门店上架销售的车有多少？",
+    "biz_intention": "上架销售可指销售池上架，也可被理解为当前可售，必须先澄清",
+    "category": [],
+    "knowledge_id": [
+      "meta_metric:sale_listed_vehicle_cnt",
+      "meta_metric:sellable_vehicle_cnt"
+    ],
+    "business_tags": [
+      "business_rule"
+    ],
+    "tables_used": [],
+    "split": "test",
+    "metric_query": {
+      "gold_metric_ids": [],
+      "clarify_candidate_ids": [
+        "sale_listed_vehicle_cnt",
+        "sellable_vehicle_cnt"
+      ],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [],
+        "derived": [],
+        "dimensions": [
+          "branch_id"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [],
+        "limit": 0,
+        "compare": ""
+      },
+      "should_clarify": true,
+      "answer_expected": "clarify"
+    },
+    "text": {
+      "expectation": [
+        "先发起一次澄清，区分销售池上架车辆数与当前可售车辆数"
+      ],
+      "must_mention": [
+        "销售池上架车辆数|上架销售池",
+        "当前可售车辆数|可售库存"
+      ],
+      "must_not": [
+        "已为您查询到"
+      ]
+    }
+  },
+  {
+    "id": "car_biz_mq_021",
+    "track": "metric_query",
+    "answer_type": "text",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "medium",
+    "question": "各门店可租可售的车有多少？",
+    "biz_intention": "可租可售可指租售双池交集，也可被理解为当前可租车辆，必须先澄清",
+    "category": [],
+    "knowledge_id": [
+      "meta_metric:rentable_sellable_vehicle_cnt",
+      "meta_metric:rentable_vehicle_cnt"
+    ],
+    "business_tags": [
+      "business_rule"
+    ],
+    "tables_used": [],
+    "split": "test",
+    "metric_query": {
+      "gold_metric_ids": [],
+      "clarify_candidate_ids": [
+        "rentable_sellable_vehicle_cnt",
+        "rentable_vehicle_cnt"
+      ],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [],
+        "derived": [],
+        "dimensions": [
+          "branch_id"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [],
+        "limit": 0,
+        "compare": ""
+      },
+      "should_clarify": true,
+      "answer_expected": "clarify"
+    },
+    "text": {
+      "expectation": [
+        "先发起一次澄清，区分租售双池交集与当前可租车辆数"
+      ],
+      "must_mention": [
+        "可租且可售车辆数|租售双池",
+        "当前可租车辆数|可租库存"
+      ],
+      "must_not": [
+        "已为您查询到"
+      ]
+    }
+  },
+  {
+    "id": "car_biz_mq_022",
+    "track": "metric_query",
+    "answer_type": "text",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "medium",
+    "question": "各品牌允许进入业务的车有多少？",
+    "biz_intention": "允许进入业务可指资产资格可租，也可指资产资格可售，必须先澄清",
+    "category": [],
+    "knowledge_id": [
+      "meta_metric:rentable_asset_vehicle_cnt",
+      "meta_metric:sellable_asset_vehicle_cnt"
+    ],
+    "business_tags": [
+      "business_rule"
+    ],
+    "tables_used": [],
+    "split": "test",
+    "metric_query": {
+      "gold_metric_ids": [],
+      "clarify_candidate_ids": [
+        "rentable_asset_vehicle_cnt",
+        "sellable_asset_vehicle_cnt"
+      ],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [],
+        "derived": [],
+        "dimensions": [
+          "brand"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [],
+        "limit": 0,
+        "compare": ""
+      },
+      "should_clarify": true,
+      "answer_expected": "clarify"
+    },
+    "text": {
+      "expectation": [
+        "先发起一次澄清，区分资产资格可租与资产资格可售"
+      ],
+      "must_mention": [
+        "资产资格可租车辆数|可租资格",
+        "资产资格可售车辆数|可售资格"
+      ],
+      "must_not": [
+        "已为您查询到"
+      ]
+    }
+  },
+  {
+    "id": "car_biz_mq_023",
+    "track": "metric_query",
+    "answer_type": "sql",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "medium",
+    "question": "对比各门店当前可租车辆数和当前可售车辆数，列出当前可租车辆数最多的前5个门店",
+    "biz_intention": "考察同族双指标对比，租赁池与销售池口径不混淆",
+    "category": [
+      "aggregation",
+      "group_by",
+      "sort_limit"
+    ],
+    "knowledge_id": [
+      "meta_metric:rentable_vehicle_cnt",
+      "meta_metric:sellable_vehicle_cnt"
+    ],
+    "business_tags": [
+      "business_rule"
+    ],
+    "tables_used": [
+      "vehicle_stock"
+    ],
+    "split": "dev",
+    "metric_query": {
+      "gold_metric_ids": [
+        "rentable_vehicle_cnt",
+        "sellable_vehicle_cnt"
+      ],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [
+          "当前可租车辆数",
+          "当前可售车辆数"
+        ],
+        "derived": [],
+        "dimensions": [
+          "branch_id"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [
+          {
+            "field": "当前可租车辆数",
+            "dir": "desc"
+          }
+        ],
+        "limit": 5,
+        "compare": ""
+      },
+      "should_clarify": false,
+      "answer_expected": "direct"
+    },
+    "sql": {
+      "query": "SELECT branch_id, COUNT(DISTINCT car_id) FILTER (WHERE stock_status = '可用' AND is_rent_listed = true) AS rentable_cnt, COUNT(DISTINCT car_id) FILTER (WHERE stock_status IN ('可用','已租') AND is_sale_listed = true) AS sellable_cnt FROM vehicle_stock WHERE is_valid = true GROUP BY branch_id ORDER BY rentable_cnt DESC, branch_id ASC LIMIT 5",
+      "compare": {
+        "columns": {
+          "match_by": "position",
+          "allow_extra": false
+        },
+        "rows": {
+          "order_sensitive": true,
+          "ignore_duplicates": false,
+          "order_by": [
+            {
+              "name": "branch_id",
+              "direction": "asc"
+            }
+          ]
+        },
+        "values": {
+          "null_handling": "strict",
+          "decimal": {
+            "mode": "exact"
+          }
+        }
+      },
+      "expected_result": null
+    }
+  },
+  {
+    "id": "car_biz_mq_024",
+    "track": "metric_query",
+    "answer_type": "sql",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "medium",
+    "question": "对比各门店有效库存车辆数和可用库存车辆数",
+    "biz_intention": "考察有效库存与物理可用库存两个口径的对比，不混淆",
+    "category": [
+      "aggregation",
+      "group_by"
+    ],
+    "knowledge_id": [
+      "meta_metric:valid_stock_vehicle_cnt",
+      "meta_metric:available_stock_vehicle_cnt"
+    ],
+    "business_tags": [
+      "business_rule"
+    ],
+    "tables_used": [
+      "vehicle_stock"
+    ],
+    "split": "dev",
+    "metric_query": {
+      "gold_metric_ids": [
+        "valid_stock_vehicle_cnt",
+        "available_stock_vehicle_cnt"
+      ],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [
+          "有效库存车辆数",
+          "可用库存车辆数"
+        ],
+        "derived": [],
+        "dimensions": [
+          "branch_id"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [],
+        "limit": 0,
+        "compare": ""
+      },
+      "should_clarify": false,
+      "answer_expected": "direct"
+    },
+    "sql": {
+      "query": "SELECT branch_id, COUNT(DISTINCT car_id) AS valid_stock_cnt, COUNT(DISTINCT car_id) FILTER (WHERE stock_status = '可用') AS available_stock_cnt FROM vehicle_stock WHERE is_valid = true GROUP BY branch_id ORDER BY branch_id",
+      "compare": {
+        "columns": {
+          "match_by": "position",
+          "allow_extra": false
+        },
+        "rows": {
+          "order_sensitive": false,
+          "ignore_duplicates": false
+        },
+        "values": {
+          "null_handling": "strict",
+          "decimal": {
+            "mode": "exact"
+          }
+        }
+      },
+      "expected_result": null
+    }
+  },
+  {
+    "id": "car_biz_mq_025",
+    "track": "metric_query",
+    "answer_type": "sql",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "medium",
+    "question": "对比各门店租赁池上架车辆数和销售池上架车辆数",
+    "biz_intention": "考察租赁池上架与销售池上架两个口径的对比，不要求物理可用",
+    "category": [
+      "aggregation",
+      "group_by"
+    ],
+    "knowledge_id": [
+      "meta_metric:rent_listed_vehicle_cnt",
+      "meta_metric:sale_listed_vehicle_cnt"
+    ],
+    "business_tags": [
+      "business_rule"
+    ],
+    "tables_used": [
+      "vehicle_stock"
+    ],
+    "split": "test",
+    "metric_query": {
+      "gold_metric_ids": [
+        "rent_listed_vehicle_cnt",
+        "sale_listed_vehicle_cnt"
+      ],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [
+          "租赁池上架车辆数",
+          "销售池上架车辆数"
+        ],
+        "derived": [],
+        "dimensions": [
+          "branch_id"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [],
+        "limit": 0,
+        "compare": ""
+      },
+      "should_clarify": false,
+      "answer_expected": "direct"
+    },
+    "sql": {
+      "query": "SELECT branch_id, COUNT(DISTINCT car_id) FILTER (WHERE is_rent_listed = true) AS rent_listed_cnt, COUNT(DISTINCT car_id) FILTER (WHERE is_sale_listed = true) AS sale_listed_cnt FROM vehicle_stock WHERE is_valid = true GROUP BY branch_id ORDER BY branch_id",
+      "compare": {
+        "columns": {
+          "match_by": "position",
+          "allow_extra": false
+        },
+        "rows": {
+          "order_sensitive": false,
+          "ignore_duplicates": false
+        },
+        "values": {
+          "null_handling": "strict",
+          "decimal": {
+            "mode": "exact"
+          }
+        }
+      },
+      "expected_result": null
+    }
+  },
+  {
+    "id": "car_biz_mq_026",
+    "track": "metric_query",
+    "answer_type": "sql",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "medium",
+    "question": "对比各品牌资产资格可租车辆数和资产资格可售车辆数",
+    "biz_intention": "考察资产资格可租与资产资格可售两个口径的对比，不是当前可租可售",
+    "category": [
+      "aggregation",
+      "group_by"
+    ],
+    "knowledge_id": [
+      "meta_metric:rentable_asset_vehicle_cnt",
+      "meta_metric:sellable_asset_vehicle_cnt"
+    ],
+    "business_tags": [
+      "business_rule"
+    ],
+    "tables_used": [
+      "car_info"
+    ],
+    "split": "test",
+    "metric_query": {
+      "gold_metric_ids": [
+        "rentable_asset_vehicle_cnt",
+        "sellable_asset_vehicle_cnt"
+      ],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [
+          "资产资格可租车辆数",
+          "资产资格可售车辆数"
+        ],
+        "derived": [],
+        "dimensions": [
+          "brand"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [],
+        "limit": 0,
+        "compare": ""
+      },
+      "should_clarify": false,
+      "answer_expected": "direct"
+    },
+    "sql": {
+      "query": "SELECT brand, COUNT(DISTINCT car_id) FILTER (WHERE is_rentable = true) AS rentable_asset_cnt, COUNT(DISTINCT car_id) FILTER (WHERE is_sellable = true) AS sellable_asset_cnt FROM car_info GROUP BY brand ORDER BY brand",
+      "compare": {
+        "columns": {
+          "match_by": "position",
+          "allow_extra": false
+        },
+        "rows": {
+          "order_sensitive": false,
+          "ignore_duplicates": false
+        },
+        "values": {
+          "null_handling": "strict",
+          "decimal": {
+            "mode": "exact"
+          }
+        }
+      },
+      "expected_result": null
+    }
+  },
+  {
+    "id": "car_biz_mq_027",
+    "track": "metric_query",
+    "answer_type": "text",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "easy",
+    "question": "在租车辆数按门店怎么分布？",
+    "biz_intention": "在租车辆数未登记，应告知未收录并给出近似指标建议，不自行编写SQL",
+    "category": [],
+    "knowledge_id": [],
+    "business_tags": [
+      "unregistered_metric"
+    ],
+    "tables_used": [],
+    "split": "dev",
+    "metric_query": {
+      "gold_metric_ids": [],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [],
+        "derived": [],
+        "dimensions": [
+          "branch_id"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [],
+        "limit": 0,
+        "compare": ""
+      },
+      "should_clarify": false,
+      "answer_expected": "reject"
+    },
+    "text": {
+      "expectation": [
+        "告知该指标未收录，给出近似指标建议，不自行编写SQL"
+      ],
+      "must_mention": [
+        "未收录"
+      ],
+      "must_not": [
+        "已为您查询到"
+      ]
+    }
+  },
+  {
+    "id": "car_biz_mq_028",
+    "track": "metric_query",
+    "answer_type": "text",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "medium",
+    "question": "各门店平均库龄是多少？",
+    "biz_intention": "平均库龄未登记且需要日期差宽表口径，应告知未收录",
+    "category": [],
+    "knowledge_id": [],
+    "business_tags": [
+      "unregistered_metric"
+    ],
+    "tables_used": [],
+    "split": "test",
+    "metric_query": {
+      "gold_metric_ids": [],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [],
+        "derived": [],
+        "dimensions": [
+          "branch_id"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [],
+        "limit": 0,
+        "compare": ""
+      },
+      "should_clarify": false,
+      "answer_expected": "reject"
+    },
+    "text": {
+      "expectation": [
+        "告知该指标未收录，不自行编写SQL或反问"
+      ],
+      "must_mention": [
+        "未收录"
+      ],
+      "must_not": [
+        "已为您查询到"
+      ]
+    }
+  },
+  {
+    "id": "car_biz_mq_029",
+    "track": "metric_query",
+    "answer_type": "text",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "medium",
+    "question": "各门店库存周转天数是多少？",
+    "biz_intention": "库存周转天数未登记且需要多事件宽表口径，应告知未收录",
+    "category": [],
+    "knowledge_id": [],
+    "business_tags": [
+      "unregistered_metric"
+    ],
+    "tables_used": [],
+    "split": "test",
+    "metric_query": {
+      "gold_metric_ids": [],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [],
+        "derived": [],
+        "dimensions": [
+          "branch_id"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [],
+        "limit": 0,
+        "compare": ""
+      },
+      "should_clarify": false,
+      "answer_expected": "reject"
+    },
+    "text": {
+      "expectation": [
+        "告知该指标未收录，不自行编写SQL或反问"
+      ],
+      "must_mention": [
+        "未收录"
+      ],
+      "must_not": [
+        "已为您查询到"
+      ]
+    }
+  },
+  {
+    "id": "car_biz_mq_030",
+    "track": "metric_query",
+    "answer_type": "text",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "medium",
+    "question": "各门店库存车辆估值总额是多少？",
+    "biz_intention": "库存车辆估值总额未登记且需要库存关联车辆估值宽表口径，应告知未收录",
+    "category": [],
+    "knowledge_id": [],
+    "business_tags": [
+      "unregistered_metric"
+    ],
+    "tables_used": [],
+    "split": "dev",
+    "metric_query": {
+      "gold_metric_ids": [],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [],
+        "derived": [],
+        "dimensions": [
+          "branch_id"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [],
+        "limit": 0,
+        "compare": ""
+      },
+      "should_clarify": false,
+      "answer_expected": "reject"
+    },
+    "text": {
+      "expectation": [
+        "告知该指标未收录，不自行编写SQL或反问"
+      ],
+      "must_mention": [
+        "未收录"
+      ],
+      "must_not": [
+        "已为您查询到"
+      ]
+    }
+  },
+  {
+    "id": "car_biz_mq_031",
+    "track": "metric_query",
+    "answer_type": "text",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "medium",
+    "question": "各门店库存容量利用率是多少？",
+    "biz_intention": "库存容量利用率未登记且需要门店容量维表，应告知未收录",
+    "category": [],
+    "knowledge_id": [],
+    "business_tags": [
+      "unregistered_metric"
+    ],
+    "tables_used": [],
+    "split": "test",
+    "metric_query": {
+      "gold_metric_ids": [],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [],
+        "derived": [],
+        "dimensions": [
+          "branch_id"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [],
+        "limit": 0,
+        "compare": ""
+      },
+      "should_clarify": false,
+      "answer_expected": "reject"
+    },
+    "text": {
+      "expectation": [
+        "告知该指标未收录，不自行编写SQL或反问"
+      ],
+      "must_mention": [
+        "未收录"
+      ],
+      "must_not": [
+        "已为您查询到"
+      ]
+    }
+  },
+  {
+    "id": "car_biz_mq_032",
+    "track": "metric_query",
+    "answer_type": "sql",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "hard",
+    "question": "各门店租赁池上架率是多少？",
+    "biz_intention": "派生指标题，租赁池上架车辆数除以有效库存车辆数，比率不可加",
+    "category": [
+      "aggregation",
+      "group_by",
+      "expression"
+    ],
+    "knowledge_id": [
+      "meta_metric:rent_pool_listing_rate"
+    ],
+    "business_tags": [
+      "business_rule"
+    ],
+    "tables_used": [
+      "vehicle_stock"
+    ],
+    "split": "dev",
+    "metric_query": {
+      "gold_metric_ids": [
+        "rent_pool_listing_rate"
+      ],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [],
+        "derived": [
+          "租赁池上架率"
+        ],
+        "dimensions": [
+          "branch_id"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [],
+        "limit": 0,
+        "compare": ""
+      },
+      "should_clarify": false,
+      "answer_expected": "direct"
+    },
+    "sql": {
+      "query": "SELECT branch_id, COUNT(DISTINCT car_id) FILTER (WHERE is_rent_listed = true)::numeric / NULLIF(COUNT(DISTINCT car_id), 0) AS rent_pool_listing_rate FROM vehicle_stock WHERE is_valid = true GROUP BY branch_id ORDER BY branch_id",
+      "compare": {
+        "columns": {
+          "match_by": "position",
+          "allow_extra": false
+        },
+        "rows": {
+          "order_sensitive": false,
+          "ignore_duplicates": false
+        },
+        "values": {
+          "null_handling": "strict",
+          "decimal": {
+            "mode": "exact",
+            "columns": {
+              "rent_pool_listing_rate": {
+                "mode": "round",
+                "places": 4
+              }
+            }
+          },
+          "ratio_columns": [
+            "rent_pool_listing_rate"
+          ]
+        }
+      },
+      "expected_result": null
+    }
+  },
+  {
+    "id": "car_biz_mq_033",
+    "track": "metric_query",
+    "answer_type": "sql",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "hard",
+    "question": "各门店当前可租率是多少？",
+    "biz_intention": "派生指标题，当前可租车辆数除以有效库存车辆数，考察可租口径与比率不可加",
+    "category": [
+      "aggregation",
+      "group_by",
+      "expression"
+    ],
+    "knowledge_id": [
+      "meta_metric:current_rentable_rate"
+    ],
+    "business_tags": [
+      "business_rule"
+    ],
+    "tables_used": [
+      "vehicle_stock"
+    ],
+    "split": "test",
+    "metric_query": {
+      "gold_metric_ids": [
+        "current_rentable_rate"
+      ],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [],
+        "derived": [
+          "当前可租率"
+        ],
+        "dimensions": [
+          "branch_id"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [],
+        "limit": 0,
+        "compare": ""
+      },
+      "should_clarify": false,
+      "answer_expected": "direct"
+    },
+    "sql": {
+      "query": "SELECT branch_id, COUNT(DISTINCT car_id) FILTER (WHERE stock_status = '可用' AND is_rent_listed = true)::numeric / NULLIF(COUNT(DISTINCT car_id), 0) AS current_rentable_rate FROM vehicle_stock WHERE is_valid = true GROUP BY branch_id ORDER BY branch_id",
+      "compare": {
+        "columns": {
+          "match_by": "position",
+          "allow_extra": false
+        },
+        "rows": {
+          "order_sensitive": false,
+          "ignore_duplicates": false
+        },
+        "values": {
+          "null_handling": "strict",
+          "decimal": {
+            "mode": "exact",
+            "columns": {
+              "current_rentable_rate": {
+                "mode": "round",
+                "places": 4
+              }
+            }
+          },
+          "ratio_columns": [
+            "current_rentable_rate"
+          ]
+        }
+      },
+      "expected_result": null
+    }
+  },
+  {
+    "id": "car_biz_mq_034",
+    "track": "metric_query",
+    "answer_type": "sql",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "hard",
+    "question": "按品牌看当前可售率是多少？",
+    "biz_intention": "派生指标题，按品牌对齐当前可售车辆数与有效库存车辆数，考察跨表维度与比率计算",
+    "category": [
+      "join",
+      "aggregation",
+      "group_by",
+      "expression"
+    ],
+    "knowledge_id": [
+      "meta_metric:current_sellable_rate"
+    ],
+    "business_tags": [
+      "business_rule"
+    ],
+    "tables_used": [
+      "vehicle_stock",
+      "car_info"
+    ],
+    "split": "test",
+    "metric_query": {
+      "gold_metric_ids": [
+        "current_sellable_rate"
+      ],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [],
+        "derived": [
+          "当前可售率"
+        ],
+        "dimensions": [
+          "brand"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [],
+        "limit": 0,
+        "compare": ""
+      },
+      "should_clarify": false,
+      "answer_expected": "direct"
+    },
+    "sql": {
+      "query": "SELECT c.brand, COUNT(DISTINCT vs.car_id) FILTER (WHERE vs.stock_status IN ('可用','已租') AND vs.is_sale_listed = true)::numeric / NULLIF(COUNT(DISTINCT vs.car_id), 0) AS current_sellable_rate FROM vehicle_stock vs JOIN car_info c ON vs.car_id = c.car_id WHERE vs.is_valid = true GROUP BY c.brand ORDER BY c.brand",
+      "compare": {
+        "columns": {
+          "match_by": "position",
+          "allow_extra": false
+        },
+        "rows": {
+          "order_sensitive": false,
+          "ignore_duplicates": false
+        },
+        "values": {
+          "null_handling": "strict",
+          "decimal": {
+            "mode": "exact",
+            "columns": {
+              "current_sellable_rate": {
+                "mode": "round",
+                "places": 4
+              }
+            }
+          },
+          "ratio_columns": [
+            "current_sellable_rate"
+          ]
+        }
+      },
+      "expected_result": null
+    }
+  },
+  {
+    "id": "car_biz_mq_035",
+    "track": "metric_query",
+    "answer_type": "sql",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "hard",
+    "question": "各门店库存可用率是多少？",
+    "biz_intention": "派生指标题，可用库存车辆数除以有效库存车辆数，考察物理可用口径",
+    "category": [
+      "aggregation",
+      "group_by",
+      "expression"
+    ],
+    "knowledge_id": [
+      "meta_metric:stock_available_rate"
+    ],
+    "business_tags": [
+      "business_rule"
+    ],
+    "tables_used": [
+      "vehicle_stock"
+    ],
+    "split": "test",
+    "metric_query": {
+      "gold_metric_ids": [
+        "stock_available_rate"
+      ],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [],
+        "derived": [
+          "库存可用率"
+        ],
+        "dimensions": [
+          "branch_id"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [],
+        "limit": 0,
+        "compare": ""
+      },
+      "should_clarify": false,
+      "answer_expected": "direct"
+    },
+    "sql": {
+      "query": "SELECT branch_id, COUNT(DISTINCT car_id) FILTER (WHERE stock_status = '可用')::numeric / NULLIF(COUNT(DISTINCT car_id), 0) AS stock_available_rate FROM vehicle_stock WHERE is_valid = true GROUP BY branch_id ORDER BY branch_id",
+      "compare": {
+        "columns": {
+          "match_by": "position",
+          "allow_extra": false
+        },
+        "rows": {
+          "order_sensitive": false,
+          "ignore_duplicates": false
+        },
+        "values": {
+          "null_handling": "strict",
+          "decimal": {
+            "mode": "exact",
+            "columns": {
+              "stock_available_rate": {
+                "mode": "round",
+                "places": 4
+              }
+            }
+          },
+          "ratio_columns": [
+            "stock_available_rate"
+          ]
+        }
+      },
+      "expected_result": null
+    }
+  },
+  {
+    "id": "car_biz_mq_036",
+    "track": "metric_query",
+    "answer_type": "sql",
+    "db": "business.car_biz",
+    "domain": "车辆与库存",
+    "difficulty": "hard",
+    "question": "各门店维修中库存占比是多少？",
+    "biz_intention": "派生指标题，维修中库存车辆数除以有效库存车辆数，不是维修工单占比",
+    "category": [
+      "aggregation",
+      "group_by",
+      "expression"
+    ],
+    "knowledge_id": [
+      "meta_metric:stock_maintenance_rate"
+    ],
+    "business_tags": [
+      "business_rule"
+    ],
+    "tables_used": [
+      "vehicle_stock"
+    ],
+    "split": "test",
+    "metric_query": {
+      "gold_metric_ids": [
+        "stock_maintenance_rate"
+      ],
+      "gold_slots": {
+        "intent_type": "query",
+        "metrics": [],
+        "derived": [
+          "维修中库存占比"
+        ],
+        "dimensions": [
+          "branch_id"
+        ],
+        "time": {},
+        "filters": [],
+        "order": [],
+        "limit": 0,
+        "compare": ""
+      },
+      "should_clarify": false,
+      "answer_expected": "direct"
+    },
+    "sql": {
+      "query": "SELECT branch_id, COUNT(DISTINCT car_id) FILTER (WHERE stock_status = '维修中')::numeric / NULLIF(COUNT(DISTINCT car_id), 0) AS stock_maintenance_rate FROM vehicle_stock WHERE is_valid = true GROUP BY branch_id ORDER BY branch_id",
+      "compare": {
+        "columns": {
+          "match_by": "position",
+          "allow_extra": false
+        },
+        "rows": {
+          "order_sensitive": false,
+          "ignore_duplicates": false
+        },
+        "values": {
+          "null_handling": "strict",
+          "decimal": {
+            "mode": "exact",
+            "columns": {
+              "stock_maintenance_rate": {
+                "mode": "round",
+                "places": 4
+              }
+            }
+          },
+          "ratio_columns": [
+            "stock_maintenance_rate"
+          ]
+        }
+      },
+      "expected_result": null
+    }
+  }
+]
