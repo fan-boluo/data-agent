@@ -15,25 +15,17 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query, Request
 
-from codegenx.ai_service.semantic.catalog import catalog_service
-from codegenx.ai_service.semantic.catalog.catalog_request import (
-    ColumnBatchUpdateRequest,
-    ColumnUpdateRequest,
-    RelationBatchUpdateRequest,
-    RelationUpdateRequest,
-    TableUpdateRequest,
-)
-from codegenx.ai_service.semantic.catalog.catalog_vo import (
-    ColumnOptionVO,
-    ColumnVO,
-    DatasourceVO,
-    RelationVO,
-    SchemaVO,
-    TableVO,
-)
 from codegenx.ai_service.semantic.collection import crawl_service
 from codegenx.ai_service.semantic.collection.crawl_request import CrawlRequest
 from codegenx.ai_service.semantic.collection.crawl_vo import CrawlSummaryVO
+from codegenx.ai_service.semantic.column import column_service
+from codegenx.ai_service.semantic.column.column_request import (
+    ColumnBatchUpdateRequest,
+    ColumnUpdateRequest,
+)
+from codegenx.ai_service.semantic.column.column_vo import ColumnOptionVO, ColumnVO
+from codegenx.ai_service.semantic.datasource import datasource_service
+from codegenx.ai_service.semantic.datasource.datasource_vo import DatasourceVO, SchemaVO
 from codegenx.ai_service.semantic.metrics import metric_service
 from codegenx.ai_service.semantic.metrics.metric_request import MetricCreateRequest, MetricUpdateRequest
 from codegenx.ai_service.semantic.metrics.metric_vo import MetricVO
@@ -54,6 +46,15 @@ from codegenx.ai_service.semantic.policy.policy_vo import (
 )
 from codegenx.ai_service.semantic.readiness import readiness_service
 from codegenx.ai_service.semantic.readiness.readiness_vo import DatasourceReadinessVO
+from codegenx.ai_service.semantic.relation import relation_service
+from codegenx.ai_service.semantic.relation.relation_request import (
+    RelationBatchUpdateRequest,
+    RelationUpdateRequest,
+)
+from codegenx.ai_service.semantic.relation.relation_vo import RelationVO
+from codegenx.ai_service.semantic.table import table_service
+from codegenx.ai_service.semantic.table.table_request import TableUpdateRequest
+from codegenx.ai_service.semantic.table.table_vo import TableVO
 from codegenx.gateway.middleware.auth import get_login_user, require_role
 from codegenx.gateway.middleware.jwt_auth import JWTUser
 from codegenx.user_service.role import repository as role_repo
@@ -103,13 +104,13 @@ async def list_datasources():
 
     admin 与 biz_db_admin 均可读；业务角色「所属业务库」下拉依赖此接口。
     """
-    return success(data=await catalog_service.list_datasources())
+    return success(data=await datasource_service.list_datasources())
 
 
 @semantic_admin_router.get("/schemas", response_model=BaseResponse[list[SchemaVO]])
 async def list_schemas(datasource_id: int = Query(alias="datasourceId")):
     """数据源下的 schema 清单（含有效表数），供表列表筛选与采集范围选择。"""
-    return success(data=await catalog_service.list_schemas(datasource_id))
+    return success(data=await datasource_service.list_schemas(datasource_id))
 
 
 # ═══════════════════════════════════════════════════════════
@@ -123,12 +124,12 @@ async def list_tables(
     keyword: str = Query(default=""),
     schema: str = Query(default=""),
 ):
-    return success(data=await catalog_service.list_tables(datasource_id, keyword, schema))
+    return success(data=await table_service.list_tables(datasource_id, keyword, schema))
 
 
 @semantic_admin_router.get("/tables/{table_id}/columns", response_model=BaseResponse[list[ColumnVO]])
 async def list_table_columns(table_id: int):
-    return success(data=await catalog_service.list_table_columns(table_id))
+    return success(data=await column_service.list_table_columns(table_id))
 
 
 @semantic_admin_router.get("/columns", response_model=BaseResponse[list[ColumnOptionVO]])
@@ -137,19 +138,19 @@ async def list_datasource_columns(
     schema: str = Query(default=""),
 ):
     """扁平列选项：指标表单选择默认时间字段 / 维度时使用；schema 为空表示整库。"""
-    return success(data=await catalog_service.list_datasource_columns(datasource_id, schema))
+    return success(data=await column_service.list_datasource_columns(datasource_id, schema))
 
 
 @semantic_admin_router.patch("/tables/{table_id}", response_model=BaseResponse[bool])
 async def update_table(table_id: int, payload: TableUpdateRequest):
-    await catalog_service.update_table(table_id, payload.comment, payload.business_desc)
+    await table_service.update_table(table_id, payload.comment, payload.business_desc)
     return success(data=True)
 
 
 @semantic_admin_router.patch("/columns/batch", response_model=BaseResponse[int])
 async def batch_update_columns(payload: ColumnBatchUpdateRequest):
     """整表列标注统一保存，返回本次写入列数。"""
-    count = await catalog_service.batch_update_columns(
+    count = await column_service.batch_update_columns(
         [(c.id, c.role, c.default_agg, c.synonyms, c.value_domain) for c in payload.columns]
     )
     return success(data=count)
@@ -157,7 +158,7 @@ async def batch_update_columns(payload: ColumnBatchUpdateRequest):
 
 @semantic_admin_router.patch("/columns/{column_id}", response_model=BaseResponse[bool])
 async def update_column(column_id: int, payload: ColumnUpdateRequest):
-    await catalog_service.update_column(
+    await column_service.update_column(
         column_id, payload.role, payload.default_agg, payload.synonyms, payload.value_domain
     )
     return success(data=True)
@@ -250,19 +251,19 @@ async def list_relations(
     schema: str = Query(default=""),
 ):
     """关系边列表；schema 为空表示全部，否则起点或终点落在该 schema 即命中。"""
-    return success(data=await catalog_service.list_relations(datasource_id, schema))
+    return success(data=await relation_service.list_relations(datasource_id, schema))
 
 
 @semantic_admin_router.patch("/relations/{relation_id}", response_model=BaseResponse[bool])
 async def update_relation(relation_id: int, payload: RelationUpdateRequest):
-    await catalog_service.set_relation_verified(relation_id, payload.verified)
+    await relation_service.set_relation_verified(relation_id, payload.verified)
     return success(data=True)
 
 
 @semantic_admin_router.patch("/relations/batch/verified", response_model=BaseResponse[int])
 async def batch_update_relations(payload: RelationBatchUpdateRequest):
     """批量核验：relationIds 为空则整库按 verified 值翻转，返回命中行数。"""
-    count = await catalog_service.batch_set_relation_verified(
+    count = await relation_service.batch_set_relation_verified(
         payload.datasource_id, payload.verified, payload.relation_ids
     )
     return success(data=count)
