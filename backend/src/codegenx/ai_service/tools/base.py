@@ -62,6 +62,19 @@ class ToolSession:
             current_db=state.current_db,
         )
 
+    @classmethod
+    def from_state(cls, state: Any) -> "ToolSession":
+        """从会话状态对象直接构造：state 在手时不再按 session_id 二次解析。"""
+        if state is None:
+            return cls()
+        return cls(
+            session_id=str(getattr(state, "session_id", "") or ""),
+            request_id=str(getattr(state, "request_id", "") or ""),
+            app_id=str(getattr(state, "app_id", "") or "main"),
+            user_id=str(getattr(state, "user_id", "") or ""),
+            current_db=getattr(state, "current_db", None),
+        )
+
     @property
     def db_name(self) -> str:
         return self.current_db.split(".", 1)[0] if self.current_db and "." in self.current_db else ""

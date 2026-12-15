@@ -17,6 +17,7 @@ import asyncio
 import re
 import time
 import uuid
+from collections.abc import Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Any, Callable
@@ -134,6 +135,39 @@ def assess_tool_call(
 # ── 通用交互闸门（审批 / 用户交互 / 未来新交互场景共用一个类） ──────────────
 
 
+@dataclass(frozen=True)
+class AskOption:
+    """交互卡选项（固化格式）。"""
+
+    value: str  # 回传通道匹配键（点选回传 value）
+    label: str  # 展示名
+    desc: str = ""  # 差异说明一句话
+
+
+@dataclass(frozen=True)
+class AskPayload:
+    """交互卡 payload（固化）：构建方直接产出本类，调用点零格式转换。
+
+    闸门内部统一 to_dict() 后透传前端（SSE 事件 / pending 留痕 / 回传校验
+    共用同一 dict 形态：question / options[{value,label,desc}] / allow_input / title）。
+    """
+
+    question: str
+    options: tuple[AskOption, ...] = ()
+    allow_input: bool = True
+    title: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "title": self.title,
+            "question": self.question,
+            "options": [
+                {"value": o.value, "label": o.label, "desc": o.desc} for o in self.options
+            ],
+            "allow_input": self.allow_input,
+        }
+
+
 @dataclass
 class UserReply:
     """一次用户交互的回执（通用）。
@@ -201,16 +235,21 @@ class UserAskGate:
     async def request(
         self,
         session_state: RuntimeSessionState,
-        payload: dict[str, Any],
+        payload: AskPayload | Mapping[str, Any],
         *,
         tool_call_id: str = "",
         timeout: float | None = None,
     ) -> UserReply:
-        """挂起等待用户回复；timeout 仅在覆盖配置默认值时传。"""
+        """挂起等待用户回复；timeout 仅在覆盖配置默认值时传。
+
+        payload 接受固化 AskPayload（推荐）或既有 dict 形态（兼容），
+        内部统一转为 dict 透传。
+        """
         if not self._enabled():
             return self._bypass_reply()
         timeout = float(timeout if timeout is not None else self._timeout())
 
+        payload_dict = payload.to_dict() if isinstance(payload, AskPayload) else dict(payload)
         ask_id = uuid.uuid4().hex[:12]
         pending = PendingAsk(
             ask_id=ask_id,
@@ -218,14 +257,14 @@ class UserAskGate:
             session_id=session_state.session_id,
             request_id=session_state.request_id,
             tool_call_id=tool_call_id,
-            payload=dict(payload),
+            payload=payload_dict,
             future=asyncio.get_running_loop().create_future(),
         )
         self._pending[ask_id] = pending
         # 会话侧留痕（可查询/排障；future 本体不外泄）
         session_state.pending_asks[ask_id] = {
             "kind": self.kind,
-            "payload": dict(payload),
+            "payload": payload_dict,
             "created_at": pending.created_at,
         }
         try:
@@ -235,7 +274,7 @@ class UserAskGate:
                 self.kind,
                 ask_id,
                 timeout,
-                sorted(payload.keys()),
+                sorted(payload_dict.keys()),
             )
             return await self._wait(pending, session_state, timeout)
         finally:

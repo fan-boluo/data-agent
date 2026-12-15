@@ -1,8 +1,12 @@
-"""B1 消歧子包：多路召回融合 + LLM listwise rerank + 三档决策 + 澄清卡。
+"""B1 指标消歧子包：判定 → 澄清结算 → Agent 精简视图。
 
-对外只暴露 disambiguate() 用例，纯决策函数供本包子模块与单测直接使用。
+对外唯一入口 resolve_metrics()；需要替换澄清器时用 MetricDisambiguator。
+纯决策函数（decision / rerank）供本包子模块与单测直接使用。
 """
 
-from codegenx.ai_service.semantic.retrieval.disambiguate.disambiguate_service import disambiguate
+from codegenx.ai_service.semantic.retrieval.disambiguate.disambiguate_service import (
+    MetricDisambiguator,
+    resolve_metrics,
+)
 
-__all__ = ["disambiguate"]
+__all__ = ["resolve_metrics", "MetricDisambiguator"]

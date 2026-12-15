@@ -38,7 +38,8 @@ class DateExploreAgent(BaseReActAgent):
             "  ① 不确定有哪些表 → search_tables（按问题关键词粗召回）；",
             "  ② 已知表名想看列/类型/主键/注释 → describe_table_card（精读）；",
             "  ③ 多表 JOIN 前**必须** find_join_path 确认连接键，禁止自行猜测；",
-            "  ④ 业务口径不明 → search_metrics（指标名/同义词/口径/表达式）。",
+            "  ④ 指标名对齐/歧义 → resolve_metrics（别名精确+多路检索+澄清，返回可填 intent 的逻辑名与证据）；"
+            "仅想浏览口径定义（表达式/默认过滤）时才用 search_metrics。",
             "**禁止**把 SELECT ... FROM information_schema.tables/columns 作为首选手段——",
             "这属于绕过语义层的自探，每次自探都会引入 schema 名称猜测（business/dvdrental 等）和 LLM 额外推理开销。",
             "只有在语义层工具返回失败或未召回任何结果时，才允许 information_schema 作为兜底手段。",

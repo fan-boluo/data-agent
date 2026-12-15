@@ -204,61 +204,53 @@ async def search_metrics(
     return [MetricHit.from_row(dict(r)) for r in rows]
 
 
-async def search_metrics_alias_exact(
-    query: str,
+_ALIAS_MATCH_SQL = f"""
+SELECT m.id, m.name, m.biz_name, m.synonyms, m.definition, m.expression, m.default_filters,
+       m.grain, m.dimensions, m.status, m.family_id, m.discriminator, m.confusable_with,
+       m.examples, m.table_name
+FROM {SCHEMA}.meta_metric m
+WHERE m.datasource_id = $1
+  AND m.status = 'verified'
+  AND (
+    lower(m.name) = ANY($2::text[])
+    OR lower(coalesce(m.biz_name, '')) = ANY($2::text[])
+    OR EXISTS (SELECT 1 FROM unnest(m.synonyms) AS syn WHERE lower(syn) = ANY($2::text[]))
+  )
+ORDER BY m.id
+"""
+
+
+async def search_metrics_alias_batch(
+    names: list[str],
     *,
     datasource: str | None = None,
-    top_k: int = 3,
-) -> list[MetricHit]:
-    """别名精确通道：业务名 / 指标名 / synonyms 与 query 全等（大小写不敏感），命中即置顶。
+) -> dict[str, list[MetricHit]]:
+    """别名精确批量通道：name / biz_name / synonyms 与问题名全等（大小写不敏感），SQL 侧过滤。
 
-    只取 verified 指标（未审核卡片的别名不作为强信号），空 query 直接返回空。
-    数据访问放检索 repo，业务判断（是否置顶/冲突）留给 decision 纯函数。
+    只取 verified 指标（未审核卡片的别名不作为强信号），空入参直接返回空映射；
+    匹配在库内完成（lower + ANY），不整表捞回 Python 侧遍历。
+    数据访问放检索 repo，业务判断（单命中直连 / 多命中冲突澄清）留给用例层。
+
+    返回 {问题名: 命中指标列表}（score 恒为 1.0，未命中的问题名不出现在结果中）。
     """
-    q = (query or "").strip()
-    if not q:
-        return []
+    uniq = list(dict.fromkeys(str(n or "").strip() for n in names if str(n or "").strip()))
+    if not uniq:
+        return {}
     ds_id, _ = await resolve_datasource(datasource)
-    key = q.lower()
-    async with session_scope() as db:
-        rows = (
-            await db.execute(
-                select(m.MetaMetric)
-                .where(m.MetaMetric.datasource_id == ds_id, m.MetaMetric.status == "verified")
-                .order_by(m.MetaMetric.id)
-            )
-        ).scalars().all()
-    # synonyms 是 ARRAY 列，精确匹配放 Python 侧做（大小写不敏感），避免 ORM any/lower 方言歧义
-    hits = [
-        x
-        for x in rows
-        if x.name.lower() == key
-        or (x.biz_name or "").lower() == key
-        or any(str(s).lower() == key for s in (x.synonyms or []))
-    ][: int(top_k)]
-    return [
-        MetricHit.from_row(
-            {
-                "id": int(x.id),
-                "name": x.name,
-                "biz_name": x.biz_name or "",
-                "synonyms": x.synonyms or [],
-                "definition": x.definition or "",
-                "expression": x.expression or {},
-                "default_filters": x.default_filters or "",
-                "grain": x.grain or "",
-                "dimensions": x.dimensions or [],
-                "family_id": x.family_id or "",
-                "discriminator": x.discriminator or "",
-                "confusable_with": x.confusable_with or [],
-                "examples": x.examples or [],
-                "table_name": x.table_name or "",
-                "status": x.status or "draft",
-                "score": 1.0,  # 精确命中给满分，置顶加分在 decision 层完成
-            }
-        )
-        for x in hits
-    ]
+    keys = [n.lower() for n in uniq]
+    rows = await fetch(_ALIAS_MATCH_SQL, ds_id, keys)
+
+    # 少量命中行 → Python 侧归位到具体问题名（沿用 lower 全等语义）
+    out: dict[str, list[MetricHit]] = {n: [] for n in uniq}
+    for r in rows:
+        hit = MetricHit.from_row({**dict(r), "score": 1.0})
+        hay = {str(r["name"]).lower(), str(r["biz_name"] or "").lower()}
+        hay |= {str(s).lower() for s in (r["synonyms"] or [])}
+        for n in uniq:
+            if n.lower() in hay:
+                out[n].append(hit)
+                break  # 一行只归属第一个匹配的问题名（问题名已去重，正常互斥）
+    return out
 
 
 _VERIFIED_QUERY_SEARCH_SQL = f"""

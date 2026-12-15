@@ -16,7 +16,7 @@ agent 继续执行，整个交互闭环在一个请求内完成。
 import asyncio
 from typing import Any
 
-from codegenx.ai_service.agent.hitl import get_ask_gate
+from codegenx.ai_service.agent.hitl import AskOption, AskPayload, get_ask_gate
 from codegenx.ai_service.tools.base import BaseTool, ToolResult
 
 # 点选项边界：0 个 = 纯提问等自由填写；太多用户读不完
@@ -113,7 +113,13 @@ class AskUserTool(BaseTool):
         if session_state is None:
             return ToolResult(success=False, message="用户交互需要会话上下文")
 
-        payload = {"question": question, "options": options, "allow_input": allow_input}
+        payload = AskPayload(
+            question=question,
+            options=tuple(
+                AskOption(value=o["value"], label=o["label"], desc=o["desc"]) for o in options
+            ),
+            allow_input=allow_input,
+        )
         reply = await get_ask_gate().request(session_state, payload)
 
         if reply.answered:

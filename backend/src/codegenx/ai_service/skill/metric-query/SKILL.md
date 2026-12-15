@@ -11,19 +11,26 @@ description: "契约问数技能：理解意图、填充槽位，结构化 inten
 
 ## 工作流（顺序强制）
 
-1. **理解意图、填充槽位**：把用户问题解析为 intent 槽位（见「intent 结构与必填项」）；
-2. **search_metrics 对齐口径**：确认指标逻辑名、业务含义、聚合方式、默认过滤与时间字段；
-   召回多个候选且无法从问题唯一确定时，先走澄清卡（见下节），不要硬查；
-3. **query_metric 执行**：以结构化 intent 一步完成「契约编译 → 门禁 → 执行」，
-   返回结果自带契约 id 与门禁通过标记；
-4. **按「终答规范」回复**：澄清、错误、数值引用均见对应章节。
+1. **指标对齐（先做）**：把用户口语里的指标名用 `resolve_metrics` 对齐成语义层逻辑名——
+   该工具一次完成别名精确命中 + 多路检索 + 歧义澄清（命中多个口径会弹澄清卡请你/用户点选），
+   返回"直接命中 / 用户澄清后确定 / 超时默认口径 / 未登记"的直观结论、命中通道与检索证据；
+   只有返回 `resolved`/`clarified`/`defaulted` 的逻辑名才能填进 intent.metrics。
+   指标名不确定时也可用它试（比 `search_metrics` 更直接，后者偏浏览口径定义）；
+2. **填充 intent 并执行**：用对齐后的逻辑名组装 intent，调 `query_metric` 一步完成
+   「契约编译 → 门禁 → 执行」。query_metric 不再做指标消歧，传入的业务名/口语名会被引擎拒绝；
+3. **按「终答规范」回复**：澄清、错误、数值引用均见对应章节。
+
+> 边界：`resolve_metrics` 只负责**指标**对齐。维度/过滤字段、表与 JOIN 属于另一维度，
+> 需要时用 `search_tables` / `describe_table_card` / `find_join_path`（自由 SQL 链路），
+> 契约问数链路里这些由门禁自动处理，一般无需手动探索。
 
 ## intent 结构与必填项
 
 ```
 {
   "intentType": "query" | "compare",
-  "metrics":    ["指标逻辑名", ...],          // ★ 必填（G1 硬校验）
+  "metrics":    ["指标逻辑名", ...],          // ★ 必填，须来自 resolve_metrics 对齐结果（G1/G2 硬校验）
+  "metricRefs": [{"name": "指标逻辑名", "id": 42, "via": "alias|hybrid", "clarified": false}],  // 可选：resolve_metrics 的对齐证据，G2 会复核 id
   "dimensions": ["维度逻辑名", ...],           // 须在指标卡 dimensions 白名单内
   "time":       {"preset": "last_month", "grain": "month"},  // 或 {"start": "...", "end": "..."}
   "filters":    [{"field": "维度名", "op": "=", "values": [...]}],
@@ -36,9 +43,10 @@ description: "契约问数技能：理解意图、填充槽位，结构化 inten
 
 **必填规则（缺了必被门禁打回，不要试图绕过）**：
 
-- `metrics` ≥1 个登记指标——这是唯一无条件必填项；纯明细查询（无聚合）用 `fields` ≥1 替代；
+- `metrics` ≥1 个登记指标——这是唯一无条件必填项；必须是 `resolve_metrics` 对齐后的逻辑名，不得直接写口语名；纯明细查询（无聚合）用 `fields` ≥1 替代；
 - `intentType=compare` 时必须同时声明 `compare`（yoy/mom/wow）；
-- **用户问题对应不到任何登记指标或多个指标无法确定时，不得编造或拼凑 metrics**——走澄清卡向用户确认后再查询。
+- **用户问题对应不到任何登记指标或多个指标无法确定时，不得编造或拼凑 metrics**——用 `resolve_metrics` 对齐（返回 `unregistered`/`needs_rewrite` 时按其提示重新表述或向用户说明）；
+- `metricRefs` 可把 `resolve_metrics` 返回的 `{name, metricId, via, clarified}` 原样回填（字段映射 name/metricId→id），G2 会独立复核，填错会被拒绝——不确定就留空。
 
 **可选槽位走默认**：time（缺省用指标卡/数据集默认时间字段）、limit（默认 100）、
 order/filters/dimensions/having（缺省为空）。用户未表达的槽位一律留空走默认，
@@ -51,22 +59,24 @@ order/filters/dimensions/having（缺省为空）。用户未表达的槽位一�
 - "前 N" = `order` + `limit` 组合，不要在 SQL 里手写 ROW_NUMBER；
 - 结果超过展示上限会自动截断并附 otherBucket 聚合与截断标记，答复时必须转述。
 
-## 澄清卡（ask_user：请求内阻塞的用户交互）
+## 澄清（resolve_metrics 内置 + ask_user 兜底）
 
-**定位**：澄清卡是意图歧义与信息不完整的兜底策略，两个触发来源：
+**定位**：澄清是意图歧义与信息不完整的兜底策略，两个触发路径：
 
-1. **平台返回**（query_metric后）：五类可澄清错误会携带候选——指标歧义（E_METRIC_AMBIGUOUS，
-   多个指标混淆或召回不唯一）、维度歧义（E_DIM_AMBIGUOUS）、时间不可确定（E_TIME_UNDEFINED）、
-   过滤值不在值域（E_VALUE_NOT_IN_DOMAIN）、JOIN 路径未确认（E_JOIN_UNVERIFIED）；
-2. **主动发起**（query_metric前）：意图理解后仍无法唯一确定必填槽位——典型如用户说的词命中多个指标、
-   search_metrics 召回不准——此时**不要**调用 query_metric 试错，直接发起澄清卡。
+1. **指标口径歧义 → resolve_metrics 内置**：`resolve_metrics` 命中多个口径时，平台
+   **直接向用户弹澄清卡并阻塞等待点选**（请求内完成问→选），返回 `clarified` + 确定逻辑名；
+   超时按默认口径（`defaulted`）；用户选「都不是」返回 `needs_rewrite`（结合回复重试）；
+   未登记返回 `unregistered` + 相近候选。你拿到结论后再决定是否调 query_metric；
+2. **ask_user 兜底（其余歧义与信息不完整）**：维度歧义、时间不可确定、过滤值不在值域、
+   JOIN 未确认等错误（带候选 JSON）——此时**不要**反复调用 query_metric 试错，
+   把候选组装为选项直接调 ask_user 发起澄清。
 
-**用法（请求内阻塞，一轮完成问→选→出数）**：
+**ask_user 用法（请求内阻塞，一轮完成问→选→续跑）**：
 
 1. 把候选组装为选项（2-4 个，每项：`label` = 语义层逻辑名或候选值，`desc` = 口径差异一句话）；
 2. 调用 **ask_user(question, options)**：工具向前端推送交互卡并**阻塞等待用户点选**（也可自由填写），
    用户的选择直接作为工具结果返回（整个澄清在一个请求内完成，无需等用户下一条消息）；
-3. 拿到选择后：按选项对应的口径修正 intent（必要时带 followupContractId 锚定基线）→ 重调 query_metric；
+3. 拿到选择后：按选项对应的口径修正 intent → 重调 query_metric；
 4. 返回未答（超时/未选择）：**按默认口径出数并在答复中标注「已采用默认口径：…」**，
    不要再次发起澄清。
 
@@ -82,11 +92,10 @@ order/filters/dimensions/having（缺省为空）。用户未表达的槽位一�
 对上一问的追问（"那华南呢""换成今年""只看可租的"）**不要重述完整 intent**：
 
 1. `intent` 只携带**变化的槽位**（"那华南呢" = 仅 `filters: [{"field":"region_name","op":"=","values":["华南"]}]`），
-   未携带槽位自动继承会话最近一次成功查询；
-2. 可显式传 `followupContractId`（上一次 query_metric 结果里的契约 id）锚定基线；
-3. 列表槽位（filters/dimensions/metrics）语义为**整体替换**，想保留原过滤须显式重传；
-4. 纯结果操作（"只看前 5""按数值倒序"之外不改口径的追问）未改变任何槽位时自动复用基线契约执行，数字与上一问一致；
-5. 追问结果会标注继承/覆盖了哪些槽位，答复中转述口径来源；基线失效（权限/口径变更）会返回
+   未携带槽位自动继承会话最近一次成功查询（基线契约由平台按会话自动定位，无需也无法传契约 id）；
+2. 列表槽位（filters/dimensions/metrics）语义为**整体替换**，想保留原过滤须显式重传；
+3. 纯结果操作（"只看前 5""按数值倒序"之外不改口径的追问）未改变任何槽位时自动复用基线契约执行，数字与上一问一致；
+4. 追问结果会标注继承/覆盖了哪些槽位，答复中转述口径来源；基线失效（权限/口径变更）会返回
    E_SEMANTIC_STALE，此时改用完整 intent 重新提问，禁止绕行 raw SQL。
 
 ## 终答规范（数值引用与证据）
@@ -108,7 +117,8 @@ order/filters/dimensions/having（缺省为空）。用户未表达的槽位一�
 ## 结果与错误处理
 
 - **成功**：按「终答规范」输出——先给结论，再列关键数值与口径说明（指标名、时间范围、维度）。
-- **澄清类错误**：按「澄清卡」一节调 ask_user 发起选择卡，候选未定禁止猜测。
+- **澄清类错误**：指标口径歧义由 resolve_metrics 处理（见「澄清」一节）；其余澄清类错误按
+  「澄清」一节调 ask_user 发起选择卡，候选未定禁止猜测。
 - **可重试错误（retryable=true）**：按 hint 修正 intent 后重试，最多 2 次。
 - **不可重试（如 E_PERMISSION_DENIED / E_CALIBER_CONFLICT）**：如实向用户说明原因，
   不要绕行 raw SQL 读取受限数据。
