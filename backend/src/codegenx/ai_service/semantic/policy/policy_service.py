@@ -2,7 +2,7 @@
 
 业务规则在本层（主体/范围类型合法、维度与字段非空、值集合为字符串数组），
 PG 事务边界在本层（session_scope）；写操作返回 None，前端不消费返回值。
-查询类只返回管理端列表，运行期解析走 metric_query.permission.row_scope。
+查询类只返回管理端列表，运行期解析走 semantic.policy.permission_service。
 业务角色（biz_role / biz_user_role）用例已拆至 biz_role_service。
 """
 

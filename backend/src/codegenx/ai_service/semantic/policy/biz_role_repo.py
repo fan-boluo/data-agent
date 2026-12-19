@@ -4,7 +4,7 @@
 本模块只逻辑引用 platform.user.id；不抛业务错误码、不做权限判断，唯一键判重交由 service。
 
 运行期 helper（list_biz_role_ids_by_user / biz_role_versions_by_user）供
-metric_query.permission.row_scope 实时解析权限，不取 JWT 快照。
+semantic.policy.permission_service 实时解析权限，不取 JWT 快照。
 """
 
 from __future__ import annotations

@@ -18,7 +18,7 @@ from db.postgres.tables import semantic as m
 
 def _card(row: sa.Row) -> ColumnCard:
     """列卡联表行 → ColumnCard（编译期形状，与 gates 消费方对齐）。"""
-    col = row.col
+    col = row.MetaColumn
     return ColumnCard(
         id=int(col.id),
         table_id=int(col.table_id),
@@ -40,7 +40,7 @@ def _card_query():
     """列卡联表查询骨架：列 + schema 名 + 表名 + 表主键/状态（排废弃表）。"""
     return (
         select(
-            m.MetaColumn.label("col"),
+            m.MetaColumn,
             m.MetaSchema.name.label("schema_name"),
             m.MetaTable.name.label("table_name"),
             m.MetaTable.primary_key.label("primary_key"),
@@ -140,12 +140,9 @@ async def match_by_name(db: AsyncSession, datasource_id: int, name: str) -> list
     if exact:
         return [_card(r) for r in exact]
 
-    syn_exists = (
-        sa.select(sa.literal(1))
-        .select_from(sa.func.unnest(m.MetaColumn.synonyms).table_valued("s").alias("u"))
-        .where(sa.func.lower(sa.column("s", is_literal=True)) == key)
-        .exists()
-    )
+    syn_exists = sa.text(
+        "EXISTS (SELECT 1 FROM unnest(semantic.meta_column.synonyms) AS u(arr) WHERE lower(u.arr) = :syn_match)"
+    ).bindparams(syn_match=key)
     synonym_rows = (
         await db.execute(
             _card_query()

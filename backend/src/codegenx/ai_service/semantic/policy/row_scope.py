@@ -1,10 +1,6 @@
 """行级权限：user_id → 实时解析业务角色与数据范围 → RowScope。
 
 设计（2026-12-11 A1 决策 + 0014/0018 迁移）：
-  - **不把角色/scope 注入 session_state**。RuntimeSessionState 是纯调度态（跨 turn 长生命周期），
-    权限会实时变化；编译期以 user_id 为锚实时查 DB，取当前生效角色与策略。
-  - **数据角色来自 semantic.biz_role/biz_user_role，不再取 JWT.role_codes，也不取
-    platform.user_role**。平台角色只管功能权限（登录/项目/管理端），JWT 里没有业务角色。
   - role_scope.subject_type='role' 时 subject_id 存 biz_role.id（文本）；角色改名不丢范围。
     0018 起 role_scope 带 datasource_id（0=全局兼容），user/all 主体按数据集隔离。
   - 权限版本 = 命中的 biz_role / biz_user_role / role_scope / meta_row_policy 的

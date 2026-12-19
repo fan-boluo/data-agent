@@ -127,6 +127,7 @@ async def whitelist_tables(db: AsyncSession, datasource_id: int) -> QueryWhiteli
     ft, fs, tt, ts = _join_tables()
     rows = await db.execute(
         select(fs.name, ft.name, ts.name, tt.name)
+        .select_from(m.MetaRelation)
         .join(ft, ft.id == m.MetaRelation.from_table_id)
         .join(fs, fs.id == ft.schema_id)
         .join(tt, tt.id == m.MetaRelation.to_table_id)
