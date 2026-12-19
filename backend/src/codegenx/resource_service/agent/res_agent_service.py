@@ -18,7 +18,7 @@ from ..resource_schema import AgentModelStateVO, AgentUpdateRequest, PlatformAge
 from . import res_agent_repo
 
 if TYPE_CHECKING:
-    from codegenx.ai_service.agent.agent_registry import AgentSpec
+    from codegenx.ai_service.agents.manager.agent_registry import AgentSpec
 
 
 def _model_chain(spec: AgentSpec | None) -> list[str]:
@@ -56,7 +56,7 @@ def _all_specs() -> list[AgentSpec]:
 async def _agent_row_map() -> dict[str, m.Agent]:
     """agent.agent 行按 agent_code 索引；查库失败降级为空（视为全部未落库，默认启用）。"""
     try:
-        rows = await repository.list_agents()
+        rows = await res_agent_repo.list_agents()
     except Exception as exc:
         log.debug("resource-service load agent rows failed error={}", exc)
         return {}
@@ -102,7 +102,7 @@ async def update_agent(request: AgentUpdateRequest, operator_id: str | None) -> 
         ThrowUtils.throw(ErrorCode.NOT_FOUND_ERROR, "智能体未注册")
 
     existing = (await _agent_row_map()).get(agent_code)
-    await repository.upsert_agent(
+    await res_agent_repo.upsert_agent(
         agent_code=agent_code,
         agent_name=str((existing.agent_name if existing else None) or spec.name),
         description=(existing.description if existing else None) or spec.desc,
@@ -126,7 +126,7 @@ async def get_unavailable_agent_names() -> dict[str, str]:
         return {}  # 注册表未初始化：无智能体可派发，清单自然为空
 
     try:
-        disabled = set(await repository.list_disabled_agent_codes())
+        disabled = set(await res_agent_repo.list_disabled_agent_codes())
     except Exception as exc:
         # fail-close：无法读取手动开关时全部视为不可用，避免停用的智能体被派发
         log.warning("resource-service load disabled agents failed error={}", exc)

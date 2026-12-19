@@ -5,8 +5,8 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from codegenx.ai_service.agent.action import ActOutput
-from codegenx.ai_service.agent.runtime_schema import RuntimeSessionState
+from codegenx.ai_service.agents.manager.action import ActOutput
+from codegenx.ai_service.agent_runtime.runtime_state import RuntimeSessionState
 from codegenx.ai_service.prompt.prompt_manager import PromptConfig
 
 

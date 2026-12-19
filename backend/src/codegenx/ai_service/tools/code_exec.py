@@ -227,7 +227,7 @@ class RunPythonTool(BaseTool):
     @staticmethod
     async def _run_docker(code: str) -> tuple[str, str, int]:
         """非 dev 环境：docker exec 在容器内执行 python，返回 (stdout, stderr, returncode)。"""
-        from codegenx.ai_service.agent.db.docker_exec import execute_python_in_docker
+        from codegenx.ai_service.tools.docker_exec import execute_python_in_docker
         from shared import settings
 
         result = await execute_python_in_docker(

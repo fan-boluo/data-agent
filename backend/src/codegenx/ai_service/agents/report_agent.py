@@ -14,9 +14,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from codegenx.ai_service.agent.action import ActOutput
-from codegenx.ai_service.agent.agents.agent import AgentMessage
-from codegenx.ai_service.agent.agents.base_react_agent import BaseReActAgent
+from codegenx.ai_service.agents.manager.action import ActOutput
+from codegenx.ai_service.agents.agent import AgentMessage
+from codegenx.ai_service.agents.base_react_agent import BaseReActAgent
 from codegenx.ai_service.context.common_context import CommonContext
 from codegenx.ai_service.prompt.prompt_manager import PromptConfig
 from shared import log

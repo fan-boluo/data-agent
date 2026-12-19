@@ -14,13 +14,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from codegenx.ai_service.agent.tools.tool_circuit import get_tool_breaker
+from codegenx.ai_service.agent_runtime.tools.tool_circuit import get_tool_breaker
 from codegenx.ai_service.system_app import get_app
 from codegenx.ai_service.utils.config import config
 from shared.constants import get_code_dir
 
 if TYPE_CHECKING:
-    from codegenx.ai_service.agent.runtime_schema import RuntimeSessionState
+    from codegenx.ai_service.agent_runtime.runtime_state import RuntimeSessionState
 
 # 未知工具名疑似 SQL 的判定前缀（模型常把 SQL 误填进 tool name）
 _SQL_LIKE_PREFIXES = ("select", "with", "insert", "update", "delete", "explain", "show", "desc")

@@ -105,7 +105,7 @@ class SessionPool(BaseComponent):
         Returns:
             Tuple of (session_state, is_new_session)
         """
-        from codegenx.ai_service.agent.runtime_schema import RuntimeSessionState
+        from codegenx.ai_service.agent_runtime.runtime_state import RuntimeSessionState
 
         session_id = str(request.session_id or "")
         async with self._lock:

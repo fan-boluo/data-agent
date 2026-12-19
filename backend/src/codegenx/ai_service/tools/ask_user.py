@@ -16,7 +16,8 @@ agent 继续执行，整个交互闭环在一个请求内完成。
 import asyncio
 from typing import Any
 
-from codegenx.ai_service.agent.hitl import AskOption, AskPayload, get_ask_gate
+from db.postgres.dataset_catalog import resolve as dataset_resolve
+from codegenx.ai_service.agent_runtime.hitl import AskOption, AskPayload, get_ask_gate
 from codegenx.ai_service.tools.base import BaseTool, ToolResult
 
 # 点选项边界：0 个 = 纯提问等自由填写；太多用户读不完
@@ -124,13 +125,25 @@ class AskUserTool(BaseTool):
 
         if reply.answered:
             selected_label = next((o["label"] for o in options if o["value"] == reply.value), "")
+            # 用户点选公共数据集时回写本轮请求的 current_db：
+            # 问数契约编译按会话数据集回落（sess.db_name），不回写会再次报"未选择数据集"。
+            reply_value = str(reply.value or "").strip()
+            dataset_note = ""
+            if reply_value and dataset_resolve(reply_value) is not None:
+                request_obj = getattr(session_state, "request", None)
+                if request_obj is not None:
+                    try:
+                        request_obj.current_db = reply_value
+                        dataset_note = "（已切换当前数据集）"
+                    except Exception:  # noqa: BLE001 - 回写失败不阻断交互（agent 可再次反问）
+                        pass
             return ToolResult(
                 success=True,
                 data=(
-                    f"用户回复：{selected_label or reply.value}。"
+                    f"用户回复：{selected_label or reply_value}{dataset_note}。"
                     "请按该回复继续执行。"
                 ),
-                extras={"answered": True, "value": reply.value, "selected_label": selected_label, "options": options},
+                extras={"answered": True, "value": reply_value, "selected_label": selected_label, "options": options},
             )
         return ToolResult(
             success=True,

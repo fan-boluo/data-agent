@@ -41,6 +41,13 @@ COL_STATS_TIMEOUT = 30
 
 
 class ExecutePostgresqlTool(BaseTool):
+    # B6 逃生链路打标：raw SQL 结果未经过契约门禁/行权限编译/数值合理性校验，
+    # 显式告知 LLM 数据可信边界（正式口径应改用 query_metric）
+    ESCAPE_TAG = (
+        "\n[未走契约校验] 本次查询为 raw SQL 逃生链路：未经契约门禁、行权限编译与数值合理性校验，"
+        "属探索性结果；正式指标口径请改用 query_metric。"
+    )
+
     @property
     def name(self) -> str:
         return "execute_postgresql"
@@ -103,9 +110,23 @@ class ExecutePostgresqlTool(BaseTool):
         rows = await business_client.query(db_name, sql, schema=schema)
         row_count = len(rows)
 
-        output = f"查询结果（共 {row_count} 行）:\n" + format_rows(rows)
+        # B6 逃生链路：结构化日志留痕（qa_escape_sql 前缀，供 C2 待办池按频次回流统计；
+        # 待办池落库与 admin 页面展示属 C2 范围，本轮先以可检索日志承载）
+        log.info(
+            "qa_escape_sql | datasource={} | schema={} | rows={} | sql={}",
+            db_name,
+            schema,
+            row_count,
+            sql[:300],
+        )
+
+        output = f"查询结果（共 {row_count} 行）:\n" + format_rows(rows) + self.ESCAPE_TAG
         # extras.rows_preview/row_count 供工具结束事件携带 SQL 卡片数据（前 10 行原始 dict，不进 LLM 上下文）
-        extras = {"rows_preview": rows[:10], "row_count": row_count} if rows else {"row_count": 0}
+        extras = {
+            "rows_preview": rows[:10],
+            "row_count": row_count,
+            "contract_checked": False,  # 逃生链路标记：未走契约校验
+        }
         return ToolResult(success=True, data=output, render=f"SQL 执行成功（{row_count} 行）", extras=extras)
 
 
@@ -134,7 +155,7 @@ def _parse_table_ref(raw: str) -> tuple[str | None, str]:
 _COLUMNS_SQL = (
     "SELECT column_name, data_type, udt_name, character_maximum_length, "
     "numeric_precision, numeric_scale, is_nullable, column_default, "
-    "COALESCE(col_description(attrelid::regclass, ordinal_position), '') AS column_comment "
+    "COALESCE(col_description(cls.oid, c.ordinal_position), '') AS column_comment "
     "FROM information_schema.columns c "
     "JOIN pg_catalog.pg_attribute a ON a.attname = c.column_name "
     "JOIN pg_catalog.pg_class cls ON cls.relname = c.table_name "
@@ -393,9 +414,9 @@ def _build_columns_sql(table: str, schema: str) -> str:
         table_ref = table_ident
     # 用 $1 占位表名（asyncpg 参数化），schema 通过 query 的 search_path 生效
     schema_filter = (
-        f"AND c.table_schema = '{schema}'"
+        f"AND table_schema = '{schema}'"
         if schema
-        else "AND c.table_schema NOT IN ('pg_catalog', 'information_schema')"
+        else "AND table_schema NOT IN ('pg_catalog', 'information_schema')"
     )
     return (
         "SELECT "

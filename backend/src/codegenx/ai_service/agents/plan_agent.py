@@ -3,13 +3,13 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from codegenx.ai_service.agent.action import Action, ActOutput
-from codegenx.ai_service.agent.agents.agent import AgentMessage
-from codegenx.ai_service.agent.agents.base_react_agent import BaseReActAgent
-from codegenx.ai_service.agent.agents.supervisor_board import TaskBoardCoordinator
+from codegenx.ai_service.agents.manager.action import Action, ActOutput
+from codegenx.ai_service.agents.agent import AgentMessage
+from codegenx.ai_service.agents.base_react_agent import BaseReActAgent
+from codegenx.ai_service.task.supervisor_board import TaskBoardCoordinator
 from codegenx.ai_service.context.common_context import CommonContext
 from codegenx.ai_service.prompt.prompt_manager import PromptConfig
-from codegenx.ai_service.schema.ai_schema import UserAIRequest
+from codegenx.ai_service.agent_runtime.ai_schema import UserAIRequest
 from shared import log
 
 

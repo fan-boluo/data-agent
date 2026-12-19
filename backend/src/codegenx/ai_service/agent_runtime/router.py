@@ -154,7 +154,8 @@ async def _probe_readiness(full_name: str) -> str:
 
     level = "L0"
     try:
-        ds_id, _ = await resolve_datasource(full_name)
+        # 语义层按数据源名（db 名，如 'business'）登记，full_name 需先拆库
+        ds_id, _ = await resolve_datasource(dataset_catalog.db_name(full_name))
         schema_part = dataset_catalog.schema_name(full_name)
         vo = await evaluate_datasource(ds_id, schema_part)
         level = str(vo.level or "L0")

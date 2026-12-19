@@ -2,11 +2,11 @@ import asyncio
 import time
 import traceback
 
-from codegenx.ai_service.agent.agent_schema import AgentEventType, AgentState
-from codegenx.ai_service.agent.agents.agent import AgentMessage
-from codegenx.ai_service.agent.runtime_schema import RuntimeSessionState, TurnStoppedError, raise_if_stop_signal
+from codegenx.ai_service.agent_runtime.agent_enum import AgentEventType, AgentState
+from codegenx.ai_service.agents.agent import AgentMessage
+from codegenx.ai_service.agent_runtime.runtime_state import RuntimeSessionState, TurnStoppedError, raise_if_stop_signal
 from codegenx.ai_service.hook import HookContext, HookEvent, hook_manager
-from codegenx.ai_service.qa.router import ROUTE_AGENT_MAP, route_request
+from codegenx.ai_service.agent_runtime.router import ROUTE_AGENT_MAP, route_request
 from codegenx.ai_service.system_app import get_app
 from codegenx.ai_service.trace import turn_end as trace_turn_end
 from codegenx.ai_service.trace import turn_error as trace_turn_error

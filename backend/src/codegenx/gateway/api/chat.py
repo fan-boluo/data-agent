@@ -15,9 +15,9 @@ from fastapi import APIRouter, Depends
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from codegenx.ai_service.agent.hitl import resolve_any
+from codegenx.ai_service.agent_runtime.hitl import resolve_any
 from codegenx.ai_service.api.router import generate_code_stream, stop_code_stream
-from codegenx.ai_service.schema.ai_schema import AiServiceStopRequest, UserAIRequest
+from codegenx.ai_service.agent_runtime.ai_schema import AiServiceStopRequest, UserAIRequest
 from codegenx.app_service import require_participant_by_id, resolve_allowed_schemas
 from codegenx.gateway.middleware.auth import require_login
 from codegenx.gateway.middleware.jwt_auth import JWTUser

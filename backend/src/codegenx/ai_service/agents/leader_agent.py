@@ -25,12 +25,12 @@ dispatch_agent 是一个普通工具——调用时同步执行目标子智能�
 
 from typing import Any
 
-from codegenx.ai_service.agent.action import ActOutput
-from codegenx.ai_service.agent.agents.agent import AgentMessage
-from codegenx.ai_service.agent.agents.base_react_agent import BaseReActAgent
+from codegenx.ai_service.agents.manager.action import ActOutput
+from codegenx.ai_service.agents.agent import AgentMessage
+from codegenx.ai_service.agents.base_react_agent import BaseReActAgent
 from codegenx.ai_service.context.common_context import CommonContext
 from codegenx.ai_service.prompt.prompt_manager import PromptConfig
-from codegenx.ai_service.schema.ai_schema import UserAIRequest
+from codegenx.ai_service.agent_runtime.ai_schema import UserAIRequest
 from codegenx.ai_service.system_app import get_app
 from shared.constants import get_code_dir
 

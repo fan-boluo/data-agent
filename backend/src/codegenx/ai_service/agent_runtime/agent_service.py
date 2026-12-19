@@ -6,23 +6,23 @@ from contextlib import suppress
 from datetime import datetime
 from typing import Any
 
-from codegenx.ai_service.agent.agent_schema import AgentEvent, AgentEventType, AgentState
-from codegenx.ai_service.agent.auto_plan_manager import AutoPlanManager
-from codegenx.ai_service.agent.runtime_schema import (
+from codegenx.ai_service.agent_runtime.agent_enum import AgentEvent, AgentEventType, AgentState
+from codegenx.ai_service.agent_runtime.auto_plan_manager import AutoPlanManager
+from codegenx.ai_service.agent_runtime.runtime_state import (
     ActivateTurn,
     RuntimeSessionState,
 )
 from codegenx.ai_service.component import BaseComponent, ComponentType
 from codegenx.ai_service.hook import HookContext, HookEvent, hook_manager
-from codegenx.ai_service.schema.ai_schema import UserAIRequest
+from codegenx.ai_service.agent_runtime.ai_schema import UserAIRequest
 from codegenx.ai_service.system_app import get_app
 from codegenx.ai_service.trace import session_end as trace_session_end
 from codegenx.ai_service.trace import session_start as trace_session_start
 from shared import log
 
 
-class ChatService(BaseComponent):
-    name = ComponentType.CHAT_SERVICE
+class AgentService(BaseComponent):
+    name = ComponentType.AGENT_SERVICE
     """薄壳：生命周期与引擎访问全部委托 SystemApp 全局容器（docs/SystemApp架构设计.md §3.3）。"""
 
     def __init__(
@@ -403,7 +403,7 @@ class ChatService(BaseComponent):
         }
 
 
-def initialize_chat_service(system_app) -> ChatService:
+def initialize_chat_service(system_app) -> AgentService:
     """注册全局对话引擎组件（system_app.initialize_components 调用；
     实际启动/停止在 async_before_start / async_before_stop 钩子中）。"""
-    return system_app.register(ChatService)
+    return system_app.register(AgentService)

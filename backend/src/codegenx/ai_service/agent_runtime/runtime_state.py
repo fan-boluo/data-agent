@@ -6,9 +6,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from codegenx.ai_service.agent.agent_schema import AgentState
+from codegenx.ai_service.agent_runtime.agent_enum import AgentState
 from codegenx.ai_service.context.common_context import CommonContext
-from codegenx.ai_service.schema.ai_schema import UserAIRequest
+from codegenx.ai_service.agent_runtime.ai_schema import UserAIRequest
 
 
 class TurnStoppedError(Exception):

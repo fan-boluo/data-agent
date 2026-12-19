@@ -19,7 +19,7 @@ get/list 工具显式管理（如亲自执行的计划任务完成后标记 comp
 按 request 单文件隔离，task_id 各自从 1 计数）。
 """
 
-from codegenx.ai_service.schema.ai_schema import UserAIRequest
+from codegenx.ai_service.agent_runtime.ai_schema import UserAIRequest
 from codegenx.ai_service.system_app import get_app
 from codegenx.ai_service.task.task_manager import TaskRecord, TaskStatus
 from shared import log

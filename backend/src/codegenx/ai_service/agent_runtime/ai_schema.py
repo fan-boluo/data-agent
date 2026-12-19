@@ -41,3 +41,9 @@ class AiServiceStopResponse(CamelBaseModel):
     active_request_ids: list[str] = Field(default_factory=list, alias="activeRequestIds")
     dropped_request_ids: list[str] = Field(default_factory=list, alias="droppedRequestIds")
     active_step_ids: list[str] = Field(default_factory=list, alias="activeTurnIds")
+
+
+class SessionListItem(CamelBaseModel):
+    session_id: str
+    first_message: str
+    create_time: str

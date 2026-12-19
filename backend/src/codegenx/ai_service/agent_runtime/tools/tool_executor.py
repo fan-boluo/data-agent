@@ -27,13 +27,12 @@ from collections.abc import Callable
 from contextlib import suppress
 from typing import TYPE_CHECKING, Any
 
-from codegenx.ai_service.agent.agent_schema import AgentEventType, AgentState
-from codegenx.ai_service.agent.runtime_schema import RuntimeSessionState, TurnStoppedError
+from codegenx.ai_service.agent_runtime.agent_enum import AgentEventType, AgentState
+from codegenx.ai_service.agent_runtime.runtime_state import RuntimeSessionState, TurnStoppedError
 
 # 工具执行前的确定性检查（存在性/配额/路径/熔断可用性/HITL 审批）均为
 # BEFORE_TOOL_CALL 监听器，import 即完成注册；执行器只做执行与记账
-from codegenx.ai_service.agent.tools import tool_guards  # noqa: F401
-from codegenx.ai_service.agent.tools.tool_circuit import (
+from codegenx.ai_service.agent_runtime.tools.tool_circuit import (
     acquire_slot,
     get_tool_breaker,
     record_outcome,
@@ -514,7 +513,7 @@ class ToolExecutor(BaseComponent):
         SQL 类工具额外携带 sql/row_count/rows_preview，前端据此把工具节点渲染成 SQL 卡片。
         """
         try:
-            from codegenx.ai_service.agent.agent_schema import MessageType
+            from codegenx.ai_service.agent_runtime.agent_enum import MessageType
             from codegenx.ai_service.system_app import get_app
 
             extras = getattr(result, "extras", None) or {}

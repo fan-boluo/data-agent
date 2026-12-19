@@ -14,14 +14,14 @@ prompt 只保留角色定义、意图硬底线与答复底线，不重复技能�
 
 from typing import Any
 
-from codegenx.ai_service.agent.action import ActOutput
-from codegenx.ai_service.agent.agents.agent import AgentMessage
-from codegenx.ai_service.agent.agents.base_react_agent import BaseReActAgent
+from codegenx.ai_service.agents.manager.action import ActOutput
+from codegenx.ai_service.agents.agent import AgentMessage
+from codegenx.ai_service.agents.base_react_agent import BaseReActAgent
 from codegenx.ai_service.context.common_context import CommonContext
 from codegenx.ai_service.prompt.prompt_manager import PromptConfig
 
 
-class QALeaderAgent(BaseReActAgent):
+class QAAgent(BaseReActAgent):
     """问数快链路执行智能体：意图理解 + 语义层接地 + query_metric 契约查询 + 口径卡答复。"""
 
     # 必须与 config.json agents[].name 一致（resolve_agent_config 按此匹配配置）
@@ -58,7 +58,7 @@ class QALeaderAgent(BaseReActAgent):
             "引用的每个数值必须来自工具结果，禁止编造或心算替代。",
         ],
         resource_prompt="数据集:{{available_db}}",
-        expand_prompt="",
+        expand_prompt="当前时间为：{{current_time}}",
         examples="",
         out_schema="",
         memory_prompt="",

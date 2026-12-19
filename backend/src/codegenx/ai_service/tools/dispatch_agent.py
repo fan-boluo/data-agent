@@ -17,9 +17,9 @@ import asyncio
 import time
 from typing import Any
 
-from codegenx.ai_service.agent.agents.agent import AgentMessage
-from codegenx.ai_service.agent.agents.supervisor_board import TaskBoardCoordinator
-from codegenx.ai_service.agent.runtime_schema import SubAgentInfo, raise_if_stop_signal
+from codegenx.ai_service.agents.agent import AgentMessage
+from codegenx.ai_service.agents import TaskBoardCoordinator
+from codegenx.ai_service.agent_runtime.runtime_state import SubAgentInfo, raise_if_stop_signal
 from codegenx.ai_service.context.sub_context import SubContext
 from codegenx.ai_service.system_app import get_app
 from codegenx.ai_service.tools.base import BaseTool, ToolResult

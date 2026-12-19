@@ -15,10 +15,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from codegenx.ai_service.chat_message import get_chat_message_store
 from codegenx.ai_service.hook import HookAction, HookContext, HookEvent, hook_manager
-from codegenx.ai_service.schema.ai_schema import (
+from codegenx.ai_service.agent_runtime.ai_schema import (
     AiServiceStopRequest,
     AiServiceStopResponse,
     UserAIRequest,
+    SessionListItem
 )
 from codegenx.ai_service.system_app import get_app
 from codegenx.ai_service.utils.config import config
@@ -40,12 +41,6 @@ from shared.utils.result_utils import success
 # ── 对话 / 会话历史 ──────────────────────────────────────────
 
 chat_router = APIRouter(prefix="/ai", tags=["ai"], dependencies=[Depends(require_login)])
-
-
-class SessionListItem(BaseModel):
-    session_id: str
-    first_message: str
-    create_time: str
 
 
 @chat_router.get("/datasets/candidates")

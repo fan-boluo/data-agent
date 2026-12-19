@@ -38,9 +38,9 @@ from shared import log
 
 # 访问器返回类型只在类型检查期解析，运行期仍走下方惰性 import（避免循环导入）
 if TYPE_CHECKING:
-    from codegenx.ai_service.agent.agent_registry import AgentRegistry
-    from codegenx.ai_service.agent.tools.tool_executor import ToolExecutor
-    from codegenx.ai_service.agent.tools.tool_handler import ToolRegistry
+    from codegenx.ai_service.agents.manager.agent_registry import AgentRegistry
+    from codegenx.ai_service.agent_runtime.tools import ToolExecutor
+    from codegenx.ai_service.agent_runtime.tools import ToolRegistry
     from codegenx.ai_service.bus.queue import MessageBus
     from codegenx.ai_service.chat_message.persist import SessionPersistence
     from codegenx.ai_service.chat_message.store import ChatMessageStore
@@ -49,7 +49,7 @@ if TYPE_CHECKING:
     from codegenx.ai_service.llm.facade import LLMFacade
     from codegenx.ai_service.memory.memory_manager import MemoryFacade
     from codegenx.ai_service.schedule.memory import MemoryScheduler
-    from codegenx.ai_service.services.chat_service import ChatService
+    from codegenx.ai_service.agent_runtime.agent_service import AgentService
     from codegenx.ai_service.session.session_pool import SessionPool
     from codegenx.ai_service.skill.skill_loader import SkillManager
     from codegenx.ai_service.task.task_manager import TaskBoardService
@@ -79,13 +79,13 @@ class SystemApp(ComponentSystemApp):
 
     @property
     def tool_registry(self) -> ToolRegistry:
-        from codegenx.ai_service.agent.tools.tool_handler import ToolRegistry
+        from codegenx.ai_service.agent_runtime.tools import ToolRegistry
 
         return self.get_component(ComponentType.TOOL_REGISTRY, ToolRegistry)
 
     @property
     def tools_executor(self) -> ToolExecutor:
-        from codegenx.ai_service.agent.tools.tool_executor import ToolExecutor
+        from codegenx.ai_service.agent_runtime.tools import ToolExecutor
 
         return self.get_component(ComponentType.Tool_EXECUTOR, ToolExecutor)
 
@@ -97,7 +97,7 @@ class SystemApp(ComponentSystemApp):
 
     @property
     def agents(self) -> AgentRegistry:
-        from codegenx.ai_service.agent.agent_registry import AgentRegistry
+        from codegenx.ai_service.agents.manager.agent_registry import AgentRegistry
 
         return self.get_component(ComponentType.AGENT_REGISTRY, AgentRegistry)
 
@@ -168,10 +168,10 @@ class SystemApp(ComponentSystemApp):
         return self.get_component(ComponentType.MEMORY_SCHEDULER, MemoryScheduler)
 
     @property
-    def chat_service(self) -> ChatService:
-        from codegenx.ai_service.services.chat_service import ChatService
+    def chat_service(self) -> AgentService:
+        from codegenx.ai_service.agent_runtime.agent_service import AgentService
 
-        return self.get_component(ComponentType.CHAT_SERVICE, ChatService)
+        return self.get_component(ComponentType.CHAT_SERVICE, AgentService)
 
 
 # ── 进程级单容器访问 ─────────────────────────────────────────────────────────
@@ -207,11 +207,11 @@ def initialize_components(app: SystemApp) -> None:
 
     initialize_llm(app)
 
-    from codegenx.ai_service.agent.tools.tool_handler import initialize_tools
+    from codegenx.ai_service.agent_runtime.tools import initialize_tools
 
     initialize_tools(app)
 
-    from codegenx.ai_service.agent.tools.tool_executor import initialize_tool_executor
+    from codegenx.ai_service.agent_runtime.tools import initialize_tool_executor
 
     initialize_tool_executor(app)
 
@@ -219,7 +219,7 @@ def initialize_components(app: SystemApp) -> None:
 
     initialize_skill(app)
 
-    from codegenx.ai_service.agent.agent_registry import initialize_agents
+    from codegenx.ai_service.agents.manager.agent_registry import initialize_agents
 
     initialize_agents(app)
 
@@ -268,13 +268,13 @@ def initialize_components(app: SystemApp) -> None:
 
     initialize_session_pool(app)
 
-    from codegenx.ai_service.services.chat_service import initialize_chat_service
+    from codegenx.ai_service.agent_runtime.agent_service import initialize_chat_service
 
     initialize_chat_service(app)
 
     # 智能体实例化与规格注册：所有组件已就绪（尤其 message_bus / tool_registry / skill_manager），
     # 各 Agent 在构造时读取自身 AgentConfig 并注册 AgentSpec 到 AgentRegistry。
-    from codegenx.ai_service.agent.agent_instances import initialize_agent_instances
+    from codegenx.ai_service.agents.manager.agent_instances import initialize_agent_instances
 
     initialize_agent_instances(app)
 
@@ -283,7 +283,7 @@ def initialize_components(app: SystemApp) -> None:
     # 注意：新增监听器模块必须位于组件依赖图或应用 import 链上，否则收集不到。
     from codegenx.ai_service.hook import (
         hook_manager,
-        tool_semantics,  # noqa: F401  工具语义落表监听器
+        # noqa: F401  工具语义落表监听器
     )
 
     hook_manager.load_and_freeze()

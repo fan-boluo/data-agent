@@ -5,11 +5,11 @@ import json
 from contextlib import suppress
 from typing import Any
 
-from codegenx.ai_service.agent.action import Action, ActOutput
-from codegenx.ai_service.agent.agent_schema import AgentEventType, AgentState
-from codegenx.ai_service.agent.agents.agent import Agent, AgentMessage
-from codegenx.ai_service.agent.runtime_schema import RuntimeSessionState, raise_if_stop_signal
-from codegenx.ai_service.agent.tools.tool_handler import get_tool_registry
+from codegenx.ai_service.agents.manager.action import Action, ActOutput
+from codegenx.ai_service.agent_runtime.agent_enum import AgentEventType, AgentState
+from codegenx.ai_service.agents.agent import Agent, AgentMessage
+from codegenx.ai_service.agent_runtime.runtime_state import RuntimeSessionState, raise_if_stop_signal
+from codegenx.ai_service.agent_runtime.tools.tool_handler import get_tool_registry
 from codegenx.ai_service.context.common_context import CommonContext
 from codegenx.ai_service.context.sub_context import SubContext
 
@@ -20,7 +20,7 @@ from codegenx.ai_service.llm.async_client import get_llm
 from codegenx.ai_service.llm.llm_recovery import invoke_stream_with_revovery
 from codegenx.ai_service.llm.resilience import get_breaker, resilient_invoke
 from codegenx.ai_service.prompt.prompt_manager import PromptConfig
-from codegenx.ai_service.schema.ai_schema import UserAIRequest
+from codegenx.ai_service.agent_runtime.ai_schema import UserAIRequest
 from codegenx.ai_service.system_app import get_app
 from codegenx.ai_service.trace import report_context_usage, start_span
 from codegenx.ai_service.utils.config import AgentConfig, config
@@ -95,7 +95,7 @@ class BaseReActAgent(Agent):
 
         从类属性 id/role/name/desc + cls 本身构建 AgentSpec 并注册。
         """
-        from codegenx.ai_service.agent.agent_registry import AgentSpec
+        from codegenx.ai_service.agents.manager.agent_registry import AgentSpec
         from codegenx.ai_service.system_app import get_app
 
         registry = get_app().agents

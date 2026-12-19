@@ -15,8 +15,8 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, Any
 
-from codegenx.ai_service.agent.agent_schema import AgentEventType, AgentState
-from codegenx.ai_service.agent.runtime_schema import TurnStoppedError
+from codegenx.ai_service.agent_runtime.agent_enum import AgentEventType, AgentState
+from codegenx.ai_service.agent_runtime.runtime_state import TurnStoppedError
 from codegenx.ai_service.llm.errors import LLMErrorClass, classify_llm_error
 from codegenx.ai_service.llm.resilience import resilient_invoke_stream
 from codegenx.ai_service.system_app import get_app
@@ -24,7 +24,7 @@ from codegenx.ai_service.utils.config import AgentConfig
 from shared import log
 
 if TYPE_CHECKING:
-    from codegenx.ai_service.agent.runtime_schema import RuntimeSessionState
+    from codegenx.ai_service.agent_runtime.runtime_state import RuntimeSessionState
     from codegenx.ai_service.context.common_context import CommonContext
 
 

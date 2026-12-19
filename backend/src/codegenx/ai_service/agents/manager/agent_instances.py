@@ -25,17 +25,17 @@ def _get_agent_classes() -> list[type]:
     """延迟 import 避免模块级循环依赖。"""
     if _AGENT_CLASSES:
         return _AGENT_CLASSES
-    from codegenx.ai_service.agent.agents.csv_explore_agent import CsvExploreAgent
-    from codegenx.ai_service.agent.agents.data_explore_agent import DateExploreAgent
-    from codegenx.ai_service.agent.agents.leader_agent import LeaderAgent
-    from codegenx.ai_service.agent.agents.plan_agent import PlannerAgent
-    from codegenx.ai_service.agent.agents.qa_leader_agent import QALeaderAgent
-    from codegenx.ai_service.agent.agents.report_agent import ReportAgent
+    from codegenx.ai_service.agents.csv_explore_agent import CsvExploreAgent
+    from codegenx.ai_service.agents.data_explore_agent import DateExploreAgent
+    from codegenx.ai_service.agents.leader_agent import LeaderAgent
+    from codegenx.ai_service.agents.plan_agent import PlannerAgent
+    from codegenx.ai_service.agents.qa_agent import QAAgent
+    from codegenx.ai_service.agents.report_agent import ReportAgent
 
     _AGENT_CLASSES.extend(
         [
             LeaderAgent,
-            QALeaderAgent,
+            QAAgent,
             PlannerAgent,
             DateExploreAgent,
             CsvExploreAgent,

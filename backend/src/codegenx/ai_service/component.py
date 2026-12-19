@@ -57,7 +57,7 @@ class ComponentType(StrEnum):
     TRACE_MAINTENANCE = "trace_maintenance"
     MEMORY_SCHEDULER = "memory_scheduler"
     RETENTION_SCHEDULER = "retention_scheduler"
-    CHAT_SERVICE = "chat_service"
+    AGENT_SERVICE = "agent_service"
     MESSAGE_BUS = "message_bus"
 
 

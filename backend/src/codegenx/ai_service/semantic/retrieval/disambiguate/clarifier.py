@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
-    from codegenx.ai_service.agent.hitl import UserReply
+    from codegenx.ai_service.agent_runtime.hitl import UserReply
     from codegenx.ai_service.semantic.retrieval.disambiguate.dto import ClarificationCard
 
 
@@ -25,6 +25,6 @@ class HitlClarifier:
     """默认实现：澄清卡直出固化 payload，请求内阻塞等用户点选。"""
 
     async def clarify(self, card: ClarificationCard, session_state: Any) -> UserReply:
-        from codegenx.ai_service.agent.hitl import get_ask_gate
+        from codegenx.ai_service.agent_runtime.hitl import get_ask_gate
 
         return await get_ask_gate().request(session_state, card.to_ask_payload())

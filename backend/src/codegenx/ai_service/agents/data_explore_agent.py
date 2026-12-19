@@ -3,12 +3,12 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from codegenx.ai_service.agent.action import ActOutput
-from codegenx.ai_service.agent.agents.agent import AgentMessage
-from codegenx.ai_service.agent.agents.base_react_agent import BaseReActAgent
+from codegenx.ai_service.agents.manager.action import ActOutput
+from codegenx.ai_service.agents.agent import AgentMessage
+from codegenx.ai_service.agents.base_react_agent import BaseReActAgent
 from codegenx.ai_service.context.common_context import CommonContext
 from codegenx.ai_service.prompt.prompt_manager import PromptConfig
-from codegenx.ai_service.schema.ai_schema import UserAIRequest
+from codegenx.ai_service.agent_runtime.ai_schema import UserAIRequest
 from codegenx.ai_service.semantic.retrieval import retrieval_service
 from db.postgres.dataset_catalog import db_name
 from shared import log, settings
@@ -103,11 +103,11 @@ class DateExploreAgent(BaseReActAgent):
 
 
 if __name__ == "__main__":
-    from codegenx.ai_service.agent.runtime_schema import RuntimeSessionState
+    from codegenx.ai_service.agent_runtime.runtime_state import RuntimeSessionState
 
     def _make_session_state() -> RuntimeSessionState:
         """构造一个最小可用的 RuntimeSessionState（只需 session_id + request）。"""
-        from codegenx.ai_service.schema.ai_schema import UserAIRequest
+        from codegenx.ai_service.agent_runtime.ai_schema import UserAIRequest
 
         request = UserAIRequest(
             appId="test-app",

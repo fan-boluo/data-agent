@@ -5,7 +5,7 @@ import json
 from collections import defaultdict
 from typing import Any
 
-from codegenx.ai_service.agent.agent_schema import AgentEvent, AgentEventType, AgentState, MessageType
+from codegenx.ai_service.agent_runtime.agent_enum import AgentEvent, AgentEventType, AgentState, MessageType
 from codegenx.ai_service.component import BaseComponent, ComponentType
 
 
