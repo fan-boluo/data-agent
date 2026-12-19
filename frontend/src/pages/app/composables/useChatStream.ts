@@ -35,6 +35,9 @@ export interface UseChatStreamOptions {
   /** HITL 审批域 */
   showApproval: (eventData: any) => void
   clearApproval: () => void
+  /** HITL 交互卡域（AskRequired：agent 反问用户，点选/填写回复） */
+  showAsk: (eventData: any) => void
+  clearAsk: () => void
   ensureChatSessionId: (currentAppId?: string) => string
   /** 生成结束后按需刷新源码树（有文件改动时） */
   reloadSourceTree: () => Promise<void>
@@ -66,7 +69,7 @@ export function useChatStream(options: UseChatStreamOptions) {
   const {
     appId, appInfo, currentDb, messages, userInput,
     activeGenerationMessageIndex, canOperateApp, timeline, messagesApi,
-    applyTaskData, showApproval, clearApproval, ensureChatSessionId,
+    applyTaskData, showApproval, clearApproval, showAsk, clearAsk, ensureChatSessionId,
     reloadSourceTree, elementSelection, appendOutput,
   } = options
   const {
@@ -103,6 +106,7 @@ export function useChatStream(options: UseChatStreamOptions) {
 
   const finishStream = () => {
     clearApproval()
+    clearAsk()
     isGenerating.value = false
     isStoppingGeneration.value = false
     stopRequested.value = false
@@ -127,6 +131,13 @@ export function useChatStream(options: UseChatStreamOptions) {
     // ---- HITL：高风险工具执行前挂起，弹窗等待人工确认（同一 SSE 流保持连接）----
     if (eventType === 'ApprovalRequired') {
       showApproval(eventData)
+      scrollToBottom()
+      return
+    }
+
+    // ---- HITL 交互卡：agent 反问用户（数据集选择/指标澄清），点选或填写后经 /api/chat/ask 回传 ----
+    if (eventType === 'AskRequired') {
+      showAsk(eventData)
       scrollToBottom()
       return
     }

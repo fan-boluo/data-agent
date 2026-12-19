@@ -317,6 +317,15 @@
         @resolve="resolveApproval"
       />
 
+      <!-- HITL 交互卡：agent 反问用户（数据集选择/指标澄清），点选或填写回复 -->
+      <ChatAskPanel
+        v-if="pendingAsk"
+        :pending-ask="pendingAsk"
+        :pending-ask-count="pendingAskCount"
+        :submitting="askSubmitting"
+        @resolve="resolveAsk"
+      />
+
       <!-- 输入框（跨 Tab 共享） -->
       <ChatInputArea
         v-model="userInput"
@@ -380,6 +389,7 @@ import ChatMessageList from './components/ChatMessageList.vue'
 import ChatSessionDropdown from './components/ChatSessionDropdown.vue'
 import ChatTaskBoard from './components/ChatTaskBoard.vue'
 import ChatApprovalPanel from './components/ChatApprovalPanel.vue'
+import ChatAskPanel from './components/ChatAskPanel.vue'
 import ChatInputArea from './components/ChatInputArea.vue'
 
 // 必须在 VueMonacoEditor 之前 import，确保 loader.config({ monaco }) 先执行
@@ -477,6 +487,8 @@ const chatStream = useChatStream({
   applyTaskData: taskBoard.applyTaskData,
   showApproval: approval.showApproval,
   clearApproval: approval.clearApproval,
+  showAsk: approval.showAsk,
+  clearAsk: approval.clearAsk,
   ensureChatSessionId: chatSessions.ensureChatSessionId,
   reloadSourceTree: sourceTree.loadSourceTree,
   elementSelection,
@@ -488,7 +500,7 @@ const { messages, messagesContainer } = chatMsgs
 const { sessionHistoryVisible, sessionList, loadingSessionHistory, createNewSession, toggleSessionHistory, loadSession } = chatSessions
 const { chatTab, activeTraceTurns, activeAnalysisTrace, jumpToTraceStep } = timeline
 const { tasks } = taskBoard
-const { pendingApproval, pendingCount, approvalSubmitting, resolveApproval } = approval
+const { pendingApproval, pendingCount, approvalSubmitting, resolveApproval, pendingAsk, pendingAskCount, askSubmitting, resolveAsk } = approval
 const { userInput, datasets, currentDb } = chatInput
 const { selectedElementInfo, clearSelectedElement } = elementSelection
 const {
