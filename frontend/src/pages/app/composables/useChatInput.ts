@@ -11,7 +11,7 @@ import { getAuthHeaders } from './chatHelpers'
 export function useChatInput() {
   const userInput = ref('')
   const datasets = ref<Array<{ value: string; label: string }>>([])
-  const currentDb = ref<string | undefined>(undefined)
+  const currentDs = ref<string | undefined>(undefined)
 
   const fetchDatasets = async (appId?: string) => {
     if (!appId) return
@@ -27,5 +27,5 @@ export function useChatInput() {
     }
   }
 
-  return { userInput, datasets, currentDb, fetchDatasets }
+  return { userInput, datasets, currentDs, fetchDatasets }
 }

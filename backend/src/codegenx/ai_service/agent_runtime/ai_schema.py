@@ -16,11 +16,11 @@ class UserAIRequest(CamelBaseModel):
     trace_id: str = Field(default="", alias="traceId")
     request_id: str = Field(default="", alias="requestId")
     client_version: str = Field(default="ai-service", alias="clientVersion")
-    schema_name: str | None = Field(default=None, alias="schemaName")  # 项目自建 schema 名
-    # 当前用户可问答的公共数据源列表（权限白名单，由路由层注入）
-    available_schemas: list[str] = Field(default_factory=list, alias="availableSchemas")
-    # 用户当前选择的数据集（格式 datasource.schema，如 business.dvdrental），agent 只聚焦此库
-    current_db: str | None = Field(default=None, alias="currentDb")
+    schema_name: str | None = Field(default=None, alias="schemaName")  # 项目自建 schema 名（文件隔离，非业务数据集）
+    # 当前用户有权限的业务数据集白名单（db.schema，由路由层按项目授权注入；真源 dataset_catalog）
+    available_ds: list[str] = Field(default_factory=list, alias="availableDs")
+    # 用户当前选择的业务数据集（db.schema，如 business.dvdrental），agent 只聚焦此数据集
+    current_ds: str | None = Field(default=None, alias="currentDs")
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 

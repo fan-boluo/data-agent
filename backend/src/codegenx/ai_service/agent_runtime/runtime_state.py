@@ -116,17 +116,31 @@ class RuntimeSessionState:
 
     @property
     def schema_name(self) -> str | None:
+        """项目自建 schema 名（文件/项目库隔离），与业务数据集无关。"""
         return getattr(self.request, "schema_name", None)
 
     @property
-    def available_schemas(self) -> list[str]:
-        """当前会话可问答的公共数据源白名单（格式 datasource.schema）。"""
-        return list(getattr(self.request, "available_schemas", None) or [])
+    def available_ds(self) -> list[str]:
+        """当前用户有权限的业务数据集白名单（db.schema；真源 dataset_catalog）。"""
+        return list(getattr(self.request, "available_ds", None) or [])
 
     @property
-    def current_db(self) -> str | None:
-        """用户当前选择的数据集（datasource.schema）；未选择时为 None。"""
-        return getattr(self.request, "current_db", None)
+    def current_ds(self) -> str | None:
+        """用户当前选择的业务数据集（db.schema）；未选择时为 None。"""
+        return getattr(self.request, "current_ds", None)
+
+    @property
+    def current_dataset(self) -> tuple[str, str]:
+        """当前数据集拆为 (datasource 库名, schema)；未选择时取白名单唯一项，仍无法确定返回空串。"""
+        from db.postgres.dataset_catalog import ds_parts
+
+        current = str(self.current_ds or "").strip()
+        if current:
+            return ds_parts(current)
+        available = self.available_ds
+        if len(available) == 1:
+            return ds_parts(available[0])
+        return "", ""
 
     @property
     def user_id(self) -> str:

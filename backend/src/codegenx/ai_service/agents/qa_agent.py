@@ -72,8 +72,8 @@ class QAAgent(BaseReActAgent):
     @staticmethod
     def _dataset_hint(request: Any) -> str:
         """数据集提示：当前选择 + 白名单（问数链路禁止跨库）。"""
-        current = str(getattr(request, "current_db", None) or "").strip()
-        available = [str(s or "").strip() for s in (getattr(request, "available_schemas", None) or []) if str(s or "").strip()]
+        current = str(getattr(request, "current_ds", None) or "").strip()
+        available = [str(s or "").strip() for s in (getattr(request, "available_ds", None) or []) if str(s or "").strip()]
         if current:
             return f"{current}（用户当前选择，本轮只在该数据集内查询，禁止跨数据集）"
         if available:

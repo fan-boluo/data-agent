@@ -50,7 +50,7 @@ def _extract_semantics(
         if sql:
             tool_args["sql"] = sql
         # 工具入参不再注入 db_name，未显式传时取会话当前数据集
-        datasource = arguments.get("datasource") or arguments.get("db_name") or getattr(session, "current_db", None)
+        datasource = arguments.get("datasource") or arguments.get("db_name") or getattr(session, "current_ds", None)
         if datasource:
             tool_args["datasource"] = str(datasource)
         tool_result: dict[str, Any] = {}

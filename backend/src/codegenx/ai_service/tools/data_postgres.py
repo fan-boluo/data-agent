@@ -2,7 +2,7 @@
 PostgreSQL 数据分析工具集。
 
 db_name / db_schema 由工具凭 session_id 解析当前数据集（不再由执行器注入）
-（current_db 格式 "datasource.schema"，如 business.dvdrental）。
+（current_ds 格式 "db.schema"，如 business.dvdrental，拆装走 dataset_catalog）。
 
 工具分工：
   - execute_postgresql  核心：任意只读 SQL 执行

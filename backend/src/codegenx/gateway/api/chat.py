@@ -51,12 +51,12 @@ async def chat_to_gen_code_post(
 
     # schemaName 后端以项目记录为准，覆盖前端传值（前端传值仅参考，防伪造查任意库）
     payload["schemaName"] = app.schema_name
-    # 可用数据源白名单 = 项目授权 ∩ PUBLIC_SCHEMAS（admin 放行全部；agent 只聚焦 currentDb）
+    # 可用数据集白名单 = 项目授权 ∩ PUBLIC_SCHEMAS（admin 放行全部；agent 只聚焦 currentDs）
     scoped = await resolve_allowed_schemas(db, app_id, login_user, PUBLIC_SCHEMAS)
-    payload["availableSchemas"] = scoped
+    payload["availableDs"] = scoped
     # 当前数据集必须落在项目授权白名单内，越界或非法值一律置空（由 agent 反问用户选择）
-    if payload.get("currentDb") and payload["currentDb"] not in scoped:
-        payload["currentDb"] = None
+    if payload.get("currentDs") and payload["currentDs"] not in scoped:
+        payload["currentDs"] = None
 
     request = UserAIRequest.model_validate(payload)
     # 显式传 login_user（内部直调时 Depends 默认值不会生效）+ db，

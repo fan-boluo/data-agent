@@ -116,17 +116,17 @@ async def resolve_permissions(
     )
 
 
-def schema_whitelist(available_schemas: Any, datasource: str) -> tuple[set[str], set[str]]:
+def schema_whitelist(available_ds: Any, datasource: str) -> tuple[set[str], set[str]]:
     """编译期 schema 白名单判定（权限服务纯函数，无 I/O）。
 
     门禁 G7 调用本函数获取会话授权的数据源与 schema 集合，不再自行解析
-    available_schemas 字符串；判定结果用于当前数据源/参与表 schema 的授权校验。
+    available_ds 字符串；判定结果用于当前数据源/参与表 schema 的授权校验。
 
     Returns:
         (allowed_datasources, allowed_schemas)：均为 lowercase；空集合表示该维度不限。
     """
     pairs: list[tuple[str, str]] = []
-    for item in available_schemas or ():
+    for item in available_ds or ():
         text = str(item or "").strip()
         if not text:
             continue

@@ -60,6 +60,7 @@ class MetricDisambiguator:
         *,
         session_state: Any = None,
         datasource: str | None = None,
+        schema: str | None = None,
         family_hint: str = "",
         preview_fn: Callable[[MetricHit], str] | None = None,
     ) -> tuple[MetricResolution, ...]:
@@ -68,7 +69,7 @@ class MetricDisambiguator:
         if not uniq:
             return ()
         decisions = await self._decide(
-            uniq, datasource=datasource, family_hint=family_hint, preview_fn=preview_fn
+            uniq, datasource=datasource, schema=schema, family_hint=family_hint, preview_fn=preview_fn
         )
         resolutions: list[MetricResolution] = []
         for name in uniq:
@@ -82,6 +83,7 @@ class MetricDisambiguator:
         names: list[str],
         *,
         datasource: str | None,
+        schema: str | None,
         family_hint: str,
         preview_fn: Callable[[MetricHit], str] | None,
     ) -> dict[str, DisambiguationResult]:
@@ -89,7 +91,7 @@ class MetricDisambiguator:
         dcfg = config.qa.disambiguate
         rerank_enabled = dcfg.enabled and dcfg.rerank_enabled  # 总开关或 rerank 开关关闭都跳过 LLM
 
-        alias_map = await retrieval_repo.search_metrics_alias_batch(names, datasource=datasource)
+        alias_map = await retrieval_repo.search_metrics_alias_batch(names, datasource=datasource, schema=schema)
         results: dict[str, DisambiguationResult] = {}
         pending: list[str] = []
         for name in names:
@@ -131,7 +133,7 @@ class MetricDisambiguator:
 
         # 混合召回（无别名命中者并行）→ 融合（单次）→ rerank → 三档决策
         hybrid_lists = await asyncio.gather(
-            *(retrieval_service.search_metrics(name, datasource=datasource) for name in pending)
+            *(retrieval_service.search_metrics(name, datasource=datasource, schema=schema) for name in pending)
         )
         chain = split_model_chain(dcfg.rerank_model, config.get_default_model())
 
@@ -232,6 +234,7 @@ async def resolve_metrics(
     *,
     session_state: Any = None,
     datasource: str | None = None,
+    schema: str | None = None,
     family_hint: str = "",
     preview_fn: Callable[[MetricHit], str] | None = None,
 ) -> tuple[MetricResolution, ...]:
@@ -240,6 +243,7 @@ async def resolve_metrics(
         names,
         session_state=session_state,
         datasource=datasource,
+        schema=schema,
         family_hint=family_hint,
         preview_fn=preview_fn,
     )

@@ -86,11 +86,11 @@ async def generate_code_stream(
     request.user_id = str(login_user.user_id)
     # 白名单 = 项目授权 ∩ PUBLIC_SCHEMAS（admin 放行全部；以后端为准覆盖前端传值防伪造）
     scoped = await resolve_allowed_schemas(db, str(request.app_id), login_user, PUBLIC_SCHEMAS)
-    request.available_schemas = scoped
+    request.available_ds = scoped
     # 当前数据集必须落在项目授权白名单内，越界或非法值一律置空（由 agent 反问用户选择）
-    if request.current_db and request.current_db not in scoped:
-        log.warning("忽略未授权 currentDb: {} appId={}", request.current_db, request.app_id)
-        request.current_db = None
+    if request.current_ds and request.current_ds not in scoped:
+        log.warning("忽略未授权 currentDs: {} appId={}", request.current_ds, request.app_id)
+        request.current_ds = None
     trace_id, request_id, session_id = _validate_call_context(request)
     ctx = HookContext(event=HookEvent.ON_USER_INPUT, data={"user_input": request.message})
     res = await hook_manager.emit(HookEvent.ON_USER_INPUT, ctx)

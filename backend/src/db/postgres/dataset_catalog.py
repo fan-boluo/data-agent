@@ -67,7 +67,7 @@ PUBLIC_DATASETS: tuple[BizDatasetConfig, ...] = (
     ),
 )
 
-# 'db.schema' 白名单（问答链路 available_schemas 取值），保持登记顺序
+# 'db.schema' 白名单（问答链路 available_ds 取值），保持登记顺序
 PUBLIC_SCHEMAS: list[str] = [d.full_name for d in PUBLIC_DATASETS]
 
 
@@ -99,17 +99,41 @@ def list_schemas_of(db: str) -> list[BizDatasetConfig]:
     return [d for d in PUBLIC_DATASETS if d.db == db]
 
 
-def db_name(value: str) -> str:
-    """'business.car_biz' → 'business'；裸库名原样返回。"""
+def ds_parts(value: str) -> tuple[str, str]:
+    """数据集全名 'db.schema' → (datasource 库名, schema 名)——全链路唯一拆装口径。
+
+    已登记名按目录精确解析；裸库名回退该库首个登记 schema；未登记值按字符串原样拆，
+    交由下游语义层判定（不在此猜库、不回退系统库账号）。
+    """
     raw = str(value or "").strip()
-    return raw.split(".", 1)[0] if raw else ""
+    if not raw:
+        return "", ""
+    cfg = resolve(raw)
+    if cfg:
+        return cfg.db, cfg.schema
+    return raw.partition(".")[0], raw.partition(".")[2]
+
+
+def db_name(value: str) -> str:
+    """数据集全名 → datasource 库名（ds_parts 的 db 位）。"""
+    return ds_parts(value)[0]
 
 
 def schema_name(value: str) -> str:
-    """'business.car_biz' → 'car_biz'；裸库名反查该库首个登记 schema。"""
-    raw = str(value or "").strip()
-    if not raw:
-        return ""
-    if "." in raw:
-        return raw.split(".", 1)[1]
-    return next((d.schema for d in PUBLIC_DATASETS if d.db == raw), "")
+    """数据集全名 → schema 名（ds_parts 的 schema 位）。"""
+    return ds_parts(value)[1]
+
+
+def normalize_table(raw: str, *, datasource: str = "") -> tuple[str, str]:
+    """模型回传的表引用 → (schema, 表名)；datasource 不向模型开放，仅用于消歧剥离。
+
+    兼容 table / schema.table / datasource.schema.table：首段等于当前 datasource 时
+    视为库名前缀剥掉（模型常原样回传 current_ds 或拿库名当表限定），余下按
+    schema.table / table 解释。db/schema 身份知识统一收在 dataset_catalog。
+    """
+    parts = [p for p in str(raw or "").split(".") if p]
+    if len(parts) >= 2 and datasource and parts[0] == datasource:
+        parts = parts[1:]
+    if len(parts) == 2:
+        return parts[0], parts[1]
+    return "", (parts[0] if parts else "")

@@ -121,10 +121,10 @@ def _resolve_dataset(session_state: Any) -> str:
 
     返回 'db.schema' 形态（dataset_catalog.full_name 口径）；无法确定返回空。
     """
-    current = str(getattr(session_state.request, "current_db", None) or "").strip()
+    current = str(getattr(session_state.request, "current_ds", None) or "").strip()
     if current:
         return current
-    available = [str(s or "").strip() for s in (session_state.available_schemas or []) if str(s or "").strip()]
+    available = [str(s or "").strip() for s in (session_state.available_ds or []) if str(s or "").strip()]
     if len(available) == 1:
         return available[0]
     return ""

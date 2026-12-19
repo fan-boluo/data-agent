@@ -20,7 +20,7 @@ export interface StreamElementSelection {
 export interface UseChatStreamOptions {
   appId: Ref<string | undefined>
   appInfo: Ref<API.AppVO>
-  currentDb: Ref<string | undefined>
+  currentDs: Ref<string | undefined>
   messages: Ref<MessageItem[]>
   userInput: Ref<string>
   // 当前生成中的 AI 消息下标（页面创建，与消息域共享）
@@ -67,7 +67,7 @@ const summarizeTaskRender = (raw: unknown): string => {
  */
 export function useChatStream(options: UseChatStreamOptions) {
   const {
-    appId, appInfo, currentDb, messages, userInput,
+    appId, appInfo, currentDs, messages, userInput,
     activeGenerationMessageIndex, canOperateApp, timeline, messagesApi,
     applyTaskData, showApproval, clearApproval, showAsk, clearAsk, ensureChatSessionId,
     reloadSourceTree, elementSelection, appendOutput,
@@ -332,7 +332,7 @@ export function useChatStream(options: UseChatStreamOptions) {
       const response = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-        body: JSON.stringify({ appId: String(appId.value), message: userMessage, sessionId: currentSessionId, requestId, traceId: createClientId(), schemaName: appInfo.value?.schemaName || null, currentDb: currentDb.value || null }),
+        body: JSON.stringify({ appId: String(appId.value), message: userMessage, sessionId: currentSessionId, requestId, traceId: createClientId(), schemaName: appInfo.value?.schemaName || null, currentDs: currentDs.value || null }),
         signal: controller.signal,
       })
       if (!response.ok) { throw new Error(`HTTP ${response.status}`) }

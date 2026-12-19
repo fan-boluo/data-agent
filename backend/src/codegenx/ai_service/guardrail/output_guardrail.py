@@ -53,8 +53,8 @@ def _cross_schema_warning(content: str, session) -> str:
     """答复含 SQL 且引用了当前数据源白名单之外的 schema 时，返回警示文案（无则空串）。"""
     if not _RE_SQL_HINT.search(content):
         return ""
-    allowed = {s.split(".", 1)[0].lower() for s in (session.available_schemas or [])}
-    current = str(getattr(session, "current_db", None) or "")
+    allowed = {s.split(".", 1)[0].lower() for s in (session.available_ds or [])}
+    current = str(getattr(session, "current_ds", None) or "")
     if current and "." in current:
         allowed.add(current.split(".", 1)[0].lower())
     if not allowed:

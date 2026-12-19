@@ -329,7 +329,7 @@
       <!-- 输入框（跨 Tab 共享） -->
       <ChatInputArea
         v-model="userInput"
-        v-model:current-db="currentDb"
+        v-model:current-ds="currentDs"
         :datasets="datasets"
         :generating="isGenerating"
         :stopping="isStoppingGeneration"
@@ -477,7 +477,7 @@ const sourceTree = useSourceTree({
 const chatStream = useChatStream({
   appId,
   appInfo,
-  currentDb: chatInput.currentDb,
+  currentDs: chatInput.currentDs,
   messages: chatMsgs.messages,
   userInput: chatInput.userInput,
   activeGenerationMessageIndex,
@@ -501,7 +501,7 @@ const { sessionHistoryVisible, sessionList, loadingSessionHistory, createNewSess
 const { chatTab, activeTraceTurns, activeAnalysisTrace, jumpToTraceStep } = timeline
 const { tasks } = taskBoard
 const { pendingApproval, pendingCount, approvalSubmitting, resolveApproval, pendingAsk, pendingAskCount, askSubmitting, resolveAsk } = approval
-const { userInput, datasets, currentDb } = chatInput
+const { userInput, datasets, currentDs } = chatInput
 const { selectedElementInfo, clearSelectedElement } = elementSelection
 const {
   fileTabs, activeFileTab, activeTabData, showLoading, editorTheme, editorOptions,

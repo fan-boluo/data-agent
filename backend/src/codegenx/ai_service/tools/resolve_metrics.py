@@ -5,7 +5,7 @@
 全部归属 codegenx.ai_service.semantic.retrieval.disambiguate 用例层；
 本文件不承载任何业务规则，也不做内部决策的结构转换。
 
-数据源不向模型开放：一律取会话选择的数据集（tools.semantic._session_datasource）。
+数据源不向模型开放：一律取会话选择的数据集（tools.semantic._session_dataset）。
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from typing import Any
 from codegenx.ai_service.semantic.retrieval.disambiguate import resolve_metrics
 from codegenx.ai_service.semantic.retrieval.disambiguate.dto import resolutions_to_text
 from codegenx.ai_service.tools.base import ToolResult
-from codegenx.ai_service.tools.semantic import SemanticTool, _session_datasource
+from codegenx.ai_service.tools.semantic import SemanticTool, _session_dataset
 from shared import log
 
 
@@ -64,10 +64,12 @@ class ResolveMetricsTool(SemanticTool):
             return ToolResult(success=False, message="metrics 不能为空：请提供要对齐的指标名")
 
         try:
+            datasource, schema = _session_dataset(session_state)
             resolutions = await resolve_metrics(
                 names,
                 session_state=session_state,
-                datasource=_session_datasource(session_state),
+                datasource=datasource,
+                schema=schema,
             )
         except asyncio.CancelledError:
             raise

@@ -68,8 +68,8 @@ def _cross_schema_refs(sql: str, session_state: RuntimeSessionState | None) -> l
     当前数据集格式为 datasource.schema，datasource 名（如 business）也可能被模型
     写成表限定前缀，一并视为合法，避免误拦。
     """
-    current_db = str(getattr(session_state, "current_db", "") or "") if session_state else ""
-    allowed = {part.lower() for part in (db_name(current_db), schema_name(current_db)) if part}
+    current_ds = str(getattr(session_state, "current_ds", "") or "") if session_state else ""
+    allowed = {part.lower() for part in (db_name(current_ds), schema_name(current_ds)) if part}
     refs: list[str] = []
     for schema, table in _TABLE_REF_RE.findall(sql):
         lowered = schema.lower()

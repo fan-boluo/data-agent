@@ -15,14 +15,14 @@
       <!-- 数据集选择：默认未选择（agent 分不清时会反问） -->
       <div v-if="datasets.length" class="input-toolbar">
         <a-select
-          :value="currentDb"
+          :value="currentDs"
           :options="datasets"
           :placeholder="'未选择数据集'"
           :disabled="generating || !canOperate"
           allow-clear
           size="small"
           class="dataset-select"
-          @update:value="onCurrentDbChange"
+          @update:value="onCurrentDsChange"
         />
       </div>
       <div class="input-actions">
@@ -40,10 +40,10 @@
 <script setup lang="ts">
 import { SendOutlined, StopOutlined } from '@ant-design/icons-vue'
 
-// 输入区纯展示组件：状态经 v-model 双向绑定回页面（userInput / currentDb）
+// 输入区纯展示组件：状态经 v-model 双向绑定回页面（userInput / currentDs）
 defineProps<{
   modelValue: string
-  currentDb?: string
+  currentDs?: string
   datasets: Array<{ value: string; label: string }>
   generating: boolean
   stopping: boolean
@@ -54,15 +54,15 @@ defineProps<{
 
 const emit = defineEmits<{
   (e: 'update:modelValue', value: string): void
-  (e: 'update:currentDb', value: string | undefined): void
+  (e: 'update:currentDs', value: string | undefined): void
   (e: 'send'): void
   (e: 'stop'): void
   (e: 'resize-start', event: MouseEvent): void
 }>()
 
 // allow-clear 清空时值为 undefined
-const onCurrentDbChange = (value: string | undefined) => {
-  emit('update:currentDb', value)
+const onCurrentDsChange = (value: string | undefined) => {
+  emit('update:currentDs', value)
 }
 </script>
 

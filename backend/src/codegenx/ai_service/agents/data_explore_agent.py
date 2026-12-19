@@ -10,7 +10,7 @@ from codegenx.ai_service.context.common_context import CommonContext
 from codegenx.ai_service.prompt.prompt_manager import PromptConfig
 from codegenx.ai_service.agent_runtime.ai_schema import UserAIRequest
 from codegenx.ai_service.semantic.retrieval import retrieval_service
-from db.postgres.dataset_catalog import db_name
+from db.postgres.dataset_catalog import ds_parts
 from shared import log, settings
 
 
@@ -63,16 +63,15 @@ class DateExploreAgent(BaseReActAgent):
     async def _prepare_prompt_params(self, request: UserAIRequest) -> dict:
         """把语义层召回的候选表卡注入 prompt（只聚焦用户当前选择的数据集）。
 
-        current_db 格式为 "datasource.schema"（如 business.dvdrental）；
-        方言固定取 settings.public_db_dialect。
+        current_ds 格式为 db.schema（如 business.dvdrental）；拆装统一走 dataset_catalog。
         """
-        current = str(getattr(request, "current_db", None) or "")
-        public_ds = db_name(current) or None
+        ds, schema = ds_parts(str(getattr(request, "current_ds", None) or ""))
         return {
             "type": settings.public_db_dialect,
             "database_info": await retrieval_service.build_context(
                 request.message,
-                datasource=public_ds,
+                datasource=ds or None,
+                schema=schema or None,
             ),
         }
 

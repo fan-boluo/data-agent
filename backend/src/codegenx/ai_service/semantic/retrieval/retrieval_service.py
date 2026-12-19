@@ -44,6 +44,10 @@ async def get_table_cards(datasource: str | None, table: str, schema: str | None
     return await retrieval_repo.get_table_cards(datasource, table, schema)
 
 
+async def list_schema_tables(datasource: str | None, schema: str | None = None) -> list[TableHit]:
+    return await retrieval_repo.list_schema_tables(datasource, schema)
+
+
 async def get_columns(table_id: int) -> list[ColumnHit]:
     return await retrieval_repo.get_columns(table_id)
 
@@ -94,6 +98,7 @@ async def search_tables(
     query: str,
     *,
     datasource: str | None = None,
+    schema: str | None = None,
     domain: str | None = None,
     top_k: int | None = None,
     embedding: list[float] | None = None,
@@ -105,6 +110,7 @@ async def search_tables(
         query,
         embedding=emb,
         datasource=datasource,
+        schema=schema,
         domain=domain,
         top_k=top_k or s.recall_top_k,
         min_score=s.min_score,
@@ -116,6 +122,7 @@ async def search_metrics(
     query: str,
     *,
     datasource: str | None = None,
+    schema: str | None = None,
     top_k: int | None = None,
     embedding: list[float] | None = None,
 ) -> list[MetricHit]:
@@ -126,6 +133,7 @@ async def search_metrics(
         query,
         embedding=emb,
         datasource=datasource,
+        schema=schema,
         top_k=top_k or s.metric_top_k,
         min_score=s.min_score,
         vector_weight=s.hybrid_vector_weight,
@@ -152,7 +160,7 @@ async def search_verified_queries(
     )
 
 
-async def build_context(question: str, datasource: str | None = None) -> str:
+async def build_context(question: str, datasource: str | None = None, schema: str | None = None) -> str:
     """组装注入 prompt 的语义上下文（表卡 + 指标卡 + 已验证示例）。
 
     空语义层/数据源未注册时返回占位文案，不抛异常——调用方是 prompt 组装链路，
@@ -165,8 +173,8 @@ async def build_context(question: str, datasource: str | None = None) -> str:
     emb = await _embed_query(question)
     try:
         tables, metrics, examples = await asyncio.gather(
-            search_tables(question, datasource=datasource, embedding=emb),
-            search_metrics(question, datasource=datasource, embedding=emb),
+            search_tables(question, datasource=datasource, schema=schema, embedding=emb),
+            search_metrics(question, datasource=datasource, schema=schema, embedding=emb),
             search_verified_queries(question, datasource=datasource, embedding=emb),
         )
     except LookupError as exc:

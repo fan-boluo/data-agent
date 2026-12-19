@@ -118,8 +118,8 @@ class LeaderAgent(BaseReActAgent):
     @staticmethod
     def _db_hint(request: UserAIRequest) -> str:
         """数据集提示：明确当前数据集，未选择时引导反问，禁止跨库查询。"""
-        current = str(getattr(request, "current_db", None) or "")
-        available = list(getattr(request, "available_schemas", None) or [])
+        current = str(getattr(request, "current_ds", None) or "")
+        available = list(getattr(request, "available_ds", None) or [])
         if current:
             others = [s for s in available if s != current]
             hint = f"{current}（用户当前选择，本轮只在该数据集内查询，禁止跨库查询）"

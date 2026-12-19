@@ -99,7 +99,8 @@ WITH q AS (
          CASE WHEN $2::text = '' THEN NULL ELSE $2::text::vector END AS qv,
          $3::bigint AS ds_id,
          $4::text AS domain,
-         $5::float8 AS vec_w
+         $5::float8 AS vec_w,
+         $8::text AS schema_name
 )
 SELECT r.id, r.schema_name, r.name, r.business_desc, r.comment,
        r.grain, r.primary_key, r.row_estimate, r.tags, r.status, r.score
@@ -118,6 +119,7 @@ FROM (
   WHERE t.status <> 'deprecated'
     AND s.datasource_id = q.ds_id
     AND (q.domain IS NULL OR s.domain = q.domain)
+    AND (q.schema_name IS NULL OR s.name = q.schema_name)
     AND (q.qv IS NULL OR t.embedding IS NOT NULL)
 ) r
 WHERE r.score >= $6::float8
@@ -131,6 +133,7 @@ async def search_tables(
     embedding: list[float] | None,
     *,
     datasource: str | None = None,
+    schema: str | None = None,
     domain: str | None = None,
     top_k: int = 8,
     min_score: float = 0.25,
@@ -146,6 +149,7 @@ async def search_tables(
         float(vector_weight),
         float(min_score),
         int(top_k),
+        schema or None,
     )
     return [TableHit.from_row(dict(r), datasource=ds_name) for r in rows]
 
@@ -155,7 +159,8 @@ WITH q AS (
   SELECT $1::text AS qt,
          CASE WHEN $2::text = '' THEN NULL ELSE $2::text::vector END AS qv,
          $3::bigint AS ds_id,
-         $4::float8 AS vec_w
+         $4::float8 AS vec_w,
+         $7::text AS schema_name
 )
 SELECT r.id, r.name, r.biz_name, r.synonyms, r.definition, r.expression, r.default_filters,
        r.grain, r.dimensions, r.status, r.family_id, r.discriminator, r.confusable_with,
@@ -174,6 +179,7 @@ FROM (
   CROSS JOIN q
   WHERE m.status <> 'deprecated'
     AND m.datasource_id = q.ds_id
+    AND (q.schema_name IS NULL OR m.schema_name = q.schema_name)
     AND (q.qv IS NULL OR m.embedding IS NOT NULL)
 ) r
 WHERE r.score >= $5::float8
@@ -187,6 +193,7 @@ async def search_metrics(
     embedding: list[float] | None,
     *,
     datasource: str | None = None,
+    schema: str | None = None,
     top_k: int = 5,
     min_score: float = 0.25,
     vector_weight: float = 0.7,
@@ -200,6 +207,7 @@ async def search_metrics(
         float(vector_weight),
         float(min_score),
         int(top_k),
+        schema or None,
     )
     return [MetricHit.from_row(dict(r)) for r in rows]
 
@@ -211,6 +219,7 @@ SELECT m.id, m.name, m.biz_name, m.synonyms, m.definition, m.expression, m.defau
 FROM {SCHEMA}.meta_metric m
 WHERE m.datasource_id = $1
   AND m.status = 'verified'
+  AND ($3::text IS NULL OR m.schema_name = $3)
   AND (
     lower(m.name) = ANY($2::text[])
     OR lower(coalesce(m.biz_name, '')) = ANY($2::text[])
@@ -224,6 +233,7 @@ async def search_metrics_alias_batch(
     names: list[str],
     *,
     datasource: str | None = None,
+    schema: str | None = None,
 ) -> dict[str, list[MetricHit]]:
     """别名精确批量通道：name / biz_name / synonyms 与问题名全等（大小写不敏感），SQL 侧过滤。
 
@@ -238,7 +248,7 @@ async def search_metrics_alias_batch(
         return {}
     ds_id, _ = await resolve_datasource(datasource)
     keys = [n.lower() for n in uniq]
-    rows = await fetch(_ALIAS_MATCH_SQL, ds_id, keys)
+    rows = await fetch(_ALIAS_MATCH_SQL, ds_id, keys, schema or None)
 
     # 少量命中行 → Python 侧归位到具体问题名（沿用 lower 全等语义）
     out: dict[str, list[MetricHit]] = {n: [] for n in uniq}
@@ -333,6 +343,29 @@ async def get_table_cards(
 ) -> list[TableHit]:
     ds_id, ds_name = await resolve_datasource(datasource)
     rows = await fetch(_TABLE_LOOKUP_SQL, ds_id, table, schema or None)
+    return [TableHit.from_row(dict(r), datasource=ds_name) for r in rows]
+
+
+# 数据源（可选 schema）下已登记表清单：用于把"数据集名误当表名"的引用
+# 转成可自愈的提示（列出该数据集的表），而不是冷冰冰的"未登记"。
+_TABLES_IN_DATASOURCE_SQL = f"""
+SELECT t.id, s.name AS schema_name, t.name, t.comment, t.business_desc,
+       t.grain, t.primary_key, t.row_estimate, t.tags, t.status
+FROM {SCHEMA}.meta_table t
+JOIN {SCHEMA}.meta_schema s ON s.id = t.schema_id
+WHERE s.datasource_id = $1
+  AND ($2::text IS NULL OR s.name = $2)
+  AND t.status <> 'deprecated'
+ORDER BY s.name, t.name
+"""
+
+
+async def list_schema_tables(
+    datasource: str | None,
+    schema: str | None = None,
+) -> list[TableHit]:
+    ds_id, ds_name = await resolve_datasource(datasource)
+    rows = await fetch(_TABLES_IN_DATASOURCE_SQL, ds_id, schema or None)
     return [TableHit.from_row(dict(r), datasource=ds_name) for r in rows]
 
 

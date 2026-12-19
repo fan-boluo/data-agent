@@ -125,7 +125,7 @@ class AskUserTool(BaseTool):
 
         if reply.answered:
             selected_label = next((o["label"] for o in options if o["value"] == reply.value), "")
-            # 用户点选公共数据集时回写本轮请求的 current_db：
+            # 用户点选公共数据集时回写本轮请求的 current_ds：
             # 问数契约编译按会话数据集回落（sess.db_name），不回写会再次报"未选择数据集"。
             reply_value = str(reply.value or "").strip()
             dataset_note = ""
@@ -133,7 +133,7 @@ class AskUserTool(BaseTool):
                 request_obj = getattr(session_state, "request", None)
                 if request_obj is not None:
                     try:
-                        request_obj.current_db = reply_value
+                        request_obj.current_ds = reply_value
                         dataset_note = "（已切换当前数据集）"
                     except Exception:  # noqa: BLE001 - 回写失败不阻断交互（agent 可再次反问）
                         pass
