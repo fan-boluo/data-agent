@@ -6,7 +6,8 @@ B6 链路切换后唯一的问数入口：一次调用完成编译+执行，模�
 
 工具壳只做三件事：入参解析、调用 metric_query.run_query_metric 一步用例、
 ToolResult 组装。编译/执行/列口径推导/追问基线继承等业务逻辑全部下沉到
-codegenx.ai_service.metric_query（见 query_service.run_query_metric）：
+codegenx.ai_service.metric_query（入口 query_service.run_query_metric，编译 compile_service、
+执行 execute/execute_service、验算 verify）：
   - 数据源不向模型开放：一律取 session_state.current_ds（会话当前数据集）；
   - 追问不传契约 id：基线由平台按会话查库（intent 缺 metrics/fields 即追问）；
   - agent 误传的 datasource/followupContractId 由服务层直接忽略（不在 schema 内）。
@@ -24,8 +25,7 @@ import traceback
 from typing import Any
 
 from codegenx.ai_service.agent_runtime.runtime_state import RuntimeSessionState
-from codegenx.ai_service.metric_query import run_query_metric
-from codegenx.ai_service.metric_query.constants import QAError
+from codegenx.ai_service.metric_query import QAError, run_query_metric
 from codegenx.ai_service.tools.base import BaseTool, ToolResult
 from codegenx.ai_service.utils.dbutils import format_rows
 from shared import log

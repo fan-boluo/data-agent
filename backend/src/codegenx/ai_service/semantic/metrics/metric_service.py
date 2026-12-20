@@ -14,6 +14,7 @@ from typing import Any
 from codegenx.ai_service.semantic.metrics import metric_repo
 from codegenx.ai_service.semantic.metrics.metric_dto import MetricDTO
 from codegenx.ai_service.semantic.metrics.metric_vo import MetricExpressionVO, MetricVO
+from codegenx.ai_service.semantic.semantic_meta import MetricCard
 from db.postgres.orm_session import session_scope
 from shared.exceptions.business_exception import BusinessException
 from shared.exceptions.error_code import ErrorCode
@@ -275,3 +276,32 @@ async def update_metric(
                 status=status,
             ),
         )
+
+
+# ═══════════════════════════════════════════════════════════
+# 编译期定向读取（gates 缓存层调用，替代 snapshot 全量快照）
+# ═══════════════════════════════════════════════════════════
+
+
+async def match_cards(datasource_id: int, name: str) -> list[MetricCard]:
+    """按指标名/synonym 精确命中（verified 优先），供门禁 G2 解析。"""
+    async with session_scope() as db:
+        return await metric_repo.match_by_name(db, datasource_id, name)
+
+
+async def list_names(datasource_id: int, verified_only: bool = False) -> list[str]:
+    """指标候选名（歧义提示）。"""
+    async with session_scope() as db:
+        return await metric_repo.list_names(db, datasource_id, verified_only)
+
+
+async def load_cards(datasource_id: int, names: list[str] | None = None) -> list[MetricCard]:
+    """定向加载指标卡（可按名字过滤）：G12 列口径 / additive 登记。"""
+    async with session_scope() as db:
+        return await metric_repo.load_cards(db, datasource_id, names)
+
+
+async def load_bindings(datasource_id: int) -> dict[str, str]:
+    """定向加载 {指标名: 口径版本绑定}：执行期语义失效校验。"""
+    async with session_scope() as db:
+        return await metric_repo.load_bindings(db, datasource_id)

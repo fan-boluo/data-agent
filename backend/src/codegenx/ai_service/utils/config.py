@@ -725,12 +725,6 @@ class QaConfig(Base):
         default=3,
         validation_alias=AliasChoices("snapshotKeepTurns", "snapshot_keep_turns"),
     )  # 追问复用的最近契约轮数
-    # B6 按数据集灰度：非空时仅列表内数据集可走契约链路（数据源名或 db.schema 任一命中）；
-    # 空 = 全量放行。首版灰度 car_biz，Phase C go/no-go 达标后清空全量开放。
-    gray_datasets: list[str] = Field(
-        default_factory=list,
-        validation_alias=AliasChoices("grayDatasets", "gray_datasets"),
-    )
     route: QaRouteConfig = Field(default_factory=QaRouteConfig)
     verify: QaVerifyConfig = Field(default_factory=QaVerifyConfig)
     disambiguate: QaDisambiguateConfig = Field(default_factory=QaDisambiguateConfig)

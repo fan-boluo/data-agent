@@ -18,7 +18,6 @@ from typing import Any
 
 from codegenx.ai_service.semantic.retrieval import retrieval_repo
 from codegenx.ai_service.semantic.retrieval.dto import (
-    ColumnHit,
     JoinPath,
     MetricHit,
     TableDetail,

@@ -46,13 +46,10 @@ from uuid import uuid4
 
 from codegenx.ai_service.agent_runtime.runtime_state import RuntimeSessionState
 from codegenx.ai_service.llm.resilience import resilient_invoke
-from codegenx.ai_service.metric_query.snapshot import repository as snapshot_repo
-from codegenx.ai_service.metric_query.snapshot.dto import ContractRecord
 from codegenx.ai_service.semantic.datasource import datasource_service
 from codegenx.ai_service.semantic.readiness.readiness_service import evaluate_datasource
 from codegenx.ai_service.utils.config import config
 from db.postgres.dataset_catalog import BizDatasetConfig
-from db.postgres.orm_session import session_scope
 from shared import log
 
 # ── 路由枚举（v2：三路由 + 用户直答 + fail-open） ─────────────────────────
@@ -159,12 +156,13 @@ async def _probe_readiness(dataset: BizDatasetConfig) -> str:
 # ── 会话基线（分类器上下文信号 + decision 归因） ────────────────────────────
 
 
-async def _latest_compiled_contract(session_id: str) -> ContractRecord | None:
+async def _latest_compiled_contract(session_id: str) -> Any:
     """同会话最近 1 条 compiled 契约（无则视为无基线）。"""
+    # 函数内 import：metric_query 包入口依赖 agent_runtime.runtime_state，模块级会循环
+    from codegenx.ai_service.metric_query.snapshot.contract_service import load_latest_compiled
+
     try:
-        async with session_scope() as db:
-            rows = await snapshot_repo.load_recent_contract(db, session_id, k=1)
-            return rows[0] if rows else None
+        return await load_latest_compiled(session_id)
     except Exception as exc:  # noqa: BLE001 —— 契约查询失败视为无基线
         log.info("[qa_route] 基线契约查询失败（视为无基线）: {}", exc)
         return None

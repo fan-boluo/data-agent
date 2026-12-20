@@ -1,6 +1,7 @@
 """查询会话上下文：从 RuntimeSessionState 直接读取，不依赖 tools 包。
 
-此前 metric_query 通过 tools.base.ToolSession.from_state 取会话信息，
+QuerySession 是契约链路各用例（编译 / 执行 / 落库）共享的会话投影，每次请求在入口
+解析一次后向下传递。此前 metric_query 通过 tools.base.ToolSession.from_state 取会话信息，
 形成"服务层反向依赖工具层"的倒挂（函数内 import 避免循环依赖）。
 QuerySession 以 duck-typing 直接读 session_state 属性，斩断该依赖：
 

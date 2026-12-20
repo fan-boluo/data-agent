@@ -86,6 +86,30 @@ async def _stream_chunk_generator(agen, timeout_seconds: float):
 class AsyncLLMClient:
     """Async LLM Client wrapping OpenAI's Async interface."""
 
+    # 部分模型（如 dashscope 托管的 kimi-k3 系列）不支持 temperature 参数，
+    # 传了直接 400。命中该特征时去掉参数重试一次，保证 fallback 模型链可用。
+    _TEMP_UNSUPPORTED_MARK = "temperature"
+
+    @staticmethod
+    def _is_temp_unsupported(exc: Exception) -> bool:
+        status = getattr(exc, "status_code", None)
+        if status is None:
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+        if status != 400:
+            return False
+        return "temperature" in str(exc) and "not supported" in str(exc)
+
+    async def _create_with_compat(self, kwargs: dict[str, Any]) -> Any:
+        """chat.completions.create 兼容包装：模型不支持 temperature 时去掉重试一次。"""
+        try:
+            return await self.client.chat.completions.create(**kwargs)
+        except Exception as exc:  # noqa: BLE001 —— 仅对"temperature 不支持"的 400 降级重试
+            if "temperature" in kwargs and self._is_temp_unsupported(exc):
+                log.warning("[llm] model={} 不支持 temperature 参数，去掉后重试", self.model_name)
+                retry = {k: v for k, v in kwargs.items() if k != "temperature"}
+                return await self.client.chat.completions.create(**retry)
+            raise
+
     def __init__(self, model_name: str | None = None):
         # 默认选用第一个
         self.model_name = model_name or config.get_default_model()
@@ -121,7 +145,7 @@ class AsyncLLMClient:
             kwargs["tools"] = tools
 
         try:
-            completion = await self.client.chat.completions.create(**kwargs)
+            completion = await self._create_with_compat(kwargs)
             usage = getattr(completion, "usage", None)
             if not completion.choices:
                 # 空 choices：与"模型返回空串"无法区分会掩盖内容过滤/上游异常，至少留痕
@@ -165,7 +189,7 @@ class AsyncLLMClient:
             kwargs["tools"] = tools
 
         try:
-            stream = await self.client.chat.completions.create(**kwargs)
+            stream = await self._create_with_compat(kwargs)
 
             tool_calls_buffer = {}
             finish_reason = None

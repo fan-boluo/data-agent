@@ -55,9 +55,41 @@ order/filters/dimensions/having（缺省为空）。用户未表达的槽位一�
 其余要点：
 
 - 指标/维度/过滤字段一律用**语义层登记的逻辑名**，禁止物理列名、禁止编造；
-- 时间语义交给 `time.preset`（如"上个月"= last_month），不要自己换算日期；
+- 时间槽位按下面「时间槽位填写规范」填写；
 - "前 N" = `order` + `limit` 组合，不要在 SQL 里手写 ROW_NUMBER；
 - 结果超过展示上限会自动截断并附 otherBucket 聚合与截断标记，答复时必须转述。
+
+### 时间槽位填写规范
+
+`time` 共 6 个字段：`preset` 与 `start`/`end` 二选一，其余可选。
+
+| 字段 | 取值 | 说明 |
+|---|---|---|
+| `preset` | 见下表 | 相对时间预设，与 `start`/`end` 二选一 |
+| `start` / `end` | `YYYY-MM-DD` 或 ISO datetime | 明确区间，与 `preset` 二选一；`start` 必须早于 `end` |
+| `basis` | `natural` / `rolling` | 可省略；`last_7d`/`last_30d` 自动为 `rolling`，其余 `natural` |
+| `grain` | `day` / `week` / `month` / `quarter` / `year` | 可省略，用户明确要求按天/周/月分组时才填 |
+| `timezone` | IANA 时区名 | 可省略，缺省用平台时区 |
+
+**自然语言 → preset 映射**（有对应 preset 时一律用 preset，不自己换算日期）：
+
+| 用户说法 | preset |
+|---|---|
+| 今天 / 昨天 | `today` / `yesterday` |
+| 本周 / 上周 | `this_week` / `last_week` |
+| 本月 / 上个月 | `this_month` / `last_month` |
+| 本季度 / 上季度 | `this_quarter` / `last_quarter` |
+| 今年 / 去年 | `this_year` / `last_year` |
+| 月初至今 / 年初至今 | `mtd` / `ytd` |
+| 最近 7 天 / 最近 30 天 | `last_7d` / `last_30d` |
+
+**没有对应 preset 的说法**（"前天""上上个月""去年 Q3"等）：
+
+- 用户给了明确日期（如"2026-01-01 到 2026-01-31"）→ 直接填 `start`/`end`；
+- 只有相对说法 → 按当前日期推算成 `start`/`end`，答复中标注「时间范围按相对说法推算：YYYY-MM-DD ~ YYYY-MM-DD」；推算不确定（如"最近一段时间"）→ 走 ask_user 澄清，不要猜；
+- 用户未提时间 → `time` 留空，平台按指标卡默认时间字段 + 平台默认预设补全，答复中标注「已采用默认时间范围：…」。
+
+**校验兜底（由平台执行，不需你复述）**：`preset`/`grain`/`basis` 受枚举校验，未知字段一律拒绝；具体日期区间由平台按当前时间确定性展开，并校验起止顺序、时区合法与数据就绪。填错不会静默进入 SQL，而是返回带候选的结构化错误——按 hint 修正重试，不要绕过。
 
 ## 澄清（resolve_metrics 内置 + ask_user 兜底）
 

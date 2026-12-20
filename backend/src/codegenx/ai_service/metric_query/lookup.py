@@ -1,4 +1,7 @@
-"""编译期语义取数：门禁按需调用各表 service，单次编译内缓存。
+"""编译期取数口：门禁按名称定向访问语义层各表 service 与数据新鲜度探针，单次编译内缓存。
+
+本模块是契约编译链路对外的唯一取数入口（门禁 / 公式渲染 / 三道闸白名单 / 新鲜度探测
+全部经此），移出 contract 子包以明确它不属于契约编译本身。
 
 取代原 semantic.load_meta 全量快照——gates 只按名称/用途向本 lookup 取所需卡片，
 每个方法直连指标/列/关系/表 service 的定向读取，不做数据源全量搬运。
@@ -11,7 +14,8 @@
 
 from __future__ import annotations
 
-from typing import Protocol
+from collections.abc import Sequence
+from typing import Any, Protocol
 
 from codegenx.ai_service.semantic.semantic_meta import (
     ColumnCard,
@@ -22,6 +26,8 @@ from codegenx.ai_service.semantic.semantic_meta import (
     match_columns,
     match_metrics,
 )
+from codegenx.ai_service.utils.config import config
+from shared import log
 
 
 class SemanticLookup(Protocol):
@@ -47,6 +53,8 @@ class SemanticLookup(Protocol):
     async def relations(self) -> list[RelationEdge]: ...
 
     async def query_whitelist(self) -> QueryWhitelist: ...
+
+    async def table_freshness(self, tables: Sequence[tuple[str, str]]) -> dict[str, Any]: ...
 
 
 class ServiceSemanticLookup:
@@ -74,6 +82,7 @@ class ServiceSemanticLookup:
         self._pks: dict[tuple[str, str], list[str]] = {}
         self._relations: list[RelationEdge] | None = None
         self._whitelist: QueryWhitelist | None = None
+        self._freshness: dict[str, Any] | None = None
 
     async def match_metrics(self, name: str) -> list[MetricCard]:
         key = str(name or "").strip().lower()
@@ -83,9 +92,7 @@ class ServiceSemanticLookup:
 
     async def metric_names(self, *, verified_only: bool = False) -> list[str]:
         if verified_only not in self._metric_names:
-            self._metric_names[verified_only] = await self._metric_service.list_names(
-                self.datasource_id, verified_only
-            )
+            self._metric_names[verified_only] = await self._metric_service.list_names(self.datasource_id, verified_only)
         return self._metric_names[verified_only]
 
     async def match_columns(self, name: str) -> list[ColumnCard]:
@@ -127,6 +134,34 @@ class ServiceSemanticLookup:
             self._whitelist = col_side.merged(rel_side)
         return self._whitelist
 
+    @staticmethod
+    def _freshness_enabled() -> bool:
+        return bool(config.qa.verify.enabled and config.qa.verify.freshness_enabled)
+
+    async def table_freshness(self, tables: Sequence[tuple[str, str]]) -> dict[str, Any]:
+        """G4 数据就绪探针：入参 [(schema, table)]，返回 {"schema.table": 最新批次时间}。
+
+        开关关闭或无目标时返回空（不启用检查）。新鲜度 = 数据批次时间：按约定列名
+        （update_time / etl_date 等，见 semantic.readiness.freshness）解析每张表的
+        批次列并取 MAX。探测失败降级为空值，不阻断编译（纯增强门禁）。
+        """
+        targets = sorted({(str(schema), str(table)) for schema, table in tables if table})
+        if not self._freshness_enabled() or not targets:
+            return {}
+        if self._freshness is None:
+            from codegenx.ai_service.semantic import column_service  # 函数内 import 避免循环依赖
+            from codegenx.ai_service.semantic.readiness import freshness as readiness_freshness
+
+            self._freshness = {}
+            try:
+                columns = await column_service.freshness_columns(self.datasource_id, targets)
+                # 契约数据源为 db.schema 全名；探针直连业务库，只取库名
+                db_name = self.datasource.partition(".")[0]
+                self._freshness = await readiness_freshness.probe_freshness(db_name, columns)
+            except Exception as exc:  # noqa: BLE001 - 探测失败不阻断编译
+                log.warning("metric-query freshness probe failed (ignored): {}", exc)
+        return dict(self._freshness)
+
 
 class StaticSemanticLookup:
     """内存实现：由卡片列表构造，供门禁纯函数测试。
@@ -153,7 +188,11 @@ class StaticSemanticLookup:
         return match_metrics(self._metrics, name)
 
     async def metric_names(self, *, verified_only: bool = False) -> list[str]:
-        return [m.name for m in self._metrics if m.status == "verified"] if verified_only else [m.name for m in self._metrics]
+        return (
+            [m.name for m in self._metrics if m.status == "verified"]
+            if verified_only
+            else [m.name for m in self._metrics]
+        )
 
     async def match_columns(self, name: str) -> list[ColumnCard]:
         return match_columns(self._columns, name)
@@ -178,3 +217,7 @@ class StaticSemanticLookup:
 
     async def query_whitelist(self) -> QueryWhitelist:
         return build_query_whitelist(self._columns, self._relations)
+
+    async def table_freshness(self, tables: Sequence[tuple[str, str]]) -> dict[str, Any]:
+        """静态实现不探测业务库：返回空表示不启用 G4 数据就绪检查。"""
+        return {}

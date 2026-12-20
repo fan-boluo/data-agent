@@ -9,6 +9,9 @@
 filters/dimensions/metrics 等列表槽位语义为**整体替换**（"只看华南"= filters 全量覆盖），
 不做跨槽拼接；追问想保留原过滤时应显式重传。
 
+隔离说明：本模块只依赖意图模型与错误协议，不依赖契约持久化层与编译编排；
+作为 B7 接口保留，恢复追问链路时从入口接线。
+
 当前状态：契约查询主链路**未启用**追问——模型只产出完整 intent（check_completeness
 要求 metrics/fields 非空），"缺槽位即追问 patch"的判定在主链路不可达。本模块作为
 B7 接口保留（merge_intent 为入口方法：输入 intent，输出合并后的 intent），恢复
@@ -19,11 +22,21 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
 from codegenx.ai_service.metric_query.constants import ErrorCode, QAError
 from codegenx.ai_service.metric_query.intention.intent import QueryIntent
-from codegenx.ai_service.metric_query.snapshot.contract_record import ContractRecord
+
+
+class FollowupBaseline(Protocol):
+    """基线契约的可复用判定所需字段（契约持久化载体的结构子集，意图层不依赖持久化层）。"""
+
+    id: int
+    status: str
+    datasource: str
+    session_id: str
+    contract_json: Mapping[str, Any]
+
 
 # 可继承槽位（intentType 不参与继承：追问类型由链路推断，merged 保持基线类型）
 LIST_SLOTS = ("metrics", "derived", "fields", "dimensions", "filters", "order", "having")
@@ -133,7 +146,7 @@ def is_partial_intent(payload: Mapping[str, Any]) -> bool:
 
 
 def check_baseline_reusable(
-    row: ContractRecord,
+    row: FollowupBaseline,
     *,
     datasource: str,
     user_id: str,

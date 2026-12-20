@@ -41,6 +41,8 @@ dependencies = [
     "requests>=2.32.0",
     "jinja2>=3.1.6",
     "asyncpg>=0.32.0",
+    # SQL AST 安全校验（B5 三道闸 T2/T3）
+    "sqlglot>=30.0.0",
 ]
 
 [project.scripts]

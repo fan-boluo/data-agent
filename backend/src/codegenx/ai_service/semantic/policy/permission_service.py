@@ -51,7 +51,7 @@ def _split_table(ref: str) -> tuple[str, str]:
 async def resolve_permissions(
     *, user_id: str, datasource_id: int, tables: list[str]
 ) -> PermissionResolution:
-    """逐表解析行权限 + 列权限（只读；失败由行权限解析器 fail-closed 抛 QAError）。"""
+    """逐表解析行权限 + 列权限（只读；失败由行权限解析器 fail-closed 抛 PermissionScopeDeniedError）。"""
     if not user_id or not datasource_id:
         return PermissionResolution()
 

@@ -8,6 +8,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from codegenx.ai_service.hook import HookContext, HookDecision, HookEvent, on
+from db.postgres import dataset_catalog
 from shared import log
 
 
@@ -29,6 +30,12 @@ class ToolResult(BaseModel):
     error_class: str = ""  # 失败分类（执行器透传给监控指标；空=按消息自动判定）
 
 
+def _dataset_full_name(state: Any) -> str | None:
+    """会话状态里的 current_ds（配置对象或字符串）→ 线格式 full_name。"""
+    current = dataset_catalog.resolve(getattr(state, "current_ds", None))
+    return current.full_name if current else None
+
+
 @dataclass(frozen=True)
 class ToolSession:
     """工具可读的会话上下文：只凭 session_id 解析，业务参数不进入工具入参。
@@ -41,7 +48,7 @@ class ToolSession:
     request_id: str = ""
     app_id: str = "main"
     user_id: str = ""
-    current_db: str | None = None  # 形如 datasource.schema
+    current_ds: str | None = None  # 线格式 db.schema；解析统一走 dataset_catalog
 
     @classmethod
     async def load(cls, params: dict[str, Any]) -> "ToolSession":
@@ -59,7 +66,7 @@ class ToolSession:
             request_id=state.request_id,
             app_id=state.app_id,
             user_id=state.user_id,
-            current_db=state.current_db,
+            current_ds=_dataset_full_name(state),
         )
 
     @classmethod
@@ -72,16 +79,16 @@ class ToolSession:
             request_id=str(getattr(state, "request_id", "") or ""),
             app_id=str(getattr(state, "app_id", "") or "main"),
             user_id=str(getattr(state, "user_id", "") or ""),
-            current_db=getattr(state, "current_db", None),
+            current_ds=_dataset_full_name(state),
         )
 
     @property
     def db_name(self) -> str:
-        return self.current_db.split(".", 1)[0] if self.current_db and "." in self.current_db else ""
+        return (self.current_ds or "").partition(".")[0]
 
     @property
     def db_schema(self) -> str:
-        return self.current_db.split(".", 1)[1] if self.current_db and "." in self.current_db else ""
+        return (self.current_ds or "").partition(".")[2]
 
     def workspace(self) -> Path:
         """用户项目目录（文件类工具的工作根）。"""

@@ -6,7 +6,7 @@
   - 权限版本 = 命中的 biz_role / biz_user_role / role_scope / meta_row_policy 的
     updated_at 最大值，进编译指纹；任一变更即改指纹，杜绝"改了范围还命中旧契约"。
   - fail-closed：meta_row_policy.required=true（该表必须注入行权限）但解析不到任何
-    role_scope 范围 → 抛 E_PERMISSION_DENIED，拒绝编译，绝不退化成"不限制"。
+    role_scope 范围 → 抛 PermissionScopeDeniedError，拒绝编译，绝不退化成"不限制"。
   - 主体合并：用户当前持有的多个业务角色的范围取并集，再与用户本人 / 全体的范围合并；
     同一 scope_dim 多来源的值集合去重且顺序稳定（指纹可复现）。
   - self：scope_values 运行期填 [user_id]（user_id → 业务工号的映射尚未登记，见 TODO B3 余项）；
@@ -22,8 +22,8 @@ from dataclasses import dataclass, field
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from codegenx.ai_service.metric_query.constants import ErrorCode, QAError
 from codegenx.ai_service.semantic.policy import biz_role_repo, policy_repo
+from codegenx.ai_service.semantic.policy.permission_error import PermissionScopeDeniedError
 from db.postgres.orm_session import session_scope
 
 
@@ -123,11 +123,9 @@ async def _resolve_in_session(
         )
         if not matches:
             if policy.required:
-                raise QAError(
-                    ErrorCode.E_PERMISSION_DENIED,
+                raise PermissionScopeDeniedError(
                     f"数据集 {table} 要求行权限（维度 {policy.scope_dim}），但当前用户无可用范围",
                     hint="请联系管理员为您的业务角色配置数据范围（语义层 biz_role scope）",
-                    retryable=False,
                 )
             continue
 
@@ -142,11 +140,9 @@ async def _resolve_in_session(
                     seen.add(value)
                     values.append(value)
         if not values and policy.required:
-            raise QAError(
-                ErrorCode.E_PERMISSION_DENIED,
+            raise PermissionScopeDeniedError(
                 f"数据集 {table} 的行权限范围为空（维度 {policy.scope_dim}）",
                 hint="required 策略不允许空值集合，请补充数据范围",
-                retryable=False,
             )
         if not values:
             continue
@@ -184,7 +180,7 @@ async def resolve_row_scope(
         RowScopeResolution；无行权限策略时 scopes 为空。
 
     Raises:
-        QAError(E_PERMISSION_DENIED): required 策略无范围命中（fail-closed）。
+        PermissionScopeDeniedError: required 策略无范围命中（fail-closed）。
     """
     if not user_id or not table:
         return RowScopeResolution()
