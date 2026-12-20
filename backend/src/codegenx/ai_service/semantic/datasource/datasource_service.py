@@ -19,7 +19,7 @@ async def list_datasources() -> list[DatasourceVO]:
     未采集的数据源也出现在管理端（可触发首次采集），DB 只反查最近采集时间；
     行 id 作为前端后续接口的 datasourceId 与采集派生数据的 FK 锚点。
     """
-    db_names = sorted({d.db for d in dataset_catalog.list_datasets()})
+    db_names = sorted({d.db for d in dataset_catalog.PUBLIC_DATASETS})
     async with session_scope() as db:
         ids = {name: await datasource_repo.ensure_datasource(db, name) for name in db_names}
         last_crawl = await datasource_repo.last_crawl_by_datasource(db)
@@ -35,5 +35,6 @@ async def list_schemas(datasource_id: int) -> list[SchemaVO]:
         crawled = await datasource_repo.table_total_by_schema(db, entity.name)
     return [
         SchemaVO(name=dataset.schema, table_total=crawled.get(dataset.schema, 0))
-        for dataset in dataset_catalog.list_schemas_of(entity.name)
+        for dataset in dataset_catalog.PUBLIC_DATASETS
+        if dataset.db == entity.name
     ]

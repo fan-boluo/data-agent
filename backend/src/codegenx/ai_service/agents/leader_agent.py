@@ -25,12 +25,12 @@ dispatch_agent 是一个普通工具——调用时同步执行目标子智能�
 
 from typing import Any
 
-from codegenx.ai_service.agents.manager.action import ActOutput
+from codegenx.ai_service.agent_runtime.ai_schema import UserAIRequest
 from codegenx.ai_service.agents.agent import AgentMessage
 from codegenx.ai_service.agents.base_react_agent import BaseReActAgent
+from codegenx.ai_service.agents.manager.action import ActOutput
 from codegenx.ai_service.context.common_context import CommonContext
 from codegenx.ai_service.prompt.prompt_manager import PromptConfig
-from codegenx.ai_service.agent_runtime.ai_schema import UserAIRequest
 from codegenx.ai_service.system_app import get_app
 from shared.constants import get_code_dir
 
@@ -118,11 +118,11 @@ class LeaderAgent(BaseReActAgent):
     @staticmethod
     def _db_hint(request: UserAIRequest) -> str:
         """数据集提示：明确当前数据集，未选择时引导反问，禁止跨库查询。"""
-        current = str(getattr(request, "current_ds", None) or "")
-        available = list(getattr(request, "available_ds", None) or [])
+        current = getattr(request, "current_ds", None)
+        available = [ds.full_name for ds in getattr(request, "available_ds", None) or []]
         if current:
-            others = [s for s in available if s != current]
-            hint = f"{current}（用户当前选择，本轮只在该数据集内查询，禁止跨库查询）"
+            others = [s for s in available if s != current.full_name]
+            hint = f"{current.full_name}（用户当前选择，本轮只在该数据集内查询，禁止跨库查询）"
             if others:
                 hint += f"；其他可选数据集（仅当问题明显不匹配当前数据集时，提示用户切换）: {', '.join(others)}"
             return hint

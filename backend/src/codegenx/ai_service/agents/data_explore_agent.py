@@ -3,14 +3,13 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from codegenx.ai_service.agents.manager.action import ActOutput
+from codegenx.ai_service.agent_runtime.ai_schema import UserAIRequest
 from codegenx.ai_service.agents.agent import AgentMessage
 from codegenx.ai_service.agents.base_react_agent import BaseReActAgent
+from codegenx.ai_service.agents.manager.action import ActOutput
 from codegenx.ai_service.context.common_context import CommonContext
 from codegenx.ai_service.prompt.prompt_manager import PromptConfig
-from codegenx.ai_service.agent_runtime.ai_schema import UserAIRequest
 from codegenx.ai_service.semantic.retrieval import retrieval_service
-from db.postgres.dataset_catalog import ds_parts
 from shared import log, settings
 
 
@@ -63,9 +62,10 @@ class DateExploreAgent(BaseReActAgent):
     async def _prepare_prompt_params(self, request: UserAIRequest) -> dict:
         """把语义层召回的候选表卡注入 prompt（只聚焦用户当前选择的数据集）。
 
-        current_ds 格式为 db.schema（如 business.dvdrental）；拆装统一走 dataset_catalog。
+        只取 current_ds（目录配置对象）；未选择数据集时不下注语义上下文。
         """
-        ds, schema = ds_parts(str(getattr(request, "current_ds", None) or ""))
+        current = getattr(request, "current_ds", None)
+        ds, schema = current.parts if current else ("", "")
         return {
             "type": settings.public_db_dialect,
             "database_info": await retrieval_service.build_context(

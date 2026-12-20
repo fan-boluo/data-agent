@@ -14,9 +14,9 @@ prompt 只保留角色定义、意图硬底线与答复底线，不重复技能�
 
 from typing import Any
 
-from codegenx.ai_service.agents.manager.action import ActOutput
 from codegenx.ai_service.agents.agent import AgentMessage
 from codegenx.ai_service.agents.base_react_agent import BaseReActAgent
+from codegenx.ai_service.agents.manager.action import ActOutput
 from codegenx.ai_service.context.common_context import CommonContext
 from codegenx.ai_service.prompt.prompt_manager import PromptConfig
 
@@ -42,7 +42,7 @@ class QAAgent(BaseReActAgent):
         retry_constraints=[],
         constraints=[
             # ── 工作流权威：metric-query 技能全文（唯一技能，先加载再干活） ──
-            "开始处理前先调用 load_skill(name=\"metric-query\") 加载契约问数技能全文，"
+            '开始处理前先调用 load_skill(name="metric-query") 加载契约问数技能全文，'
             "严格按技能规定的工具链顺序、intent 结构、追问形态与错误处理执行；"
             "技能内容与本提示冲突时以技能为准。技能加载失败时保守降级："
             "先用 resolve_metrics 对齐指标口径，再 query_metric 结构化查询，无法对齐即向用户询问，禁止绕行。",
@@ -54,8 +54,7 @@ class QAAgent(BaseReActAgent):
             "只有它返回 resolved/clarified/defaulted 的逻辑名才可填入 metrics；"
             "返回 unregistered/needs_rewrite 时按提示重述或用 ask_user 向用户了解真实口径。",
             # ── 答复底线 ──
-            "答复规范：结论先行；首行回显时间区间、口径、数据源；"
-            "引用的每个数值必须来自工具结果，禁止编造或心算替代。",
+            "答复规范：结论先行；首行回显时间区间、口径、数据源；引用的每个数值必须来自工具结果，禁止编造或心算替代。",
         ],
         resource_prompt="数据集:{{available_db}}",
         expand_prompt="当前时间为：{{current_time}}",
@@ -72,15 +71,12 @@ class QAAgent(BaseReActAgent):
     @staticmethod
     def _dataset_hint(request: Any) -> str:
         """数据集提示：当前选择 + 白名单（问数链路禁止跨库）。"""
-        current = str(getattr(request, "current_ds", None) or "").strip()
-        available = [str(s or "").strip() for s in (getattr(request, "available_ds", None) or []) if str(s or "").strip()]
+        current = getattr(request, "current_ds", None)
+        available = [ds.full_name for ds in getattr(request, "available_ds", None) or []]
         if current:
-            return f"{current}（用户当前选择，本轮只在该数据集内查询，禁止跨数据集）"
+            return f"{current.full_name}（用户当前选择，本轮只在该数据集内查询，禁止跨数据集）"
         if available:
-            return (
-                "（用户未选择数据集；问题涉及数据时必须先反问用户选择其中一个: "
-                f"{', '.join(available)}）"
-            )
+            return f"（用户未选择数据集；问题涉及数据时必须先反问用户选择其中一个: {', '.join(available)}）"
         return "（无可用公共数据集）"
 
     async def _prepare_prompt_params(self, request) -> dict:

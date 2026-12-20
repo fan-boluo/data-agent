@@ -3,10 +3,10 @@ import time
 import traceback
 
 from codegenx.ai_service.agent_runtime.agent_enum import AgentEventType, AgentState
-from codegenx.ai_service.agents.agent import AgentMessage
+from codegenx.ai_service.agent_runtime.router import ROUTE_AGENT_MAP, ROUTE_USER, route_request
 from codegenx.ai_service.agent_runtime.runtime_state import RuntimeSessionState, TurnStoppedError, raise_if_stop_signal
+from codegenx.ai_service.agents.agent import AgentMessage
 from codegenx.ai_service.hook import HookContext, HookEvent, hook_manager
-from codegenx.ai_service.agent_runtime.router import ROUTE_AGENT_MAP, route_request
 from codegenx.ai_service.system_app import get_app
 from codegenx.ai_service.trace import turn_end as trace_turn_end
 from codegenx.ai_service.trace import turn_error as trace_turn_error
@@ -50,12 +50,17 @@ class AutoPlanManager:
             if session_state.context is not None:
                 session_state.context.add_user_message(user_text)
 
-            # ── B8 问数路由（v2 三路由）：每轮重判，RouteDecision 落会话状态
+            # 问数路由：每轮重判，RouteDecision 落会话状态
             #    （全链消费：入口 agent 选型 / tool_guards 硬强制 / trace 按 decision_id 归因）。
-            #    语义层未登记的数据集在路由内直接排除 metric → plan（leader 自由 SQL 探索照旧），
-            #    不再短路。 ──
+            #    语义层未登记的数据集在路由内直接排除 metric → plan；ROUTE_USER 是
+            #    "不进 agent、直接回答用户"的通用策略（当前用于问数未选数据集）。 ──
             decision = await route_request(session_state, user_text)
             session_state.route_decision = decision
+
+            # 用户直答路由：不进 agent，把 decision.prompt 直接作为终答下发
+            if decision.route == ROUTE_USER:
+                await self._reply_and_finish(session_state, decision.prompt)
+                return
 
             # 入口 agent 静态选型：metric → qa_leader（问数模式）；
             # plan/chat/auto → 通用 leader（路由器 fail-open 亦回落此处）
@@ -202,12 +207,20 @@ class AutoPlanManager:
     @staticmethod
     async def _reply_and_finish(session_state: RuntimeSessionState, content: str) -> None:
         """短路分支收尾：把面向用户的回复经 REQUEST_COMPLETED 事件下发。"""
+        session_state.activate_turn.round_counter += 1  # 与正常链路同一 turn_id 口径
         session_state.activate_turn.state = AgentState.COMPLETED
         # 最终答复写入会话历史真相源（用户可见的最终轮）
         if session_state.context is not None:
             session_state.context.add_assistant_message(content)
         # 终答入库须早于 TURN_END（记忆漏斗/warm_extract 按表中完整轮次消费）
         await AutoPlanManager._persist_assistant_message(session_state, content)
+        # 前端正文来自 LLM_Response_Chunk，REQUEST_COMPLETED 只负责终止；短路分支须补发文本段
+        await _message_bus().publish_runtime_event(
+            session_state.publish_context,
+            event_type=AgentEventType.LLM_RESPONSE_CHUNK,
+            data=content,
+            state=AgentState.RUNNING,
+        )
         await _message_bus().publish_runtime_event(
             session_state.publish_context,
             event_type=AgentEventType.REQUEST_COMPLETED,

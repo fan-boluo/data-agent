@@ -297,7 +297,7 @@ async def crawl_datasource(datasource: str, schema_name: str) -> CrawlSummaryVO:
     不把未登记的库内 schema 带进语义层）。
     """
     schema = schema_name.strip()
-    dataset = dataset_catalog.get_dataset(datasource.strip(), schema)
+    dataset = dataset_catalog.resolve(f"{datasource.strip()}.{schema}" if schema else datasource.strip())
     if dataset is None:
         raise BusinessException(
             ErrorCode.PARAMS_ERROR,
@@ -312,7 +312,7 @@ async def crawl_datasource(datasource: str, schema_name: str) -> CrawlSummaryVO:
             f"数据集 {dataset.full_name} 的口令未配置，请检查 backend/.env 对应环境变量",
         )
 
-    datasets = dataset_catalog.list_schemas_of(dataset.db)
+    datasets = [d for d in dataset_catalog.PUBLIC_DATASETS if d.db == dataset.db]
     schemas = [dataset.schema] if schema else [d.schema for d in datasets]
     # 多 schema 各自归域：映射来自数据集目录（配置真源），CLI 单 domain 入参不由本路径提供
     domain_map = {d.schema: d.domain for d in datasets if d.domain}

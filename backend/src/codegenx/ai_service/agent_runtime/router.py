@@ -1,4 +1,4 @@
-"""问数路由器（docs/问数设计.md §3.1，B8 v2：三路由 + 语义层先行 + 上下文感知分类）。
+"""问数路由器（docs/问数设计.md §3.1，B8 v2：三路由 + 用户直答 + 语义层先行）。
 
 定位：**前置轻量节点（代码 + 单次 LLM 分类），不是子 agent**。
 每轮在 AutoPlanManager.execute_request 内、入口 agent 实例化之前执行（每轮重判），
@@ -28,6 +28,7 @@ v2 修订（2026-12-14）：
 消费通道：
   ① RuntimeSessionState.route_decision（decision_id 全链归因）；
   ② execute_request 按 ROUTE_AGENT_MAP 选型入口 agent（metric → qa_leader）；
+     ROUTE_USER 是路由策略而非 agent：不进 agent，prompt 直出用户（当前用于问数未选数据集）；
   ③ tool_guards 读 constraints 做工具级硬强制（fail-closed）。
 
 原则：模型提议（分类），平台裁决（路由执行）。路由器自身失败一律 fail-open
@@ -37,27 +38,30 @@ v2 修订（2026-12-14）：
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
+from codegenx.ai_service.agent_runtime.runtime_state import RuntimeSessionState
 from codegenx.ai_service.llm.resilience import resilient_invoke
 from codegenx.ai_service.metric_query.snapshot import repository as snapshot_repo
 from codegenx.ai_service.metric_query.snapshot.dto import ContractRecord
 from codegenx.ai_service.semantic import resolve_datasource
 from codegenx.ai_service.semantic.readiness.readiness_service import evaluate_datasource
 from codegenx.ai_service.utils.config import config
-from db.postgres import dataset_catalog
+from db.postgres.dataset_catalog import BizDatasetConfig
 from db.postgres.orm_session import session_scope
 from shared import log
 
-# ── 路由枚举（v2：三路由 + fail-open） ────────────────────────────────────
+# ── 路由枚举（v2：三路由 + 用户直答 + fail-open） ─────────────────────────
 
 ROUTE_AUTO = "auto"  # 路由未启用/失败：维持旧行为（通用 leader，无约束）
 ROUTE_METRIC = "metric"  # 问数链路：契约直出（qa_leader；含追问——基线继承在 query_metric 内）
 ROUTE_PLAN = "plan"  # 规划链路：通用 leader 正常编排（自由 SQL 探索照旧，打标不丢）
 ROUTE_CHAT = "chat"  # 闲聊直答：禁数据工具
+ROUTE_USER = "user"  # 用户直答：不进 agent，prompt 直接作为终答下发（当前用于问数未选数据集）
 
 # 入口 agent 静态选型映射（不做运行时 spec 变异）
 ROUTE_AGENT_MAP: dict[str, str] = {
@@ -80,11 +84,12 @@ class RouteDecision:
 
     route: str = ROUTE_AUTO
     readiness: str = ""  # L0 / L1 / L2（数据集已知且登记时）
-    datasets: list[str] = field(default_factory=list)
+    dataset: str = ""  # 当前选择的数据集 full_name（未选择为空）
     constraints: list[str] = field(default_factory=list)
     signals: dict[str, Any] = field(default_factory=dict)
     decision_id: str = ""
     baseline_contract_id: int = 0  # 会话最近 compiled 契约 id（0=无基线；追问继承在 query_metric 内）
+    prompt: str = ""  # ROUTE_USER 直出给用户的文本（其余路由为空）
 
     def to_trace(self) -> dict[str, Any]:
         """telemetry 投影（route/decision_id/signals 归因用，不含长文本）。"""
@@ -92,15 +97,13 @@ class RouteDecision:
             "decision_id": self.decision_id,
             "route": self.route,
             "readiness": self.readiness,
-            "datasets": list(self.datasets),
+            "dataset": self.dataset,
             "constraints": list(self.constraints),
             "signals": dict(self.signals),
         }
 
 
 # ── Stage 1a：chat 锚定硬规则（全匹配短寒暄，误判趋零，省一次 LLM） ─────────
-
-import re
 
 _CHAT_RE = re.compile(
     r"^(你好|您好|hi|hello|嗨|谢谢|感谢|再见|拜拜|你是谁|你叫什么|你能(做|干)什么|help|帮助)[!！。.？?\s]*$",
@@ -116,20 +119,6 @@ def _looks_like_chat(text: str) -> bool:
 # ── 数据集解析 + 语义层登记探测（TTL 缓存） ────────────────────────────────
 
 
-def _resolve_dataset(session_state: Any) -> str:
-    """本轮数据集解析：用户当前选择优先；未选择且白名单唯一时取唯一项。
-
-    返回 'db.schema' 形态（dataset_catalog.full_name 口径）；无法确定返回空。
-    """
-    current = str(getattr(session_state.request, "current_ds", None) or "").strip()
-    if current:
-        return current
-    available = [str(s or "").strip() for s in (session_state.available_ds or []) if str(s or "").strip()]
-    if len(available) == 1:
-        return available[0]
-    return ""
-
-
 # key=full_name → (expire_ts, readiness_level)
 _dataset_cache: dict[str, tuple[float, str]] = {}
 
@@ -143,21 +132,21 @@ def _dataset_cache_get(full_name: str) -> str | None:
     return None
 
 
-async def _probe_readiness(full_name: str) -> str:
+async def _probe_readiness(dataset: BizDatasetConfig) -> str:
     """探测数据集语义层登记与就绪等级（带 TTL 缓存）。
 
     语义层数据源未登记 / 采集为空 / 探测失败 → "L0"（未登记，排除 metric）。
     """
+    full_name = dataset.full_name
     cached = _dataset_cache_get(full_name)
     if cached is not None:
         return cached
 
     level = "L0"
     try:
-        # 语义层按数据源名（db 名，如 'business'）登记，full_name 需先拆库
-        ds_id, _ = await resolve_datasource(dataset_catalog.db_name(full_name))
-        schema_part = dataset_catalog.schema_name(full_name)
-        vo = await evaluate_datasource(ds_id, schema_part)
+        # 语义层按数据源名（db 名，如 'business'）登记，schema 用目录配置里的值
+        ds_id, _ = await resolve_datasource(dataset.db)
+        vo = await evaluate_datasource(ds_id, dataset.schema)
         level = str(vo.level or "L0")
     except Exception as exc:  # noqa: BLE001 —— 语义层未登记/查询失败按 L0（fail-closed）
         log.info("[qa_route] readiness 探测失败（按未登记）: {} | {}", full_name, exc)
@@ -253,13 +242,13 @@ def _extract_json(text: str) -> dict[str, Any] | None:
 async def _llm_classify(
     user_text: str,
     history: list[dict[str, str]],
-    datasets: list[str],
+    dataset: str,
     has_baseline: bool = False,
 ) -> tuple[str, float]:
     """Stage2：单次 LLM 结构化分类（带会话上下文）。
 
-    失败降级：数据集已登记 → metric（qa_leader 拒答路径无静默错误）；
-    未登记/无数据集 → plan（leader 通用兜底）。
+    失败降级：已选数据集 → metric（qa_leader 拒答路径无静默错误）；
+    未选择 → plan（leader 通用兜底）。
     """
     cfg = config.qa.route
     chain = [m.strip() for m in str(cfg.model_name or "").split(",") if m.strip()] or [config.get_default_model()]
@@ -293,13 +282,13 @@ async def _llm_classify(
         return route, min(1.0, max(0.0, confidence))
     except Exception as exc:  # noqa: BLE001 —— 分类失败按数据集登记情况降级，不新增错误路径
         log.info("[qa_route] Stage2 LLM 分类失败（降级）: {}", exc)
-        return (ROUTE_METRIC if datasets else ROUTE_PLAN), 0.0
+        return (ROUTE_METRIC if dataset else ROUTE_PLAN), 0.0
 
 
 # ── 主入口 ────────────────────────────────────────────────────────────────
 
 
-async def route_request(session_state: Any, user_text: str) -> RouteDecision:
+async def route_request(session_state: RuntimeSessionState, user_text: str) -> RouteDecision:
     """每轮路由：硬规则 → 语义层登记探测 → LLM 上下文分类 → 纯代码裁决。异常 fail-open 回落 leader。"""
     decision_id = f"rt_{uuid4().hex[:8]}"
     started = time.time()
@@ -316,7 +305,6 @@ async def route_request(session_state: Any, user_text: str) -> RouteDecision:
         if _looks_like_chat(text):
             decision = RouteDecision(
                 route=ROUTE_CHAT,
-                datasets=[],
                 constraints=[CONSTRAINT_NO_DATA_TOOLS],
                 signals={"hard_rules": ["chat_greeting"]},
                 decision_id=decision_id,
@@ -324,8 +312,8 @@ async def route_request(session_state: Any, user_text: str) -> RouteDecision:
             return _log_and_return(decision, started)
 
         # ── Stage 1b：数据集解析 + 语义层登记探测（未登记排除 metric） ──
-        dataset = _resolve_dataset(session_state)
-        datasets = [dataset] if dataset else []
+        dataset = session_state.current_ds
+        dataset_name = dataset.full_name if dataset else ""
         readiness = ""
         if dataset:
             readiness = await _probe_readiness(dataset)
@@ -334,7 +322,7 @@ async def route_request(session_state: Any, user_text: str) -> RouteDecision:
                 decision = RouteDecision(
                     route=ROUTE_PLAN,
                     readiness=readiness,
-                    datasets=datasets,
+                    dataset=dataset_name,
                     constraints=[],
                     signals={"hard_rules": ["dataset_unregistered"]},
                     decision_id=decision_id,
@@ -349,11 +337,21 @@ async def route_request(session_state: Any, user_text: str) -> RouteDecision:
         llm_route, confidence = await _llm_classify(
             text,
             history,
-            datasets,
+            dataset_name,
             has_baseline=bool(baseline is not None and baseline.id),
         )
 
         # ── Stage 3：纯代码裁决（本轮冻结） ──
+        # 问数必须锁定数据集：未选择时不进 agent，直接回用户提示（语义工具亦只认 current_ds）
+        if llm_route == ROUTE_METRIC and not dataset:
+            decision = RouteDecision(
+                route=ROUTE_USER,
+                prompt="请先选择要查询的业务数据集，再发起问数请求。",
+                signals={"hard_rules": ["dataset_not_selected"]},
+                decision_id=decision_id,
+            )
+            return _log_and_return(decision, started)
+
         constraints: list[str] = []
         if llm_route == ROUTE_METRIC and dataset and readiness == "L0":
             # 分类与登记探测矛盾：以探测为准（未登记不进契约链路）
@@ -366,7 +364,7 @@ async def route_request(session_state: Any, user_text: str) -> RouteDecision:
         decision = RouteDecision(
             route=llm_route,
             readiness=readiness,
-            datasets=datasets,
+            dataset=dataset_name,
             constraints=constraints,
             signals={
                 "hard_rules": [],
@@ -388,10 +386,10 @@ def _log_and_return(decision: RouteDecision, started: float) -> RouteDecision:
     """路由决策留痕（route/decision_id/signals/耗时，B8 可观测底座）。"""
     decision.signals["elapsed_ms"] = round((time.time() - started) * 1000, 1)
     log.info(
-        "[qa_route] {} | decision_id={} | datasets={} | constraints={} | signals={}",
+        "[qa_route] {} | decision_id={} | dataset={} | constraints={} | signals={}",
         decision.route,
         decision.decision_id,
-        decision.datasets,
+        decision.dataset,
         decision.constraints,
         decision.signals,
     )

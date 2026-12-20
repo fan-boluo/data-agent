@@ -15,11 +15,11 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from codegenx.ai_service.agent_runtime.hitl import PendingAsk, UserAskGate, UserReply, register_gate
 from codegenx.ai_service.agent_runtime.agent_enum import AgentEventType
+from codegenx.ai_service.agent_runtime.hitl import PendingAsk, UserAskGate, UserReply, register_gate
 from codegenx.ai_service.agent_runtime.runtime_state import RuntimeSessionState
 from codegenx.ai_service.utils.config import config
-from db.postgres.dataset_catalog import db_name, schema_name
+from db.postgres import dataset_catalog
 
 # ── 风险策略常量 ──────────────────────────────────────────────
 
@@ -68,8 +68,8 @@ def _cross_schema_refs(sql: str, session_state: RuntimeSessionState | None) -> l
     当前数据集格式为 datasource.schema，datasource 名（如 business）也可能被模型
     写成表限定前缀，一并视为合法，避免误拦。
     """
-    current_ds = str(getattr(session_state, "current_ds", "") or "") if session_state else ""
-    allowed = {part.lower() for part in (db_name(current_ds), schema_name(current_ds)) if part}
+    current = dataset_catalog.resolve(getattr(session_state, "current_ds", None)) if session_state else None
+    allowed = {part.lower() for part in current.parts if part} if current else set()
     refs: list[str] = []
     for schema, table in _TABLE_REF_RE.findall(sql):
         lowered = schema.lower()

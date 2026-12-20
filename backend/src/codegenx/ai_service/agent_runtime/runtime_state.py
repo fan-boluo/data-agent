@@ -7,8 +7,9 @@ from datetime import datetime
 from typing import Any
 
 from codegenx.ai_service.agent_runtime.agent_enum import AgentState
-from codegenx.ai_service.context.common_context import CommonContext
 from codegenx.ai_service.agent_runtime.ai_schema import UserAIRequest
+from codegenx.ai_service.context.common_context import CommonContext
+from db.postgres.dataset_catalog import BizDatasetConfig
 
 
 class TurnStoppedError(Exception):
@@ -120,27 +121,20 @@ class RuntimeSessionState:
         return getattr(self.request, "schema_name", None)
 
     @property
-    def available_ds(self) -> list[str]:
-        """当前用户有权限的业务数据集白名单（db.schema；真源 dataset_catalog）。"""
+    def available_ds(self) -> list[BizDatasetConfig]:
+        """当前用户有权限的业务数据集白名单（目录配置对象）。"""
         return list(getattr(self.request, "available_ds", None) or [])
 
     @property
-    def current_ds(self) -> str | None:
-        """用户当前选择的业务数据集（db.schema）；未选择时为 None。"""
+    def current_ds(self) -> BizDatasetConfig | None:
+        """用户当前选择的业务数据集（目录配置对象）；未选择时为 None。"""
         return getattr(self.request, "current_ds", None)
 
     @property
     def current_dataset(self) -> tuple[str, str]:
-        """当前数据集拆为 (datasource 库名, schema)；未选择时取白名单唯一项，仍无法确定返回空串。"""
-        from db.postgres.dataset_catalog import ds_parts
-
-        current = str(self.current_ds or "").strip()
-        if current:
-            return ds_parts(current)
-        available = self.available_ds
-        if len(available) == 1:
-            return ds_parts(available[0])
-        return "", ""
+        """当前数据集的 (datasource 库名, schema)；未选择返回空串，不再猜白名单。"""
+        current = self.current_ds
+        return current.parts if current else ("", "")
 
     @property
     def user_id(self) -> str:

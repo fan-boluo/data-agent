@@ -16,6 +16,7 @@ from typing import Any
 
 from codegenx.ai_service.hook import HookContext, HookEvent, on
 from codegenx.ai_service.utils.config import config
+from db.postgres import dataset_catalog
 from shared import log
 
 # execute_postgresql 输出首行提取行数
@@ -50,7 +51,8 @@ def _extract_semantics(
         if sql:
             tool_args["sql"] = sql
         # 工具入参不再注入 db_name，未显式传时取会话当前数据集
-        datasource = arguments.get("datasource") or arguments.get("db_name") or getattr(session, "current_ds", None)
+        current = dataset_catalog.resolve(getattr(session, "current_ds", None)) if session else None
+        datasource = arguments.get("datasource") or arguments.get("db_name") or (current.db if current else None)
         if datasource:
             tool_args["datasource"] = str(datasource)
         tool_result: dict[str, Any] = {}

@@ -17,8 +17,7 @@ from typing import Any
 
 import asyncpg
 
-from db.postgres.dataset_catalog import BizDatasetConfig, get_dataset
-from db.postgres.dataset_catalog import resolve as dataset_resolve
+from db.postgres.dataset_catalog import BizDatasetConfig, resolve
 from db.postgres.dsn import build_dsn
 from db.postgres.pool_cache import PoolCache
 from shared import log
@@ -49,13 +48,13 @@ def build_dataset_dsn(dataset: BizDatasetConfig, db: str | None = None) -> str:
 
 def get_biz_dsn(db: str, schema: str = "") -> str:
     """按 db(+schema) 取业务库 DSN；未登记返回空串。"""
-    dataset = get_dataset(db, schema)
+    dataset = resolve(f"{db}.{schema}" if schema else db)
     return build_dataset_dsn(dataset, db) if dataset is not None else ""
 
 
 def business_dsn(business_db: str, schema: str = "") -> str:
     """查询链路使用的 DSN；未登记数据集显式报错。"""
-    dataset = get_dataset(business_db, schema)
+    dataset = resolve(f"{business_db}.{schema}" if schema else business_db)
     if dataset is None:
         raise ValueError(f"未登记的业务数据集: {business_db}.{schema or '*'}")
     return build_dataset_dsn(dataset, business_db)
@@ -101,7 +100,7 @@ async def get_pool(business_db: str, schema: str = "") -> asyncpg.Pool:
 @asynccontextmanager
 async def transaction(db_name: str) -> AsyncIterator[asyncpg.Connection]:
     """业务库只读事务；db_name 形如 datasource.schema。"""
-    dataset = dataset_resolve(db_name)
+    dataset = resolve(db_name)
     if dataset is None:
         raise ValueError(f"业务库未指定或未登记: {db_name or '*'}")
     pool = await get_pool(dataset.db, dataset.schema)

@@ -1,6 +1,6 @@
 """业务数据集目录（唯一真源）：数据集身份与展示信息，不含连接执行。
 
-DatasetConfig 登记每个公共数据集的库/schema/展示名与专属只读账号信息；
+BizDatasetConfig 登记每个公共数据集的库/schema/展示名与专属只读账号信息；
 连接串解析（解密 + build_dsn）、连接池与查询执行在 business_client。
 app_service / ai_service / gateway 的数据集白名单、展示名反查一律读本目录，
 业务库元数据采集（semantic.collection）也从这里出发。
@@ -11,6 +11,7 @@ app_service / ai_service / gateway 的数据集白名单、展示名反查一律
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,6 +31,11 @@ class BizDatasetConfig:
     def full_name(self) -> str:
         """'business.car_biz' 形态，即问答链路 datasource 的取值。"""
         return f"{self.db}.{self.schema}"
+
+    @property
+    def parts(self) -> tuple[str, str]:
+        """(datasource 库名, schema)，供检索/执行层直接使用。"""
+        return self.db, self.schema
 
 
 # 公共数据集（所有用户可见），agent 仅基于这些公共库做问答。
@@ -71,69 +77,18 @@ PUBLIC_DATASETS: tuple[BizDatasetConfig, ...] = (
 PUBLIC_SCHEMAS: list[str] = [d.full_name for d in PUBLIC_DATASETS]
 
 
-def list_datasets() -> list[BizDatasetConfig]:
-    """全部登记数据集（保持登记顺序）。"""
-    return list(PUBLIC_DATASETS)
+def resolve(value: Any) -> BizDatasetConfig | None:
+    """任意边界值 → 目录配置对象（全模块唯一解析入口）。
 
-
-def get_dataset(db: str, schema: str = "") -> BizDatasetConfig | None:
-    """按 db(+schema) 精确匹配；schema 为空取该库首条（兼容裸库名调用）。"""
-    if schema:
-        return next((d for d in PUBLIC_DATASETS if d.db == db and d.schema == schema), None)
-    return next((d for d in PUBLIC_DATASETS if d.db == db), None)
-
-
-def resolve(value: str) -> BizDatasetConfig | None:
-    """'business.car_biz' → 精确匹配；裸库名 'business' → 该库首条；未登记返回 None。"""
+    配置对象原样返回；'db.schema' 精确匹配；裸库名取该库首条；未登记/空值 None。
+    """
+    if isinstance(value, BizDatasetConfig):
+        return value
     raw = str(value or "").strip()
     if not raw:
         return None
-    if "." in raw:
-        db_name_part, _, schema_part = raw.partition(".")
-        return get_dataset(db_name_part, schema_part)
-    return get_dataset(raw)
-
-
-def list_schemas_of(db: str) -> list[BizDatasetConfig]:
-    """同一 database 下登记的全部 schema（保持登记顺序）。"""
-    return [d for d in PUBLIC_DATASETS if d.db == db]
-
-
-def ds_parts(value: str) -> tuple[str, str]:
-    """数据集全名 'db.schema' → (datasource 库名, schema 名)——全链路唯一拆装口径。
-
-    已登记名按目录精确解析；裸库名回退该库首个登记 schema；未登记值按字符串原样拆，
-    交由下游语义层判定（不在此猜库、不回退系统库账号）。
-    """
-    raw = str(value or "").strip()
-    if not raw:
-        return "", ""
-    cfg = resolve(raw)
-    if cfg:
-        return cfg.db, cfg.schema
-    return raw.partition(".")[0], raw.partition(".")[2]
-
-
-def db_name(value: str) -> str:
-    """数据集全名 → datasource 库名（ds_parts 的 db 位）。"""
-    return ds_parts(value)[0]
-
-
-def schema_name(value: str) -> str:
-    """数据集全名 → schema 名（ds_parts 的 schema 位）。"""
-    return ds_parts(value)[1]
-
-
-def normalize_table(raw: str, *, datasource: str = "") -> tuple[str, str]:
-    """模型回传的表引用 → (schema, 表名)；datasource 不向模型开放，仅用于消歧剥离。
-
-    兼容 table / schema.table / datasource.schema.table：首段等于当前 datasource 时
-    视为库名前缀剥掉（模型常原样回传 current_ds 或拿库名当表限定），余下按
-    schema.table / table 解释。db/schema 身份知识统一收在 dataset_catalog。
-    """
-    parts = [p for p in str(raw or "").split(".") if p]
-    if len(parts) >= 2 and datasource and parts[0] == datasource:
-        parts = parts[1:]
-    if len(parts) == 2:
-        return parts[0], parts[1]
-    return "", (parts[0] if parts else "")
+    db, _, schema = raw.partition(".")
+    return next(
+        (d for d in PUBLIC_DATASETS if d.db == db and (not schema or d.schema == schema)),
+        None,
+    )

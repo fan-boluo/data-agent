@@ -16,7 +16,7 @@ from typing import Any
 from codegenx.ai_service.semantic.retrieval.disambiguate import resolve_metrics
 from codegenx.ai_service.semantic.retrieval.disambiguate.dto import resolutions_to_text
 from codegenx.ai_service.tools.base import ToolResult
-from codegenx.ai_service.tools.semantic import SemanticTool, _session_dataset
+from codegenx.ai_service.tools.semantic import DatasetNotSelectedError, SemanticTool, _session_dataset
 from shared import log
 
 
@@ -64,13 +64,15 @@ class ResolveMetricsTool(SemanticTool):
             return ToolResult(success=False, message="metrics 不能为空：请提供要对齐的指标名")
 
         try:
-            datasource, schema = _session_dataset(session_state)
+            dataset = _session_dataset(session_state)
             resolutions = await resolve_metrics(
                 names,
                 session_state=session_state,
-                datasource=datasource,
-                schema=schema,
+                datasource=dataset.db,
+                schema=dataset.schema,
             )
+        except DatasetNotSelectedError as exc:
+            return ToolResult(success=False, message=str(exc), error_class="dataset_not_selected")
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 —— 对齐失败如实告知，不静默放行

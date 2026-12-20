@@ -16,9 +16,9 @@ agent 继续执行，整个交互闭环在一个请求内完成。
 import asyncio
 from typing import Any
 
-from db.postgres.dataset_catalog import resolve as dataset_resolve
 from codegenx.ai_service.agent_runtime.hitl import AskOption, AskPayload, get_ask_gate
 from codegenx.ai_service.tools.base import BaseTool, ToolResult
+from db.postgres.dataset_catalog import resolve as dataset_resolve
 
 # 点选项边界：0 个 = 纯提问等自由填写；太多用户读不完
 _MIN_OPTIONS, _MAX_OPTIONS = 1, 4
@@ -61,7 +61,10 @@ class AskUserTool(BaseTool):
                         "type": "object",
                         "properties": {
                             "label": {"type": "string", "description": "选项名（语义层登记的逻辑名或候选值）"},
-                            "desc": {"type": "string", "description": "口径/含义差异一句话（分子分母/统计口径/时间范围等）"},
+                            "desc": {
+                                "type": "string",
+                                "description": "口径/含义差异一句话（分子分母/统计口径/时间范围等）",
+                            },
                         },
                         "required": ["label"],
                     },
@@ -116,9 +119,7 @@ class AskUserTool(BaseTool):
 
         payload = AskPayload(
             question=question,
-            options=tuple(
-                AskOption(value=o["value"], label=o["label"], desc=o["desc"]) for o in options
-            ),
+            options=tuple(AskOption(value=o["value"], label=o["label"], desc=o["desc"]) for o in options),
             allow_input=allow_input,
         )
         reply = await get_ask_gate().request(session_state, payload)
@@ -129,20 +130,18 @@ class AskUserTool(BaseTool):
             # 问数契约编译按会话数据集回落（sess.db_name），不回写会再次报"未选择数据集"。
             reply_value = str(reply.value or "").strip()
             dataset_note = ""
-            if reply_value and dataset_resolve(reply_value) is not None:
+            dataset = dataset_resolve(reply_value) if reply_value else None
+            if dataset is not None:
                 request_obj = getattr(session_state, "request", None)
                 if request_obj is not None:
                     try:
-                        request_obj.current_ds = reply_value
+                        request_obj.current_ds = dataset
                         dataset_note = "（已切换当前数据集）"
                     except Exception:  # noqa: BLE001 - 回写失败不阻断交互（agent 可再次反问）
                         pass
             return ToolResult(
                 success=True,
-                data=(
-                    f"用户回复：{selected_label or reply_value}{dataset_note}。"
-                    "请按该回复继续执行。"
-                ),
+                data=(f"用户回复：{selected_label or reply_value}{dataset_note}。请按该回复继续执行。"),
                 extras={"answered": True, "value": reply_value, "selected_label": selected_label, "options": options},
             )
         return ToolResult(

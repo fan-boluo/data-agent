@@ -10,17 +10,16 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from codegenx.ai_service.chat_message import get_chat_message_store
-from codegenx.ai_service.hook import HookAction, HookContext, HookEvent, hook_manager
 from codegenx.ai_service.agent_runtime.ai_schema import (
     AiServiceStopRequest,
     AiServiceStopResponse,
+    SessionListItem,
     UserAIRequest,
-    SessionListItem
 )
+from codegenx.ai_service.chat_message import get_chat_message_store
+from codegenx.ai_service.hook import HookAction, HookContext, HookEvent, hook_manager
 from codegenx.ai_service.system_app import get_app
 from codegenx.ai_service.utils.config import config
 from codegenx.app_service import (
@@ -86,10 +85,11 @@ async def generate_code_stream(
     request.user_id = str(login_user.user_id)
     # 白名单 = 项目授权 ∩ PUBLIC_SCHEMAS（admin 放行全部；以后端为准覆盖前端传值防伪造）
     scoped = await resolve_allowed_schemas(db, str(request.app_id), login_user, PUBLIC_SCHEMAS)
-    request.available_ds = scoped
+    request.available_ds = scoped  # 校验器按目录解析字符串并去重
     # 当前数据集必须落在项目授权白名单内，越界或非法值一律置空（由 agent 反问用户选择）
-    if request.current_ds and request.current_ds not in scoped:
-        log.warning("忽略未授权 currentDs: {} appId={}", request.current_ds, request.app_id)
+    current = request.current_ds
+    if current and current.full_name not in scoped:
+        log.warning("忽略未授权 currentDs: {} appId={}", current.full_name, request.app_id)
         request.current_ds = None
     trace_id, request_id, session_id = _validate_call_context(request)
     ctx = HookContext(event=HookEvent.ON_USER_INPUT, data={"user_input": request.message})

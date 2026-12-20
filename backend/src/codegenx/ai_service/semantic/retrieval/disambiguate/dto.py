@@ -62,7 +62,7 @@ class ClarificationCard:
         延迟导入 agent.hitl：避免语义层 DTO 在模块加载期依赖 agent 层；
         运行期无循环（hitl 不 import semantic）。
         """
-        from codegenx.ai_service.agent.hitl import AskOption, AskPayload
+        from codegenx.ai_service.agent_runtime.hitl import AskOption, AskPayload
 
         return AskPayload(
             title=title,
