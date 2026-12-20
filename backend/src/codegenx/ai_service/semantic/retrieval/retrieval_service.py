@@ -1,9 +1,12 @@
-"""在线检索用例：名称型富读 + embedding 混合召回 + 语义上下文组装。
+"""在线检索用例：名称型富读 + embedding 混合召回 + 语义上下文组装 + 表精读/JOIN 路径编排。
 
 职责边界：
   - 只做“解析与召回”，不生成 SQL、不直接调用 LLM 生成答案；
   - embedding 失败/超时自动降级为关键词通道（不让向量服务拖垮分析主链路）；
-  - 数据访问走本子包 retrieval_repo（简单查询走 ORM；向量检索 / 递归 CTE 保留裸 SQL）；
+  - 数据访问走本子包 retrieval_repo（向量检索 / 递归 CTE 保留裸 SQL）；
+  - 数据源解析归 semantic.datasource 服务，本层只消费；
+  - 工具层只做参数检查与结果映射，业务编排（schema 消解、回退重试、未登记自愈提示）
+    内聚在本层（describe_table / find_join_path）；
   - 出口一律 DTO（卡片文本由 DTO 的 to_card / to_text 方法产出）。
 """
 
@@ -18,6 +21,7 @@ from codegenx.ai_service.semantic.retrieval.dto import (
     ColumnHit,
     JoinPath,
     MetricHit,
+    TableDetail,
     TableHit,
     VerifiedQueryHit,
 )
@@ -25,36 +29,6 @@ from codegenx.ai_service.utils.config import config
 from shared import log
 
 # embedding 属于共享基础设施（与记忆系统共用模型配置），此处只借用客户端
-
-
-# ═══════════════════════════════════════════════════════════
-# 名称型富读：工具/编译链路按数据源名称调用
-# ═══════════════════════════════════════════════════════════
-
-
-async def resolve_datasource(name: str | None = None) -> tuple[int, str]:
-    return await retrieval_repo.resolve_datasource(name)
-
-
-async def list_datasources() -> list[dict]:
-    return await retrieval_repo.list_datasources()
-
-
-async def get_table_cards(datasource: str | None, table: str, schema: str | None = None) -> list[TableHit]:
-    return await retrieval_repo.get_table_cards(datasource, table, schema)
-
-
-async def list_schema_tables(datasource: str | None, schema: str | None = None) -> list[TableHit]:
-    return await retrieval_repo.list_schema_tables(datasource, schema)
-
-
-async def get_columns(table_id: int) -> list[ColumnHit]:
-    return await retrieval_repo.get_columns(table_id)
-
-
-async def find_join_path(datasource: str | None, from_table: str, to_table: str, max_hops: int = 3) -> list[JoinPath]:
-    return await retrieval_repo.find_join_path(datasource, from_table, to_table, max_hops=max_hops)
-
 
 # ═══════════════════════════════════════════════════════════
 # 混合召回
@@ -198,3 +172,88 @@ async def build_context(question: str, datasource: str | None = None, schema: st
     if len(text) > s.context_max_chars:
         text = text[: s.context_max_chars] + "\n...(语义上下文已截断)"
     return text
+
+
+# ═══════════════════════════════════════════════════════════
+# 编排用例：表精读 / JOIN 路径（工具层只做参数检查与结果映射）
+# ═══════════════════════════════════════════════════════════
+
+
+def _table_parts(ref: str, datasource: str) -> tuple[str, str]:
+    """表引用 → (schema, 表名)；首段为当前 datasource 时剥掉（datasource 不开放给模型）。"""
+    parts = [p for p in str(ref or "").split(".") if p]
+    if len(parts) >= 2 and datasource and parts[0] == datasource:
+        parts = parts[1:]
+    return (parts[0], parts[1]) if len(parts) == 2 else ("", parts[0] if parts else "")
+
+
+async def describe_table(
+    datasource: str | None,
+    default_schema: str,
+    table_ref: str,
+    *,
+    ref_schema: str | None = None,
+    detail: str = "full",
+) -> TableDetail:
+    """单表精读用例：表引用解析 → 卡片/列卡组装 → 未登记自愈提示。
+
+    schema 消解优先级：显式 schema 参数 > 引用内 schema 前缀 > 会话 default_schema；
+    显式 schema 查不到时放宽为数据源内重试（表名通常唯一），避免误报“未登记”；
+    引用实为 schema/数据集名（如 business.car_biz）时列出该数据集已登记表，转成可自愈提示。
+    """
+    ref_schema_part, table = _table_parts(table_ref, datasource or "")
+    schema = (ref_schema or "").strip() or ref_schema_part or default_schema
+    cards = await retrieval_repo.get_table_cards(datasource, table, schema)
+    if not cards and schema:
+        cards = await retrieval_repo.get_table_cards(datasource, table, None)
+    if not cards:
+        for cand in (table, schema):
+            if not cand:
+                continue
+            schema_tables = await retrieval_repo.list_schema_tables(datasource, cand)
+            if schema_tables:
+                names = "\n".join(
+                    f"- {c.schema_name}.{c.name}：{(c.comment or c.business_desc or '').strip()[:40]}"
+                    for c in schema_tables
+                )
+                return TableDetail(
+                    ok=False,
+                    text=(
+                        f"“{cand}”是数据源 {datasource} 下的 schema/数据集名，不是表名。"
+                        f"该数据集已登记 {len(schema_tables)} 张表，请换用具体表名重试：\n{names}"
+                    ),
+                )
+        hint = f"{schema + '.' if schema else ''}{table}"
+        return TableDetail(ok=False, text=f"语义层未登记表 {hint}，请先用 search_tables 检索")
+    if len(cards) > 1:
+        names = ", ".join(f"{c.schema_name}.{c.name}" for c in cards)
+        return TableDetail(ok=False, text=f"表名不唯一，请补充 schema 参数。候选：{names}")
+
+    card = cards[0]
+    text = card.to_card() if detail == "summary" else card.to_detail(await retrieval_repo.get_columns(card.id))
+    return TableDetail(ok=True, text=text, render=f"{card.schema_name}.{card.name}")
+
+
+async def find_join_path(
+    datasource: str | None,
+    from_table: str,
+    to_table: str,
+    *,
+    default_schema: str = "",
+    max_hops: int = 3,
+) -> list[JoinPath]:
+    """两表 JOIN 路径用例：引用解析 + 会话 schema 锁定 + 放宽重试。
+
+    表引用未带 schema 时锁定 default_schema（会话当前数据集），避免召回同库其他 schema 的表；
+    schema 过滤查不到时放宽为纯表名重试（兼容采集 schema 名与目录不一致）。
+    """
+    from_schema, from_name = _table_parts(from_table, datasource or "")
+    to_schema, to_name = _table_parts(to_table, datasource or "")
+    from_schema = from_schema or default_schema
+    to_schema = to_schema or default_schema
+    from_ref = f"{from_schema}.{from_name}" if from_schema else from_name
+    to_ref = f"{to_schema}.{to_name}" if to_schema else to_name
+    paths = await retrieval_repo.find_join_path(datasource, from_ref, to_ref, max_hops=max_hops)
+    if not paths and (from_schema or to_schema):
+        paths = await retrieval_repo.find_join_path(datasource, from_name, to_name, max_hops=max_hops)
+    return paths

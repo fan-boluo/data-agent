@@ -26,6 +26,41 @@ async def list_datasources() -> list[DatasourceVO]:
     return [DatasourceVO(id=ids[name], name=name, last_crawl_at=last_crawl.get(name)) for name in db_names]
 
 
+# ═══════════════════════════════════════════════════════════
+# 运行期只读：检索/门禁链路的数据源解析（原 retrieval_repo，真源统一到本模块）
+# ═══════════════════════════════════════════════════════════
+
+
+async def list_enabled_datasources() -> list[dict]:
+    """仅返回已启用的数据源（id/name；与 resolve_datasource 的 enabled 过滤口径一致，避免误提示）。"""
+    async with session_scope() as db:
+        rows = await datasource_repo.list_enabled(db)
+    return [{"id": int(r.id), "name": str(r.name)} for r in rows]
+
+
+async def resolve_datasource(name: str | None) -> tuple[int, str]:
+    """按名称解析已启用数据源 → (id, name)；name 为空时要求全局唯一。
+
+    失败抛 LookupError（工具/门禁层转成可读提示），不做静默兜底。
+    """
+    if name:
+        async with session_scope() as db:
+            row = await datasource_repo.get_enabled_by_name(db, name)
+        if row is None:
+            known = ", ".join(d["name"] for d in await list_enabled_datasources()) or "无"
+            raise LookupError(f"未知数据源 '{name}'（已注册：{known}）")
+        return int(row.id), str(row.name)
+
+    async with session_scope() as db:
+        rows = await datasource_repo.list_enabled(db, limit=2)
+    if not rows:
+        raise LookupError("语义层暂无已注册数据源，请先执行 catalog 采集")
+    if len(rows) > 1:
+        known = ", ".join(str(r.name) for r in rows)
+        raise LookupError(f"存在多个数据源（{known}），请显式指定 datasource")
+    return int(rows[0].id), str(rows[0].name)
+
+
 async def list_schemas(datasource_id: int) -> list[SchemaVO]:
     """schema 清单：身份来自数据集目录（未采集的显示 0 表），DB 只反查已采集表数。"""
     async with session_scope() as db:

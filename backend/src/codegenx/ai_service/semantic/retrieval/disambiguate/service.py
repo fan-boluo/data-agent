@@ -73,9 +73,7 @@ class MetricDisambiguator:
         )
         resolutions: list[MetricResolution] = []
         for name in uniq:
-            resolutions.append(
-                await self._settle(name, decisions.get(name), session_state=session_state)
-            )
+            resolutions.append(await self._settle(name, decisions.get(name), session_state=session_state))
         return tuple(resolutions)
 
     async def _decide(
@@ -111,8 +109,7 @@ class MetricDisambiguator:
             elif len(hits) > 1:
                 # 别名冲突必须澄清（语义层设计.md §5.1）：选项即冲突命中，按登记序取前 2
                 items = tuple(
-                    RankItem(metric_id=h.name, confidence=1.0, reason="别名精确命中（冲突）")
-                    for h in hits[:2]
+                    RankItem(metric_id=h.name, confidence=1.0, reason="别名精确命中（冲突）") for h in hits[:2]
                 )
                 card = decision.build_clarification_card(items, list(hits), question=name)
                 results[name] = DisambiguationResult(
@@ -149,9 +146,7 @@ class MetricDisambiguator:
                 continue
 
             # 融合只调一次：结果同时供 rerank 预览与本地决策
-            candidates, family_variants = decision.fuse_candidates(
-                {"vector": rows}, family_hint=family_hint
-            )
+            candidates, family_variants = decision.fuse_candidates({"vector": rows}, family_hint=family_hint)
             ranked: list[RankItem] = []
             rerank_used = False
             if rerank_enabled:

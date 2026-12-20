@@ -48,7 +48,7 @@ from codegenx.ai_service.agent_runtime.runtime_state import RuntimeSessionState
 from codegenx.ai_service.llm.resilience import resilient_invoke
 from codegenx.ai_service.metric_query.snapshot import repository as snapshot_repo
 from codegenx.ai_service.metric_query.snapshot.dto import ContractRecord
-from codegenx.ai_service.semantic import resolve_datasource
+from codegenx.ai_service.semantic.datasource import datasource_service
 from codegenx.ai_service.semantic.readiness.readiness_service import evaluate_datasource
 from codegenx.ai_service.utils.config import config
 from db.postgres.dataset_catalog import BizDatasetConfig
@@ -145,7 +145,7 @@ async def _probe_readiness(dataset: BizDatasetConfig) -> str:
     level = "L0"
     try:
         # 语义层按数据源名（db 名，如 'business'）登记，schema 用目录配置里的值
-        ds_id, _ = await resolve_datasource(dataset.db)
+        ds_id, _ = await datasource_service.resolve_datasource(dataset.db)
         vo = await evaluate_datasource(ds_id, dataset.schema)
         level = str(vo.level or "L0")
     except Exception as exc:  # noqa: BLE001 —— 语义层未登记/查询失败按 L0（fail-closed）

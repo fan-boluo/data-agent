@@ -12,13 +12,16 @@ prompt 只保留角色定义、意图硬底线与答复底线，不重复技能�
 "能不能做错"由工具与守卫兜住，本 agent 只负责"何时调工具、怎么转述"。
 """
 
+import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from codegenx.ai_service.agents.agent import AgentMessage
 from codegenx.ai_service.agents.base_react_agent import BaseReActAgent
 from codegenx.ai_service.agents.manager.action import ActOutput
 from codegenx.ai_service.context.common_context import CommonContext
 from codegenx.ai_service.prompt.prompt_manager import PromptConfig
+from codegenx.ai_service.utils.config import config
 
 
 class QAAgent(BaseReActAgent):
@@ -79,13 +82,29 @@ class QAAgent(BaseReActAgent):
             return f"（用户未选择数据集；问题涉及数据时必须先反问用户选择其中一个: {', '.join(available)}）"
         return "（无可用公共数据集）"
 
+    @staticmethod
+    def _current_time_hint() -> str:
+        """当前时间提示：与问数链路时区（qa.timezone）同源，带星期，供相对时间解析锚定。
+
+        expand_prompt 的 {{current_time}} 占位符由本方法填充；时区与 time_gate 的
+        parse_time(tz_name=ctx.timezone) 保持一致，避免"本月/最近7天"解析漂移。
+        """
+        tz_name = str(getattr(getattr(config, "qa", None), "timezone", "") or "Asia/Shanghai")
+        try:
+            now = datetime.datetime.now(ZoneInfo(tz_name))
+        except Exception:  # noqa: BLE001 - 时区名非法时退回本地时间（时间提示是增强信息，不阻断）
+            now = datetime.datetime.now()
+            tz_name = "本地时区"
+        weekday = "周" + "一二三四五六日"[now.weekday()]
+        return f"{now:%Y-%m-%d %H:%M} {weekday}（{tz_name}）"
+
     async def _prepare_prompt_params(self, request) -> dict:
-        """轻上下文 prompt 变量：仅数据集提示（不载记忆/看板/智能体清单）。
+        """轻上下文 prompt 变量：数据集提示 + 当前时间（不载记忆/看板/智能体清单）。
 
         skill_prompt 由基类统一加载（metric-query skill 按白名单注入）。
         """
         params = await super()._prepare_prompt_params(request)
-        params.update({"available_db": self._dataset_hint(request)})
+        params.update({"available_db": self._dataset_hint(request), "current_time": self._current_time_hint()})
         return params
 
     # ── observation：终答跳（与 LeaderAgent 同口径：无工具调用且输出非空 = 面向用户终答） ──

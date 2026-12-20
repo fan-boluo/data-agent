@@ -14,9 +14,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from codegenx.ai_service.semantic.retrieval.dto import MetricHit
+
+if TYPE_CHECKING:
+    from codegenx.ai_service.agent_runtime.hitl import AskPayload
 
 
 class DecisionTier(StrEnum):
@@ -56,7 +59,7 @@ class ClarificationCard:
     allow_none: bool = True  # 固定为 True：「都不是」必须存在
     hint: str = ""
 
-    def to_ask_payload(self, title: str = "指标口径确认") -> "AskPayload":
+    def to_ask_payload(self, title: str = "指标口径确认") -> AskPayload:
         """按 HITL 交互闸门的固化 payload 格式输出，调用点零格式转换直传。
 
         延迟导入 agent.hitl：避免语义层 DTO 在模块加载期依赖 agent 层；

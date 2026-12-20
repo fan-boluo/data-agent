@@ -14,6 +14,7 @@ import re
 
 from codegenx.ai_service.hook import HookContext, HookEvent, on
 from codegenx.ai_service.utils.config import config
+from db.postgres import dataset_catalog
 from shared import log
 
 # 手机号（中国大陆 11 位）
@@ -53,10 +54,14 @@ def _cross_schema_warning(content: str, session) -> str:
     """答复含 SQL 且引用了当前数据源白名单之外的 schema 时，返回警示文案（无则空串）。"""
     if not _RE_SQL_HINT.search(content):
         return ""
-    allowed = {s.split(".", 1)[0].lower() for s in (session.available_ds or [])}
-    current = str(getattr(session, "current_ds", None) or "")
-    if current and "." in current:
-        allowed.add(current.split(".", 1)[0].lower())
+    allowed = {
+        ds.db.lower()
+        for item in getattr(session, "available_ds", None) or []
+        if (ds := dataset_catalog.resolve(item)) is not None
+    }
+    current = dataset_catalog.resolve(getattr(session, "current_ds", None))
+    if current:
+        allowed.add(current.db.lower())
     if not allowed:
         return ""
     bad = sorted(

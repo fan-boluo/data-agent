@@ -33,9 +33,7 @@ def build_rerank_messages(question: str, candidates: list[MetricHit]) -> list[di
     for idx, c in enumerate(candidates, 1):
         expr = c.expression or {}
         measure = f"{expr.get('aggregator', '')}({expr.get('field', '')})" if expr else ""
-        lines.append(
-            f"[{idx}] metric_id={c.name} | 业务名={c.display_name} | 状态={c.status}"
-        )
+        lines.append(f"[{idx}] metric_id={c.name} | 业务名={c.display_name} | 状态={c.status}")
         if c.definition:
             lines.append(f"    口径：{c.definition}")
         if measure:

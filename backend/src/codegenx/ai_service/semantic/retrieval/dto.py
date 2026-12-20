@@ -318,3 +318,13 @@ def format_join_paths(paths: list[JoinPath]) -> str:
     if not paths:
         return "（未找到已登记的表间关系；请先用 FK 或人工声明补充 meta_relation）"
     return "\n".join(p.to_text(i) for i, p in enumerate(paths, 1))
+
+
+@dataclass(frozen=True)
+class TableDetail:
+    """describe_table 用例结果：成功=卡片/详情文本；失败=可自愈提示（工具层只做映射）。"""
+
+    ok: bool
+    text: str  # 给 LLM 的完整文本（表卡/详情或未登记/歧义提示）
+    render: str = ""  # 前端渲染摘要（成功时有）
+    table_ref: str = ""  # 成功时确定的 schema.table

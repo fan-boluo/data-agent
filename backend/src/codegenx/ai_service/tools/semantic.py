@@ -7,8 +7,12 @@
   - search_metrics      指标口径
   - find_verified_queries 历史已验证问答（few-shot）
 
-数据源约定：**不向模型开放**——datasource/schema 一律由会话 current_ds 经
-dataset_catalog 拆出（缺失时回退白名单唯一项）；语义层元数据来自 PostgreSQL semantic schema。
+分层边界：本模块只做参数检查/转换（会话数据集锁定、clamp、表引用清洗）
+与结果映射（DTO 文本 → ToolResult）；业务编排（schema 消解、回退重试、
+未登记自愈提示）一律在 semantic.retrieval.retrieval_service，工具只调用。
+
+数据源约定：**不向模型开放**——datasource/schema 只取会话 current_ds（目录配置对象），
+未选择数据集直接返回提示，不回退白名单；语义层元数据来自 PostgreSQL semantic schema。
 返回文本由检索 DTO 的 to_card / to_text / to_detail 方法产出。
 """
 
@@ -17,11 +21,12 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+from codegenx.ai_service.semantic.datasource import datasource_service
 from codegenx.ai_service.semantic.retrieval import retrieval_service
 from codegenx.ai_service.semantic.retrieval.dto import format_join_paths
 from codegenx.ai_service.tools.base import BaseTool, ToolResult
 from codegenx.ai_service.utils.config import config
-from db.postgres.dataset_catalog import ds_parts, normalize_table
+from db.postgres.dataset_catalog import BizDatasetConfig, resolve
 from shared import log
 
 
@@ -33,18 +38,16 @@ class SemanticTool(BaseTool):
         return "retrieval"
 
 
-def _session_dataset(session_state: Any) -> tuple[str | None, str | None]:
-    """当前 (datasource, schema)——一律取会话 current_ds，不接受模型传参。
+class DatasetNotSelectedError(RuntimeError):
+    """当前会话未选择业务数据集——语义层工具不可猜测数据源。"""
 
-    缺失时取白名单首个（兼容未选择数据集的探索场景）；拆装统一走 dataset_catalog。
-    """
-    current = str(getattr(session_state, "current_ds", None) or "").strip()
-    if not current:
-        available = list(getattr(session_state, "available_ds", None) or [])
-        if available:
-            current = str(available[0]).strip()
-    ds, schema = ds_parts(current)
-    return (ds or None, schema or None)
+
+def _session_dataset(session_state: Any) -> BizDatasetConfig:
+    """当前数据集只取 current_ds，不接受模型传参、不回退白名单。"""
+    dataset = resolve(getattr(session_state, "current_ds", None))
+    if dataset is None:
+        raise DatasetNotSelectedError("请先选择业务数据集，再进行语义层检索或数据查询。")
+    return dataset
 
 
 def _clamp(value: Any, default: int, upper: int = 20) -> int:
@@ -55,11 +58,13 @@ def _clamp(value: Any, default: int, upper: int = 20) -> int:
 
 
 async def _failure(exc: Exception) -> ToolResult:
-    """把 LookupError 转成可自愈的提示（附带已注册数据源）。"""
+    """把可自愈异常转成提示（未选数据集 / 数据源未登记）。"""
     message = str(exc)
+    if isinstance(exc, DatasetNotSelectedError):
+        return ToolResult(success=False, message=message, error_class="dataset_not_selected")
     if isinstance(exc, LookupError):
         try:
-            known = [d["name"] for d in await retrieval_service.list_datasources()]
+            known = [d["name"] for d in await datasource_service.list_enabled_datasources()]
         except Exception:
             known = []
         message = f"{message}；已注册数据源: {', '.join(known) or '无'}"
@@ -102,11 +107,11 @@ class SearchTablesTool(SemanticTool):
         session_state: Any = None,
     ) -> ToolResult:
         try:
-            datasource, schema = _session_dataset(session_state)
+            dataset = _session_dataset(session_state)
             rows = await retrieval_service.search_tables(
                 params["query"],
-                datasource=datasource,
-                schema=schema,
+                datasource=dataset.db,
+                schema=dataset.schema,
                 domain=(params.get("domain") or "").strip() or None,
                 top_k=_clamp(params.get("top_k"), config.semantic.recall_top_k),
             )
@@ -151,7 +156,10 @@ class DescribeTableCardTool(SemanticTool):
         return {
             "type": "object",
             "properties": {
-                "table": {"type": "string", "description": "具体表名，可写 schema.table（如 car_biz.vehicle_stock）；不要传数据集/库名（如 business.car_biz）"},
+                "table": {
+                    "type": "string",
+                    "description": "具体表名，可写 schema.table（如 car_biz.vehicle_stock）；不要传数据集/库名（如 business.car_biz）",
+                },
                 "schema": {"type": "string", "description": "schema 名，可省略"},
                 "detail": {
                     "type": "string",
@@ -168,57 +176,22 @@ class DescribeTableCardTool(SemanticTool):
         signal: asyncio.Event | None = None,
         session_state: Any = None,
     ) -> ToolResult:
-        datasource, ds_schema = _session_dataset(session_state)
-        ref_schema, table = normalize_table(
-            (params.get("table") or "").strip(), datasource=datasource or ""
-        )
-        # datasource/schema 已由会话锁定：显式 schema 参数仅在本库内消歧，引用里的库名前缀只作剥离
-        schema = (params.get("schema") or "").strip() or ref_schema or ds_schema
-
         try:
-            cards = await retrieval_service.get_table_cards(datasource, table, schema)
-            if not cards and schema:
-                # schema 过滤查不到时放宽重试（数据源内表名通常唯一），避免误报"未登记"
-                cards = await retrieval_service.get_table_cards(datasource, table, None)
-            if not cards:
-                # 引用可能是 schema/数据集名（如 business.car_biz / car_biz）而非表名：
-                # 转成可自愈的提示，列出该数据集已登记的表
-                for cand in (table, schema):
-                    if not cand:
-                        continue
-                    schema_tables = await retrieval_service.list_schema_tables(datasource, cand)
-                    if schema_tables:
-                        names = "\n".join(
-                            f"- {c.schema_name}.{c.name}：{(c.comment or c.business_desc or '').strip()[:40]}"
-                            for c in schema_tables
-                        )
-                        return ToolResult(
-                            success=False,
-                            message=(
-                                f"“{cand}”是数据源 {datasource} 下的 schema/数据集名，不是表名。"
-                                f"该数据集已登记 {len(schema_tables)} 张表，请换用具体表名重试：\n{names}"
-                            ),
-                        )
-                hint = f"{schema + '.' if schema else ''}{table}"
-                return ToolResult(success=False, message=f"语义层未登记表 {hint}，请先用 search_tables 检索")
-            if len(cards) > 1:
-                names = ", ".join(f"{c.schema_name}.{c.name}" for c in cards)
-                return ToolResult(
-                    success=False,
-                    message=f"表名不唯一，请补充 schema 参数。候选：{names}",
-                )
-
-            card = cards[0]
-            if params.get("detail", "full") == "summary":
-                text = card.to_card()
-            else:
-                columns = await retrieval_service.get_columns(card.id)
-                text = card.to_detail(columns)
+            dataset = _session_dataset(session_state)
+            result = await retrieval_service.describe_table(
+                dataset.db,
+                dataset.schema,
+                (params.get("table") or "").strip(),
+                ref_schema=(params.get("schema") or "").strip() or None,
+                detail=params.get("detail", "full"),
+            )
         except Exception as exc:
             log.warning("describe_table_card 失败: {}", exc)
             return await _failure(exc)
 
-        return ToolResult(success=True, data=text, render=f"{card.schema_name}.{card.name}")
+        if result.ok:
+            return ToolResult(success=True, data=result.text, render=result.render)
+        return ToolResult(success=False, message=result.text)
 
 
 class FindJoinPathTool(SemanticTool):
@@ -256,26 +229,15 @@ class FindJoinPathTool(SemanticTool):
         session_state: Any = None,
     ) -> ToolResult:
         max_hops = min(_clamp(params.get("max_hops"), config.semantic.max_join_hops, upper=5), 5)
-        datasource, ds_schema = _session_dataset(session_state)
-        from_schema, from_name = normalize_table(params["from_table"], datasource=datasource or "")
-        to_schema, to_name = normalize_table(params["to_table"], datasource=datasource or "")
-        # 表引用未带 schema 时锁定到当前数据集 schema，避免召回同库其他 schema 的表
-        from_schema = from_schema or ds_schema or ""
-        to_schema = to_schema or ds_schema or ""
-        from_ref = f"{from_schema}.{from_name}" if from_schema else from_name
-        to_ref = f"{to_schema}.{to_name}" if to_schema else to_name
         try:
+            dataset = _session_dataset(session_state)
             paths = await retrieval_service.find_join_path(
-                datasource,
-                from_ref,
-                to_ref,
+                dataset.db,
+                params["from_table"],
+                params["to_table"],
+                default_schema=dataset.schema,
                 max_hops=max_hops,
             )
-            if not paths and (from_schema or to_schema):
-                # schema 过滤查不到时放宽为纯表名重试（兼容采集 schema 名与目录不一致）
-                paths = await retrieval_service.find_join_path(
-                    datasource, from_name, to_name, max_hops=max_hops
-                )
         except Exception as exc:
             log.warning("find_join_path 失败: {}", exc)
             return await _failure(exc)
@@ -322,11 +284,11 @@ class SearchMetricsTool(SemanticTool):
         session_state: Any = None,
     ) -> ToolResult:
         try:
-            datasource, schema = _session_dataset(session_state)
+            dataset = _session_dataset(session_state)
             rows = await retrieval_service.search_metrics(
                 params["query"],
-                datasource=datasource,
-                schema=schema,
+                datasource=dataset.db,
+                schema=dataset.schema,
                 top_k=_clamp(params.get("top_k"), config.semantic.metric_top_k),
             )
         except Exception as exc:
@@ -373,10 +335,10 @@ class FindVerifiedQueriesTool(SemanticTool):
         session_state: Any = None,
     ) -> ToolResult:
         try:
-            datasource, _ = _session_dataset(session_state)
+            dataset = _session_dataset(session_state)
             rows = await retrieval_service.search_verified_queries(
                 params["question"],
-                datasource=datasource,
+                datasource=dataset.db,
                 top_k=_clamp(params.get("top_k"), config.semantic.verified_query_top_k, upper=10),
             )
         except Exception as exc:

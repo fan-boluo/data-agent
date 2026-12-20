@@ -34,6 +34,28 @@ async def get_datasource(db: AsyncSession, datasource_id: int) -> m.MetaDatasour
     return await db.get(m.MetaDatasource, datasource_id)
 
 
+async def get_enabled_by_name(db: AsyncSession, name: str) -> m.MetaDatasource | None:
+    """按名取已启用数据源行；未登记或停用返回 None（业务判断留给 service）。"""
+    res = await db.execute(
+        select(m.MetaDatasource.id, m.MetaDatasource.name).where(
+            m.MetaDatasource.name == name, m.MetaDatasource.enabled.is_(True)
+        )
+    )
+    return res.first()
+
+
+async def list_enabled(db: AsyncSession, limit: int | None = None) -> list[m.MetaDatasource]:
+    """已启用数据源行（id 升序）；limit 供唯一性预判（只取前 2 即可判多）。"""
+    stmt = (
+        select(m.MetaDatasource.id, m.MetaDatasource.name)
+        .where(m.MetaDatasource.enabled.is_(True))
+        .order_by(m.MetaDatasource.id)
+    )
+    if limit is not None:
+        stmt = stmt.limit(limit)
+    return list((await db.execute(stmt)).all())
+
+
 async def last_crawl_by_datasource(db: AsyncSession) -> dict[str, datetime]:
     """数据源名 → 最近采集时间（沿用原口径：表卡 updated_at 最大值近似）。"""
     rows = (

@@ -4,14 +4,13 @@
 唯一外部输入是召回候选与配置阈值，不触碰 LLM / DB / session。
 
 职责边界：别名精确通道**不进融合**——命中即短路（单命中 DIRECT / 多命中冲突必澄清），
-由 disambiguate_service 用例层处理；本层只负责「无别名命中」问题的混合召回融合与决策。
+由 service 用例层处理；本层只负责「无别名命中」问题的混合召回融合与决策。
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Callable
-from dataclasses import replace
 from typing import Any
 
 from codegenx.ai_service.semantic.retrieval.disambiguate.dto import (
@@ -58,11 +57,7 @@ def fuse_candidates(
 
     # family_hint 作为**过滤**（非排序）：无 family_id 的候选保留，避免元数据未填时滤空
     if family_hint:
-        merged = {
-            k: v
-            for k, v in merged.items()
-            if not v.family_id or v.family_id == family_hint
-        }
+        merged = {k: v for k, v in merged.items() if not v.family_id or v.family_id == family_hint}
 
     ordered = sorted(merged.values(), key=lambda c: (-c.score, c.id))
 
@@ -303,6 +298,8 @@ def parse_rank_items(raw: Any, allowed: set[str]) -> list[RankItem]:
         conf = min(1.0, max(0.0, conf))
         slots = entry.get("missing_slots") or []
         missing = tuple(str(s).strip() for s in slots if str(s).strip()) if isinstance(slots, list) else ()
-        items.append(RankItem(metric_id=mid, confidence=conf, reason=str(entry.get("reason") or ""), missing_slots=missing))
+        items.append(
+            RankItem(metric_id=mid, confidence=conf, reason=str(entry.get("reason") or ""), missing_slots=missing)
+        )
         seen.add(mid)
     return sorted(items, key=lambda r: -r.confidence)

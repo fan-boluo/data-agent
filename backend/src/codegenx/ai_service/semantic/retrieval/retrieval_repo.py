@@ -1,14 +1,14 @@
 """检索数据访问：PostgreSQL 真源 + pgvector 混合检索 + JOIN 路径递归 CTE。
 
 数据访问分两类：
-  - 简单查询（list_datasources / resolve_datasource）走 ORM（session_scope + 模型）；
-  - 本模块其余保留裸 SQL（向量运算 / 相似度加权 / 递归 CTE，ORM 表达不清晰）：
+  - 数据源解析（resolve_datasource）归 semantic.datasource 服务，本模块只消费；
+  - 本模块保留裸 SQL（向量运算 / 相似度加权 / 递归 CTE，ORM 表达不清晰）：
     · 向量以文本参数传入再显式 ::vector 转换，避免 asyncpg 缺少 vector 类型编解码器；
     · 召回排除 deprecated，draft 可召回但打标并降权（verified +0.05）；
     · JOIN 路径在单个 datasource 内遍历，关系边按无向处理；
-  - join 精简：meta_datasource 只用于 ds_id 解析，检索 SQL 一律以 s.datasource_id
-    过滤、datasource 名由 resolve_datasource 在 Python 侧随行注入；JOIN 路径递归
-    CTE 只回边 ID 序列，表/schema 名由 ORM 批量解析——递归分支零 join；
+  - join 精简：检索 SQL 一律以 s.datasource_id 过滤，datasource 名由 resolve_datasource
+    在 Python 侧随行注入；JOIN 路径递归 CTE 只回边 ID 序列，表/schema 名由 ORM 批量
+    解析——递归分支零 join；
   - 出口一律 DTO（dto.py），渲染内聚在 DTO 方法，本模块不拼 prompt 文本。
 """
 
@@ -18,6 +18,7 @@ from collections.abc import Iterable
 
 from sqlalchemy import select
 
+from codegenx.ai_service.semantic.datasource import datasource_service
 from codegenx.ai_service.semantic.retrieval.dto import (
     ColumnHit,
     JoinPath,
@@ -38,55 +39,6 @@ def _vector_text(vec: Iterable[float] | None) -> str:
     if not vec:
         return ""
     return "[" + ",".join(f"{float(x):.6f}" for x in vec) + "]"
-
-
-async def list_datasources() -> list[dict]:
-    """仅返回已启用的数据源（与 resolve_datasource 的 enabled 过滤口径一致，避免误提示）。"""
-    async with session_scope() as db:
-        rows = (
-            await db.execute(
-                select(m.MetaDatasource.id, m.MetaDatasource.name)
-                .where(m.MetaDatasource.enabled.is_(True))
-                .order_by(m.MetaDatasource.id)
-            )
-        ).all()
-    return [{"id": r.id, "name": r.name} for r in rows]
-
-
-async def resolve_datasource(name: str | None) -> tuple[int, str]:
-    """按名称解析数据源；name 为空时要求全局唯一。
-
-    失败抛 LookupError（工具层转成可读提示），不做静默兜底。
-    """
-    if name:
-        async with session_scope() as db:
-            row = (
-                await db.execute(
-                    select(m.MetaDatasource.id, m.MetaDatasource.name).where(
-                        m.MetaDatasource.name == name, m.MetaDatasource.enabled.is_(True)
-                    )
-                )
-            ).first()
-        if row is None:
-            known = ", ".join(d["name"] for d in await list_datasources()) or "无"
-            raise LookupError(f"未知数据源 '{name}'（已注册：{known}）")
-        return int(row.id), str(row.name)
-
-    async with session_scope() as db:
-        rows = (
-            await db.execute(
-                select(m.MetaDatasource.id, m.MetaDatasource.name)
-                .where(m.MetaDatasource.enabled.is_(True))
-                .order_by(m.MetaDatasource.id)
-                .limit(2)
-            )
-        ).all()
-    if not rows:
-        raise LookupError("语义层暂无已注册数据源，请先执行 catalog 采集")
-    if len(rows) > 1:
-        known = ", ".join(str(r.name) for r in rows)
-        raise LookupError(f"存在多个数据源（{known}），请显式指定 datasource")
-    return int(rows[0].id), str(rows[0].name)
 
 
 # ═══════════════════════════════════════════════════════════
@@ -139,7 +91,7 @@ async def search_tables(
     min_score: float = 0.25,
     vector_weight: float = 0.7,
 ) -> list[TableHit]:
-    ds_id, ds_name = await resolve_datasource(datasource)
+    ds_id, ds_name = await datasource_service.resolve_datasource(datasource)
     rows = await fetch(
         _TABLE_SEARCH_SQL,
         query,
@@ -198,7 +150,7 @@ async def search_metrics(
     min_score: float = 0.25,
     vector_weight: float = 0.7,
 ) -> list[MetricHit]:
-    ds_id, _ = await resolve_datasource(datasource)
+    ds_id, _ = await datasource_service.resolve_datasource(datasource)
     rows = await fetch(
         _METRIC_SEARCH_SQL,
         query,
@@ -246,7 +198,7 @@ async def search_metrics_alias_batch(
     uniq = list(dict.fromkeys(str(n or "").strip() for n in names if str(n or "").strip()))
     if not uniq:
         return {}
-    ds_id, _ = await resolve_datasource(datasource)
+    ds_id, _ = await datasource_service.resolve_datasource(datasource)
     keys = [n.lower() for n in uniq]
     rows = await fetch(_ALIAS_MATCH_SQL, ds_id, keys, schema or None)
 
@@ -297,7 +249,7 @@ async def search_verified_queries(
     min_score: float = 0.25,
     vector_weight: float = 0.7,
 ) -> list[VerifiedQueryHit]:
-    ds_id, _ = await resolve_datasource(datasource)
+    ds_id, _ = await datasource_service.resolve_datasource(datasource)
     rows = await fetch(
         _VERIFIED_QUERY_SEARCH_SQL,
         question,
@@ -341,7 +293,7 @@ async def get_table_cards(
     table: str,
     schema: str | None = None,
 ) -> list[TableHit]:
-    ds_id, ds_name = await resolve_datasource(datasource)
+    ds_id, ds_name = await datasource_service.resolve_datasource(datasource)
     rows = await fetch(_TABLE_LOOKUP_SQL, ds_id, table, schema or None)
     return [TableHit.from_row(dict(r), datasource=ds_name) for r in rows]
 
@@ -364,7 +316,7 @@ async def list_schema_tables(
     datasource: str | None,
     schema: str | None = None,
 ) -> list[TableHit]:
-    ds_id, ds_name = await resolve_datasource(datasource)
+    ds_id, ds_name = await datasource_service.resolve_datasource(datasource)
     rows = await fetch(_TABLES_IN_DATASOURCE_SQL, ds_id, schema or None)
     return [TableHit.from_row(dict(r), datasource=ds_name) for r in rows]
 
@@ -433,7 +385,7 @@ async def find_join_path(
     *,
     max_hops: int = 3,
 ) -> list[JoinPath]:
-    ds_id, _ = await resolve_datasource(datasource)
+    ds_id, _ = await datasource_service.resolve_datasource(datasource)
     from_schema, from_name = _split_qualified(from_table)
     to_schema, to_name = _split_qualified(to_table)
     rows = await fetch(
@@ -451,9 +403,7 @@ async def find_join_path(
     # 边详情与表/schema 名一次批量解析（递归结果只有边 ID 序列）
     edge_ids = sorted({int(e) for row in rows for e in (row["edges"] or [])})
     async with session_scope() as db:
-        rels = (
-            await db.execute(select(m.MetaRelation).where(m.MetaRelation.id.in_(edge_ids)))
-        ).scalars().all()
+        rels = (await db.execute(select(m.MetaRelation).where(m.MetaRelation.id.in_(edge_ids)))).scalars().all()
         relmap = {int(r.id): r for r in rels}
         table_ids = {int(r.from_table_id) for r in rels} | {int(r.to_table_id) for r in rels}
         trows = (
