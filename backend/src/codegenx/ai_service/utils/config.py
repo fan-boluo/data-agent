@@ -662,7 +662,8 @@ class QaVerifyConfig(Base):
         validation_alias=AliasChoices("relativeTolerance", "relative_tolerance"),
     )  # 数值比对相对误差
     # G4 数据就绪（编译期新鲜度门禁）总开关：开启后编译时对意图涉及的指标/维度/过滤表
-    # 探测最新可用数据日期（data_readiness.probe_for_tables，多一次业务库探测），
+    # 按约定批次列（update_time/etl_date 等）探测最新写入时间
+    # （semantic.readiness.freshness.probe_freshness，多一次业务库探测），
     # 注入门禁上下文 table_freshness；查询结束日超出最新数据日即报 E_DATA_NOT_READY。
     # 默认关：避免每次编译多一次业务库探测；灰度数据集打开后生效。
     freshness_enabled: bool = Field(

@@ -121,3 +121,30 @@ async def query_whitelist(datasource_id: int) -> QueryWhitelist:
     """T3 白名单的列侧部分（关系边侧由 relation service 合并）。"""
     async with session_scope() as db:
         return await column_repo.whitelist(db, datasource_id)
+
+
+async def freshness_columns(datasource_id: int, tables: list[tuple[str, str]]) -> dict[tuple[str, str], str]:
+    """涉及表 → 约定批次列（G4 新鲜度探测目标）。
+
+    新鲜度 = 数据批次时间（update_time/etl_date 等，见 readiness.freshness 约定），
+    不是业务时间——维度表没有业务时间列，但批次列每张表都应有（软规定）。
+    每表按约定列名优先级取首个命中列（同优先级取列序靠前者）；
+    未登记任何约定列的表不出现在结果中（少探不猜）。
+    """
+    from codegenx.ai_service.semantic.readiness.freshness import FRESHNESS_COLUMN_NAMES
+
+    priority = {name.lower(): idx for idx, name in enumerate(FRESHNESS_COLUMN_NAMES)}
+    rows = []
+    async with session_scope() as db:
+        rows = await column_repo.freshness_column_rows(db, datasource_id, tables)
+    best: dict[tuple[str, str], tuple[int, int, str]] = {}
+    for r in rows:
+        key = (str(r.schema_name or "").strip(), str(r.table_name or "").strip())
+        col = str(r.column_name or "").strip()
+        if not key[0] or not key[1] or not col:
+            continue
+        rank = priority.get(col.lower(), len(priority))
+        ordinal = int(r.ordinal or 0)
+        if key not in best or (rank, ordinal) < (best[key][0], best[key][1]):
+            best[key] = (rank, ordinal, col)
+    return {key: item[2] for key, item in best.items()}

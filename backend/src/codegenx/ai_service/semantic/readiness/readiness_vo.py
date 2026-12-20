@@ -29,6 +29,7 @@ class SchemaReadinessVO(CamelBaseModel):
     verified_metric: str = Field(default="", alias="verifiedMetric")
     verified_metric_count: int = Field(default=0, alias="verifiedMetricCount")
     relation_verified: bool = Field(default=False, alias="relationVerified")
+    freshness_tables: int = Field(default=0, alias="freshnessTables")
 
 
 class DatasourceReadinessVO(CamelBaseModel):

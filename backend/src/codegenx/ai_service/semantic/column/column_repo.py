@@ -12,8 +12,11 @@ import sqlalchemy as sa
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from codegenx.ai_service.semantic.readiness.freshness import FRESHNESS_COLUMN_NAMES
 from codegenx.ai_service.semantic.semantic_meta import ColumnCard, QueryWhitelist
 from db.postgres.tables import semantic as m
+
+_FRESHNESS_LOWER = {name.lower() for name in FRESHNESS_COLUMN_NAMES}
 
 
 def _card(row: sa.Row) -> ColumnCard:
@@ -129,13 +132,9 @@ async def match_by_name(db: AsyncSession, datasource_id: int, name: str) -> list
     key = str(name or "").strip().lower()
     if not key:
         return []
-    base = _card_query().params(ds_id=datasource_id).where(
-        sa.func.lower(m.MetaColumn.name) == key
-    )
+    base = _card_query().params(ds_id=datasource_id).where(sa.func.lower(m.MetaColumn.name) == key)
     exact = (
-        await db.execute(
-            base.order_by(sa.case((m.MetaTable.status == "verified", 0), else_=1), m.MetaColumn.id)
-        )
+        await db.execute(base.order_by(sa.case((m.MetaTable.status == "verified", 0), else_=1), m.MetaColumn.id))
     ).all()
     if exact:
         return [_card(r) for r in exact]
@@ -208,6 +207,37 @@ async def primary_key(db: AsyncSession, datasource_id: int, schema: str, table: 
     return list(row.primary_key or ()) if row else []
 
 
+async def freshness_column_rows(db: AsyncSession, datasource_id: int, tables: list[tuple[str, str]]) -> list[sa.Row]:
+    """涉及表内命中约定批次列的行（大小写不敏感，排废弃表；新鲜度探测目标来源）。
+
+    tables 为 [(schema, table)]；schema 名过滤可省（表名在本数据源内歧义时由
+    service 按优先级取一列）。查不到返回空列表，不抛业务异常。
+    """
+    table_names = [t for _, t in tables if t]
+    if not table_names:
+        return []
+    schema_names = [s for s, _ in tables if s]
+    stmt = (
+        select(
+            m.MetaSchema.name.label("schema_name"),
+            m.MetaTable.name.label("table_name"),
+            m.MetaColumn.name.label("column_name"),
+            m.MetaColumn.ordinal.label("ordinal"),
+        )
+        .join(m.MetaTable, m.MetaTable.id == m.MetaColumn.table_id)
+        .join(m.MetaSchema, m.MetaSchema.id == m.MetaTable.schema_id)
+        .where(
+            m.MetaSchema.datasource_id == datasource_id,
+            m.MetaTable.status != "deprecated",
+            sa.func.lower(m.MetaColumn.name).in_(sorted(_FRESHNESS_LOWER)),
+            m.MetaTable.name.in_(table_names),
+        )
+    )
+    if schema_names:
+        stmt = stmt.where(m.MetaSchema.name.in_(schema_names))
+    return list((await db.execute(stmt)).all())
+
+
 async def whitelist(db: AsyncSession, datasource_id: int) -> QueryWhitelist:
     """T3 白名单（列坐标 + 列名；关系边侧表由 relation service 提供后合并）。"""
     col_rows = await db.execute(
@@ -229,6 +259,4 @@ async def whitelist(db: AsyncSession, datasource_id: int) -> QueryWhitelist:
             table_names.add(str(table_name).strip().lower())
         if column_name:
             columns.add(str(column_name).strip().lower())
-    return QueryWhitelist(
-        tables=frozenset(tables), table_names=frozenset(table_names), columns=frozenset(columns)
-    )
+    return QueryWhitelist(tables=frozenset(tables), table_names=frozenset(table_names), columns=frozenset(columns))

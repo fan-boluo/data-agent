@@ -31,6 +31,7 @@ def evaluate_schema(
     column_annotated: int,
     metric: dict[str, object] | None,
     relation_verified: bool,
+    freshness_tables: int = 0,
 ) -> SchemaReadinessVO:
     """纯函数：按统计与样例指标判定单个 schema 的等级与缺口。"""
     checks: list[ReadinessCheckVO] = []
@@ -60,6 +61,19 @@ def evaluate_schema(
         gaps.append("为度量/时间/维度列标注 role（至少 1 列非 unknown）")
 
     l1 = has_verified_table and has_annotated_column
+
+    # 新鲜度列约定（软检查）：每张表应登记约定批次列（update_time/etl_date 等），
+    # 作为 G4 新鲜度探测依据；只提示缺口，不参与 L1/L2 等级判定。
+    has_freshness = freshness_tables >= table_total
+    checks.append(
+        ReadinessCheckVO(
+            name="新鲜度列约定",
+            passed=has_freshness,
+            detail=f"登记约定批次列（update_time/etl_date 等）的表 {freshness_tables}/{table_total}",
+        )
+    )
+    if not has_freshness:
+        gaps.append("为缺少批次列的表登记 update_time/etl_date（G4 新鲜度探测依据，不参与等级判定）")
 
     # L2 前置：verified 指标 + 默认时间字段 + 维度登记 + verified 关系边
     metric_count = int(metric.get("count", 1)) if metric else 0
@@ -122,6 +136,7 @@ def evaluate_schema(
         verified_metric=str(metric["name"]) if has_metric else "",
         verified_metric_count=metric_count,
         relation_verified=relation_verified,
+        freshness_tables=freshness_tables,
     )
 
 
@@ -145,6 +160,7 @@ async def evaluate_datasource(datasource_id: int, schema: str = "") -> Datasourc
                 column_annotated=stats["column_annotated"],
                 metric=metrics.get(schema_name),
                 relation_verified=schema_name in relation_schemas,
+                freshness_tables=stats.get("freshness_tables", 0),
             )
         )
 

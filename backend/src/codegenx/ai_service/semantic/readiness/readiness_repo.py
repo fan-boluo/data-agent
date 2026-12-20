@@ -10,6 +10,7 @@ import sqlalchemy as sa
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from codegenx.ai_service.semantic.readiness.freshness import FRESHNESS_COLUMN_NAMES
 from db.postgres.tables import semantic as m
 
 
@@ -34,9 +35,10 @@ async def schema_total_by_datasource(db: AsyncSession, datasource_id: int) -> di
 
 
 async def table_stats_by_schema(db: AsyncSession, datasource_id: int, schema: str = "") -> dict[str, dict[str, int]]:
-    """schema → {table_total, table_verified, column_total, column_annotated}。
+    """schema → {table_total, table_verified, column_total, column_annotated, freshness_tables}。
 
-    column_annotated = role != 'unknown' 的列数（列可解析口径）。
+    column_annotated = role != 'unknown' 的列数（列可解析口径）；
+    freshness_tables = 登记了约定批次列（update_time/etl_date 等）的表数（新鲜度口径）。
     """
     annotated = (
         select(sa.func.count())
@@ -44,6 +46,14 @@ async def table_stats_by_schema(db: AsyncSession, datasource_id: int, schema: st
         .scalar_subquery()
     )
     column_total = select(sa.func.count()).where(m.MetaColumn.table_id == m.MetaTable.id).scalar_subquery()
+    freshness_per_table = (
+        select(sa.func.count())
+        .where(
+            m.MetaColumn.table_id == m.MetaTable.id,
+            sa.func.lower(m.MetaColumn.name).in_(sorted({n.lower() for n in FRESHNESS_COLUMN_NAMES})),
+        )
+        .scalar_subquery()
+    )
     stmt = (
         select(
             m.MetaSchema.name.label("schema_name"),
@@ -51,6 +61,7 @@ async def table_stats_by_schema(db: AsyncSession, datasource_id: int, schema: st
             sa.func.count().filter(m.MetaTable.status == "verified").label("table_verified"),
             sa.func.coalesce(sa.func.sum(column_total), 0).label("column_total"),
             sa.func.coalesce(sa.func.sum(annotated), 0).label("column_annotated"),
+            sa.func.coalesce(sa.func.sum(sa.case((freshness_per_table > 0, 1), else_=0)), 0).label("freshness_tables"),
         )
         .join(m.MetaTable, m.MetaTable.schema_id == m.MetaSchema.id)
         .where(m.MetaSchema.datasource_id == datasource_id, m.MetaTable.status != "deprecated")
@@ -64,6 +75,7 @@ async def table_stats_by_schema(db: AsyncSession, datasource_id: int, schema: st
             "table_verified": int(r.table_verified),
             "column_total": int(r.column_total),
             "column_annotated": int(r.column_annotated),
+            "freshness_tables": int(r.freshness_tables),
         }
         for r in rows
     }
